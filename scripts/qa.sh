@@ -4,6 +4,8 @@
 #   bash scripts/qa.sh
 #
 # Prüft: Markdown, YAML, gleiche Review-Skills, Python-Tests, Secret-Scan.
+# Python-Tests brauchen für die Browsertests playwright (requirements.txt) und Microsoft Edge; ohne beides werden sie lokal übersprungen,
+# mit CI=true und LUNCHLOOP_UI_PFLICHT=1 sind sie Pflicht. Der Vergleich mit homebase main ist ein eigener Ablauf (homebase-vergleich.yml).
 # Lokal fehlende Werkzeuge werden als "übersprungen" gemeldet; mit CI=true sind sie Pflicht.
 set -uo pipefail
 
@@ -67,7 +69,7 @@ else
 fi
 
 # --- Python-Tests ---------------------------------------------------------------
-# Tests laufen gegen den Simulator, nie gegen echte Konten. Ordner tests/ entsteht mit Etappe 2.
+# Tests laufen gegen den Simulator und erfundene lokale Seiten, nie gegen echte Konten.
 section "Python-Tests"
 PY=""
 if [ -x .venv/Scripts/python.exe ]; then
