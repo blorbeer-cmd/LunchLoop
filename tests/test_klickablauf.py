@@ -1,5 +1,5 @@
 # Herkunft: homebase tests/test_buchen.py @ db3d6a5ace599602f6f680738840e3ea269cd370: Klassen LokalerAnbieterPortal und KlickablaufImBrowser
-# Angepasst für LunchLoop: Importe, gemeinsame Hilfen in tests/hilfen.py.
+# Angepasst für LunchLoop: Importe, gemeinsame Hilfen in tests/hilfen.py; Test zum Stopp nach unbekannter Bestätigungsfrage.
 """Klickablauf von Bestellen und Abbestellen gegen eine erfundene lokale Wochenseite mit Bestätigungsdialog (nie das echte Portal)."""
 
 import json
@@ -174,6 +174,19 @@ class KlickablaufImBrowser(unittest.TestCase):
                 ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
                 self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
                 self.assertEqual((portal.klicks, portal.bestellt), ([], {MONTAG, DIENSTAG}))  # nichts geändert
+
+    def test_nach_unbekannter_frage_wird_nichts_mehr_gesendet(self):
+        portal = self.portal()
+
+        def vor(tag):
+            portal.dialogtext = "Möchten Sie alle Bestellungen dieser Woche bestellen?" if tag == MONTAG else None
+            portal.zeichnen()
+
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380}, vor=vor)
+        self.assertEqual([t for t, _ in gesendet], [MONTAG])  # für den Dienstag wird nicht einmal „gesendet“ gespeichert
+        self.assertEqual(portal.bestellt, set())
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "nicht_gebucht")
+        self.assertTrue(portal.unbekannte_frage)
 
     def test_nur_bekannte_einzelfragen_werden_bestaetigt(self):
         for text in ("Möchten Sie die Bestellung einschließlich der Folgetermine stornieren?",
