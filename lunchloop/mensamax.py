@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ db3d6a5ace599602f6f680738840e3ea269cd370
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen) wird abgelehnt (an homebase zurückmelden).
+# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder fremdem Datum wird abgelehnt (an homebase zurückmelden).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -299,9 +299,22 @@ DIALOG_WOERTER = frozenset("""möchten wollen sie wirklich tatsächlich jetzt ve
 DIALOG_AKTIONEN = {True: frozenset({"bestellen"}), False: frozenset({"stornieren", "abbestellen", "abmelden"})}
 
 
-def dialog_passt(text: str, bestellen: bool) -> bool:
-    """Ist das genau die bekannte Frage zur Einzelaktion (genau ein Aktionswort der gewählten Art, sonst nur erlaubte Wörter)?"""
-    bereinigt = re.sub(r"\b\d{1,2}\.\d{1,2}\.(\d{2,4})?", " ", text.casefold())
+_DATUM = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})?")
+
+
+def dialog_passt(text: str, bestellen: bool, tag: date | None = None) -> bool:
+    """Ist das genau die bekannte Frage zur Einzelaktion (genau ein Aktionswort der gewählten Art, höchstens ein Datum, das zum
+    gerade freigegebenen Tag passt, sonst nur erlaubte Wörter)?"""
+    klein = text.casefold()
+    daten = _DATUM.findall(klein)
+    if len(daten) > 1:  # mehrere Tage sind nie die Einzelaktion
+        return False
+    if daten and tag is not None:
+        t, m, j = daten[0]
+        jahr = int(j) + 2000 if j and len(j) == 2 else int(j) if j else tag.year
+        if (int(t), int(m), jahr) != (tag.day, tag.month, tag.year):
+            return False
+    bereinigt = _DATUM.sub(" ", klein)
     if re.search(r"\d", bereinigt):  # übrig gebliebene Zahlen sind Mengen ("10 Essen") – nie die Einzelaktion
         return False
     woerter = re.findall(r"[a-zäöüß]+", bereinigt)
@@ -423,13 +436,14 @@ class Portal:
         def nein(tag: date, grund: str) -> None:
             ergebnis[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": grund}
 
+        klick_tag: list[date | None] = [None]  # der Tag, dessen Klick gerade läuft
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
 
         def dialog_pruefen(dialog) -> None:
             # Nur eine bekannte Einzelfrage wird bestätigt (Positivliste, siehe DIALOG_WOERTER), höchstens eine je Klick. Jeder andere
             # Text (Sammelfragen, Zusätze wie "einschließlich der Folgetermine", neue Formulierungen) wird abgebrochen.
-            passend = dialog.type == "confirm" and not dialoge and dialog_passt(dialog.message, bestellen)
+            passend = dialog.type == "confirm" and not dialoge and dialog_passt(dialog.message, bestellen, klick_tag[0])
             if passend:
                 dialoge.append("bestaetigt")
             else:
@@ -491,6 +505,7 @@ class Portal:
                         nein(tag, "Der Auftrag konnte nicht gespeichert werden – nichts gesendet.")
                         continue
                     gesendet.append(tag)
+                    klick_tag[0] = tag
                     ergebnis[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
                     dialoge.clear()  # höchstens ein Dialog je Klick
                     try:

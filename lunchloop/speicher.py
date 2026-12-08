@@ -14,7 +14,7 @@ import json
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager, nullcontext
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 import threading
 
@@ -221,11 +221,11 @@ class Speicher:
         gesendet = {}
         for kind, datum, zeit in db.execute("SELECT kind, datum, gesendet FROM buchungen WHERE zustand IN ('gesendet', 'unklar') "
                                             "AND gesendet IS NOT NULL").fetchall():
-            neu = regeln.lokal(datetime.fromisoformat(zeit))
+            neu = datetime.fromisoformat(zeit).astimezone(timezone.utc)  # Zeitachse UTC: Wanduhr ist in der Herbststunde doppelt
             gesendet[(kind, datum)] = max(neu, gesendet.get((kind, datum), neu))
         for e in eintraege:
             zeit = gesendet.get((e["kind"], e["datum"].isoformat()))
-            if zeit is not None and not e["abruf_fehler"] and e["abgerufen"] <= zeit:
+            if zeit is not None and not e["abruf_fehler"] and e["abgerufen"].astimezone(timezone.utc) <= zeit:
                 e["abruf_fehler"] = True
                 for feld in ("status", "gericht", "preis_cent", "keine_ausgabe"):
                     e.pop(feld, None)
