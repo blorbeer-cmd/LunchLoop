@@ -97,6 +97,22 @@ class SimulatorTests(unittest.TestCase):
         eintrag = self.speicher.daten()["essen"]["eintraege"][0]
         self.assertEqual(regeln.essensstatus(eintrag, spaeter + timedelta(minutes=1), EINST), regeln.BESTELLT)  # späterer Abruf gilt
 
+    def test_simulierte_sendung_ohne_antwort_macht_den_stand_unbekannt(self):
+        ziel = date(2026, 12, 28)
+        konto = self.speicher.mensamax_kennzeichen()
+        self.speicher.essen_speichern("anna", [{"datum": ziel, "status": regeln.NICHT_BESTELLT, "gericht": "Nudeln", "preis_cent": 380,
+                                                "hinweis": None, "sim": "keine_antwort"}], None, JETZT, konto["anna"])
+        daten = self.speicher.daten()
+        daten["essen"]["eintraege"][0]["sim"] = "keine_antwort"  # so gibt der Simulator „keine Antwort“ vor
+        self.sim.bestellen(daten, "anna", ziel, "sim-k", JETZT + timedelta(minutes=1))
+        ergebnis = ansicht.bestellen(self.speicher, self.sim, daten, [("anna", ziel)], "sim-k2", JETZT + timedelta(minutes=1), EINST,
+                                     nur=frozenset({("anna", "2026-12-28")}))
+        self.assertEqual(ergebnis["gebucht"], [])
+        neu = self.speicher.daten()
+        self.assertEqual(regeln.essensstatus(neu["essen"]["eintraege"][0], JETZT + timedelta(minutes=2), EINST), regeln.UNBEKANNT)
+        vorschau = ansicht.bestell_vorschau(neu, [("anna", ziel)], JETZT + timedelta(minutes=2), EINST, "bestellen")
+        self.assertEqual(vorschau["anzahl"], 0)  # keine erneute Bestellung angeboten
+
     def test_ungeklaertes_senden_in_der_doppelten_herbststunde(self):
         """Abruf 02:55+02:00 liegt zeitlich vor dem Senden 02:05+01:00, obwohl die Wanduhr später zeigt."""
         ziel = date(2026, 10, 26)
