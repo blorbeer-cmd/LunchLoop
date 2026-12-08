@@ -2,7 +2,7 @@
 """MensaMax-Simulator: Bestätigung nur nach erneutem Lesen, wiederholte Ausführung bucht nie doppelt."""
 
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from lunchloop import ansicht, mensamax_sim, regeln
 
@@ -96,6 +96,19 @@ class SimulatorTests(unittest.TestCase):
                                                 "hinweis": None}], None, spaeter + timedelta(minutes=1), konto["anna"])
         eintrag = self.speicher.daten()["essen"]["eintraege"][0]
         self.assertEqual(regeln.essensstatus(eintrag, spaeter + timedelta(minutes=1), EINST), regeln.BESTELLT)  # späterer Abruf gilt
+
+    def test_ungeklaertes_senden_in_der_doppelten_herbststunde(self):
+        """Abruf 02:55+02:00 liegt zeitlich vor dem Senden 02:05+01:00, obwohl die Wanduhr später zeigt."""
+        ziel = date(2026, 10, 26)
+        konto = self.speicher.mensamax_kennzeichen()
+        abruf = datetime(2026, 10, 25, 2, 55, tzinfo=timezone(timedelta(hours=2)))
+        senden = datetime(2026, 10, 25, 2, 5, tzinfo=timezone(timedelta(hours=1)))
+        self.speicher.essen_speichern("anna", [{"datum": ziel, "status": regeln.NICHT_BESTELLT, "gericht": "Nudeln", "preis_cent": 380,
+                                                "hinweis": None}], None, abruf, konto["anna"])
+        self.assertIsNone(self.speicher.buchung_planen("h-1", "bestellen", [("anna", ziel.isoformat(), 380)], senden, konto))
+        self.speicher.buchung_senden("h-1", "anna", ziel.isoformat(), senden)
+        eintrag = self.speicher.daten()["essen"]["eintraege"][0]
+        self.assertEqual(regeln.essensstatus(eintrag, senden + timedelta(minutes=1), EINST), regeln.UNBEKANNT)
 
 
 if __name__ == "__main__":
