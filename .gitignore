@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+.qa-tools/
+node_modules/
+# Lokale Daten nie committen (Bestellstand, Protokoll, Einstellungen)
+*.sqlite3
+*.log
+dist/
+build/
