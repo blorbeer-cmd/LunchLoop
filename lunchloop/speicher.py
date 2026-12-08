@@ -239,9 +239,14 @@ class Speicher:
             for kind, datum in db.execute(f"SELECT kind, datum FROM {tabelle}").fetchall():
                 if (kind, datum) in index:
                     index[(kind, datum)]["status"] = status
-        for kind, datum in db.execute("SELECT kind, datum FROM sim_unklar").fetchall():
-            if (kind, datum) in index:
-                index[(kind, datum)]["sim"] = "keine_antwort"
+        for kind, datum, zeit in db.execute("SELECT kind, datum, gesendet FROM sim_unklar").fetchall():
+            e = index.get((kind, datum))
+            # Eine Sendung ohne Antwort macht den Stand von vor dem Senden unbekannt, bis ein späterer Abruf gelingt.
+            if e is not None and e["abgerufen"].astimezone(timezone.utc) <= datetime.fromisoformat(zeit).astimezone(timezone.utc):
+                e["sim"] = "keine_antwort"
+                e["abruf_fehler"] = True
+                for feld in ("status", "gericht", "preis_cent", "keine_ausgabe"):
+                    e.pop(feld, None)
 
     def _verbindung(self):
         offen = getattr(self._offen, "db", None)
