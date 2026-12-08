@@ -1,0 +1,183 @@
+# Konzept LunchLoop
+
+Stand: 08.12.2026. Entstanden aus einer Prüfung im homebase-Projekt. Fachlich maßgeblich für dieses
+Repo (`DEVELOPMENT_GUIDELINES.md`).
+
+## 1. Ziel und Ausgangslage
+
+LunchLoop ist eine kostenlose Windows-App, mit der Eltern das Kita-Essen bei Mensahaus für mehrere
+Kinder und viele Tage auf einmal bestellen und abbestellen. Auf Wunsch bestellt sie einmal pro
+Woche automatisch. Jede Familie installiert sie selbst, gibt ihre MensaMax-Daten ein und kann
+loslegen.
+
+Eltern in der Kita haben drei Probleme:
+
+- Bei mehreren Kindern muss man sich jeweils ab- und wieder anmelden. Die offizielle App kann keine
+  mehreren Kinder verwalten und wurde zuletzt 2021 aktualisiert
+  ([App Store](https://apps.apple.com/de/app/mensamax/id1521284373), 1,8 Sterne, Stand 12/2026).
+- Lange Zeiträume lassen sich nur Tag für Tag anklicken.
+- Es gibt keine automatische Bestellung. Die Dauerbestellung im Browser ist versteckt und gilt nur
+  je Kind.
+
+Der MensaMax-Teil der App homebase löst das bereits für eine Familie. LunchLoop macht diesen Teil
+für andere Familien nutzbar, ohne Kalender, Abholung und Server.
+
+## 2. Entscheidungen und Grenzen
+
+Entscheidungen des Nutzers vom 08.12.2026:
+
+| Thema | Festlegung |
+|---|---|
+| Betrieb | Jede Familie betreibt die App selbst. Kein zentraler Server, kein Hosting durch den Betreuer. |
+| Installation | Installieren, MensaMax-Daten eingeben, dann läuft es. Keine Technikkenntnisse nötig. |
+| Anbieter | Nur Mensahaus (`mensahaus.de`). Weitere Anbieter nur nach Absprache. |
+| Verantwortung | Der Betreuer hilft bei Fragen, haftet aber nicht für Fehlbuchungen. |
+| Oberfläche | Deutlich moderner als der Windows-Prototyp von homebase. |
+| Änderungen bei Mensahaus | Die App erkennt sie und meldet sie. |
+| Handy | Bedienbar im heimischen WLAN, zunächst ohne HTTPS. |
+| Verhältnis zu homebase | Nicht weit auseinanderlaufen lassen; wie eng, hängt an der Entwicklung von homebase. |
+| Betrieb des Projekts | Nur nebenher; Wartung so gering wie möglich. |
+
+Daraus folgen diese Grenzen:
+
+- Die Kennwörter verlassen nie den PC der Familie.
+- Die App bestellt nichts, was die Eltern nicht gewählt oder als Regel eingestellt haben. Die
+  Automatik ist standardmäßig aus.
+- Ein unklarer Stand wird nie als „nicht bestellt“ angezeigt.
+
+## 3. Funktionsumfang
+
+**Version 1** deckt die drei Probleme ab:
+
+- **Einrichtung:** Assistent beim ersten Start. Kinder anlegen, je Kind Projekt, Einrichtung,
+  Benutzer und Kennwort. Eine Testanmeldung zeigt sofort, ob die Daten stimmen.
+- **Übersicht:** Wochenansicht für alle Kinder mit „bestellt“, „nicht bestellt“, „kein Angebot“
+  oder „Stand unbekannt“, dazu Preis, Guthaben und Abrufzeit.
+- **Bestellen und abbestellen:** Kinder, Zeitraum (bis 8 Wochen, so weit zeigt MensaMax) und
+  Wochentage wählen, Vorschau mit Kind, Tagen und Summe, dann ausführen. Danach liest die App neu
+  und bestätigt jeden Tag einzeln.
+- **Automatik:** Einmal pro Woche die Woche in X Wochen bestellen (1 bis 8), je Kind feste
+  Wochentage, Preisgrenze je Essen, Ausnahmetage wie Urlaub. Standardmäßig aus.
+- **Meldungen:** Windows-Benachrichtigung nach jeder Automatik, bei Fehlern, bei geänderter
+  Mensahaus-Seite und bei niedrigem Guthaben.
+- **Handy im WLAN:** Kopplung per QR-Code, dieselbe Oberfläche, als App-Symbol ablegbar.
+- **Updates:** Prüfung beim Start, Installation nach einem Klick.
+
+**Später, nur bei Bedarf:** Zugriff unterwegs (zum Beispiel Anleitung für Tailscale), Schließtage
+(„Keine Ausgabe“) automatisch auslassen, weitere Anbieter oder Menüs nach Absprache, Mac-Version.
+
+**Bewusst nicht enthalten:** Kalender, Abholung, Familienbildschirm, Server-Betrieb, mehrere
+Haushalte in einer Installation.
+
+## 4. Architektur
+
+Ein kleiner Python-Dienst mit Weboberfläche. Die Oberfläche öffnet sich in einem Edge-Fenster ohne
+Adressleiste. MensaMax wird über das installierte Microsoft Edge gesteuert, wie in homebase.
+
+| Baustein | Lösung | Warum |
+|---|---|---|
+| Dienst | Python 3.12 mit Standardbibliothek (`http.server`), wie homebase | wenig Abhängigkeiten, Code aus homebase passt |
+| Oberfläche | HTML, CSS, JavaScript nach dem Design von homebase, geöffnet per `msedge --app` | modern, hell und dunkel, fürs Handy geeignet |
+| MensaMax-Zugriff | Playwright mit installiertem Edge (`channel=msedge`) | kein eigener Browser-Download, gleicher geprüfter Weg |
+| Kennwörter | Windows-Anmeldespeicher (pywin32) | nie im Klartext auf der Platte oder in der Oberfläche |
+| Daten | SQLite unter `%LOCALAPPDATA%\LunchLoop` | Bestellstand, Aktionsprotokoll, Einstellungen |
+| Automatik | Windows-Aufgabenplanung (Montag ab 6:30 Uhr), Nachholen beim nächsten Start | läuft auch ohne offenes Fenster |
+| Handy | Dienst lauscht nur nach Kopplung im WLAN; QR-Code mit Einmal-Code, Sitzungs-Cookie, Geräte am PC widerrufbar | Kennwörter gehen nie ans Handy |
+| Installer | Inno Setup, Installation nur für den eigenen Benutzer, mit eingebautem Python | Doppelklick, fertig |
+| Updates | GitHub-Releases dieses Repos, Prüfung beim Start | schnell reagieren, wenn Mensahaus etwas ändert |
+
+**Ablauf einer Bestellung:** Vorschau, nach Bestätigung je Kind und Tag „geplant“; dann je Kind
+anmelden, vor jedem Klick „gesendet“ speichern, nach dem Klick neu lesen und „bestätigt“ oder
+„unklar“ speichern.
+
+**Bekannte Folgen:** Im WLAN läuft die Verbindung zum Handy ohne HTTPS. Kennwörter werden nicht
+übertragen, das Sitzungs-Cookie schon. Die Windows-Firewall fragt beim ersten Koppeln einmal nach.
+
+## 5. Übernahme aus homebase
+
+Der MensaMax-Kern wird kopiert. homebase bleibt unverändert.
+
+| Teil in homebase | In LunchLoop | Anpassung |
+|---|---|---|
+| `quellen/mensamax.py` (Anmelden, Wochen lesen, Klick je Tag, Prüfungen) | übernehmen | Abhängigkeiten zu `regeln`, `daten`, `geheim` durch kleine eigene Module ersetzen, Seitencheck ergänzen |
+| `buchen.py` (Protokoll geplant, gesendet, bestätigt; offene Aufträge klären) | übernehmen | Speicher auf das neue SQLite-Schema |
+| `automatik.py` (Wochenbestellung, Preisgrenze, feste Kennung je Woche) | übernehmen | feste Wochentage je Kind statt Wochenrhythmus und Kalender |
+| `mensamax_sim.py` und Tests | übernehmen | Grundlage aller Tests |
+| `geheim.py` | nur der Windows-Teil | – |
+| Oberfläche (`static/`), `DESIGN.md` | Stil und Bausteine | eigene, kleinere Ansichten |
+| `regeln.py`, `ansicht.py` | nur Fristen und Status | Rhythmus, Ausnahmen, Kalender, Abholung entfallen |
+| Google, Familie, Zugänge, Fernzugang, Server-Betrieb | nicht übernehmen | – |
+
+`mensahaus.de` und das Menü „Tagesessen Kita“ werden Einstellungen mit genau diesen
+Standardwerten.
+
+**Nah an homebase bleiben:** Jede übernommene Datei trägt einen Herkunftsvermerk (homebase-Commit).
+Eine Prüfung in der CI vergleicht die Kerndateien mit homebase `main` und meldet Abweichungen. Ob
+homebase später den Kern aus LunchLoop bezieht, wird entschieden, wenn beide stabil laufen.
+
+## 6. Sicherheit, Datenschutz, Haftung
+
+- **Daten bleiben auf dem PC.** Netzverkehr nur zu Mensahaus und zur Update-Prüfung bei GitHub
+  (nur Versionsnummer). Ein Fehlerbericht an den Betreuer ist ein freiwilliger Klick mit
+  Fehlercode, ohne Namen und Kontodaten.
+- **Kennwörter** nur im Windows-Anmeldespeicher, nie in Oberfläche, Logs oder auf dem Handy.
+- **Doppelte oder falsche Buchungen** verhindert der Buchungsweg aus homebase (Vorschau, Prüfung
+  vor jedem Klick, „gesendet“ vor dem Klick, offene Aufträge nur nachlesen).
+- **Haftung:** kostenlos, MIT-Lizenz („ohne Gewähr“), Hinweis beim ersten Start: Bestellungen im
+  eigenen Namen und auf eigenes Risiko, bitte in MensaMax gegenprüfen. Wer etwas verschenkt, haftet
+  grundsätzlich nur für Vorsatz und grobe Fahrlässigkeit
+  ([§ 521 BGB](https://www.gesetze-im-internet.de/bgb/__521.html)); Einschätzung, keine
+  Rechtsberatung.
+- **MensaMax-Regeln:** Auf Anmeldeseite und Datenschutzerklärung keine Nutzungsbedingungen und kein
+  Verbot automatisierter Zugriffe, aber auch keine Erlaubnis
+  ([Anmeldeseite](https://mensahaus.de/Login.aspx),
+  [Datenschutzerklärung](https://mensamax.de/datenschutzerklaerung), Stand 12/2026). MensaMax
+  könnte automatische Zugriffe sperren. Die Kita wird vor der Weitergabe informiert.
+- **Last bei Mensahaus:** gering. Die Automatik startet je Installation zu einer zufälligen Minute
+  zwischen 6:30 und 7:30 Uhr.
+- **Code-Signatur:** zunächst keine; Windows warnt beim Installieren, die Anleitung erklärt
+  „Weitere Informationen, trotzdem ausführen“.
+- **Öffentliches Repo:** nur erfundene Beispieldaten, Tests nur gegen den Simulator.
+
+## 7. Änderungen bei Mensahaus erkennen
+
+**Seite geändert:** Vor jedem Lesen und Bestellen prüft ein Seitencheck Anmeldefelder und
+angezeigten Benutzernamen, das Menü „Essen bestellen / stornieren“, die Wochenanzeige, Menüzellen,
+die Markierung „= bereits bestellt“ und die Aktionen „Bestellen“ und „Stornieren“. Fehlt etwas,
+klickt die App nichts mehr, pausiert die Automatik und meldet, was fehlt.
+
+**Bestellstand geändert:** Jeder Abruf wird mit dem letzten verglichen. Gemeldet wird, wenn ein
+bestelltes Essen nicht mehr bestellt ist, eine Woche „Keine Ausgabe“ zeigt oder sich ein Preis
+ändert.
+
+**Weg zum Update:** App pausiert und meldet; Eltern melden sich oder der Betreuer bemerkt es über
+homebase; Kern anpassen und gegen Simulator und eigenes Konto prüfen; neues Release; die App bietet
+das Update beim nächsten Start an und prüft die Seite erneut.
+
+## 8. Etappen
+
+Jede Etappe ist ein eigener PR mit Tests gegen den Simulator. Insgesamt etwa M bis L.
+
+1. **Repo einrichten (S):** Regeldateien, Lizenz, Prüfbefehl, CI. *Fertig, wenn* die QA in der CI
+   grün ist.
+2. **Kern herauslösen (M):** `mensamax.py`, `buchen.py`, `automatik.py`, Simulator und Tests
+   übernehmen und entkoppeln, Anbieter und Menü als Einstellung, CI-Vergleich mit homebase.
+   *Fertig, wenn* alle übernommenen Tests gegen den Simulator laufen.
+3. **Seitencheck und Bestandsvergleich (S):** *Fertig, wenn* eine veränderte Simulator-Seite
+   „pausiert“ ergibt und nie eine Buchung.
+4. **Oberfläche am PC (M):** Einrichtung, Wochenübersicht, Bestellen und Abbestellen mit Vorschau,
+   Automatik, Meldungen, `DESIGN.md`. *Fertig, wenn* Browsertests in Handy- und PC-Breite grün sind
+   und der Betreuer mit dem eigenen Konto bestellt hat.
+5. **Windows-Paket (M):** Installer, Edge-App-Fenster, Aufgabenplanung mit Nachholen,
+   Benachrichtigungen, Update-Prüfung, Hinweis beim ersten Start. *Fertig, wenn* die App sich auf
+   einem frischen Windows ohne Python installieren lässt und die Automatik läuft.
+6. **Testgruppe (S):** 2 bis 3 Familien, Anleitung mit Bildern, Weg für Rückmeldungen. *Fertig,
+   wenn* alle ohne Hilfe eingerichtet haben und eine Automatik-Woche fehlerfrei lief.
+7. **Handy im WLAN (S bis M):** Kopplung per QR-Code, Geräteliste mit Widerruf, Firewall-Hinweis.
+   *Fertig, wenn* Bestellen vom Handy klappt und ein entferntes Gerät keinen Zugriff mehr hat.
+
+## 9. Offene Punkte
+
+- Ergebnis des Tests der Mensahaus-Dauerbestellung.
+- Gespräch mit der Kita vor der Weitergabe.
+- Ob homebase später den Kern aus LunchLoop bezieht.
