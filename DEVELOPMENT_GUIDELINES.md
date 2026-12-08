@@ -1,0 +1,63 @@
+# Entwicklungsrichtlinien für LunchLoop
+
+Ergänzt [`GEMEINSAME_REGELN.md`](GEMEINSAME_REGELN.md) um das, was nur für LunchLoop gilt.
+Fachlich maßgeblich ist [`KONZEPT.md`](KONZEPT.md). Weicht der Code davon ab, Dokumentation und
+Code im selben Arbeitspaket in Einklang bringen oder die Abweichung melden.
+
+## 1. Ziele – in dieser Reihenfolge
+
+1. **Datenschutz:** Kennwörter und Daten der Familie bleiben auf ihrem PC.
+2. **Verlässliche Aussagen:** Ein falscher Erfolg ist schlimmer als „Stand unbekannt“. Erfolg zählt
+   nur, wenn Mensahaus ihn beim erneuten Lesen zeigt, je Kind und Tag.
+3. **Einfache Bedienung:** Installieren, MensaMax-Daten eingeben, bestellen, ohne Erklärung.
+4. **Schlanke Wartbarkeit:** LunchLoop wird nebenher von einer Person betreut. Wenig Abhängigkeiten,
+   wenig eigener Code neben dem Kern aus homebase.
+
+Bei Zielkonflikten gewinnt die weiter oben stehende Priorität.
+
+## 2. Technik
+
+| Bereich | Bestätigt | Vorschlag | Offen |
+|---|---|---|---|
+| Betrieb | Jede Familie betreibt die App selbst auf ihrem Windows-PC (Entscheidung des Nutzers vom 08.12.2026); kein zentraler Server | – | Mac |
+| Anbieter | nur Mensahaus (`mensahaus.de`), Menü „Tagesessen Kita“; beides als Einstellung mit diesen Standardwerten | – | weitere nur nach Absprache |
+| Sprache / Laufzeit | – | Python 3.12 mit Standardbibliothek (`http.server`, `zoneinfo`, `sqlite3`), wie homebase; Playwright mit installiertem Microsoft Edge (`channel=msedge`); pywin32 für den Anmeldespeicher | – |
+| Datenhaltung | – | SQLite unter `%LOCALAPPDATA%\LunchLoop` | – |
+| Oberfläche | modern, deutlich über dem Windows-Prototyp von homebase | HTML, CSS, JavaScript ohne Framework nach dem Design von homebase, geöffnet per `msedge --app` | – |
+| Handy | im heimischen WLAN, ohne HTTPS (Entscheidung des Nutzers vom 08.12.2026), Kopplung per QR-Code | – | unterwegs |
+| Auslieferung | – | Installer (Inno Setup) ohne Admin-Rechte mit eingebautem Python; Updates als GitHub-Release dieses Repos | Code-Signatur |
+| MensaMax-Kern | aus homebase kopiert, nah an homebase halten (Nutzer, 08.12.2026) | Herkunftsvermerk je Datei, CI-Vergleich mit homebase `main` | gemeinsames Paket |
+
+Neue Plattformen, Frameworks oder größere Abhängigkeiten nur mit Nutzen, Folgenabschätzung und
+Zustimmung des Nutzers.
+
+## 3. Fachliche Regeln im Code
+
+- Zeitzone ist immer Europe/Berlin. Datumsangaben im Code als Datum, nicht als Text.
+- Status des Essens: „bestellt“, „nicht bestellt“ (nur nach erfolgreichem Abruf), „kein Angebot“,
+  „Stand unbekannt“. Ein Abruffehler erzeugt nie „nicht bestellt“.
+- Kostenpflichtige oder ändernde Aktionen: vorher Vorschau mit Kind, Tagen und Preis; „gesendet“
+  wird vor dem Klick gespeichert; danach erneut lesen; wiederholte Ausführung erzeugt keine zweite
+  Buchung.
+- Unbekannte Seitenstruktur stoppt alle Klicks, pausiert die Automatik und meldet, was fehlt.
+- Die Automatik bestellt nur, nie ab, und ist standardmäßig aus.
+
+## 4. Tests
+
+- Prüfbefehl: `bash scripts/qa.sh` (Markdown, YAML, Review-Skills, Python-Tests, Secret-Scan).
+- Mensahaus wird in Tests immer simuliert (Simulator aus homebase). Keine echten Konten, keine
+  Netzwerkzugriffe auf Mensahaus.
+- Jede geänderte fachliche Regel bekommt einen Test mit erfundenen Daten für zwei Kinder,
+  einschließlich Fehlerfall und wiederholter Ausführung.
+- Feste Wartezeiten (`sleep`, `wait_for_timeout`) nur, wenn es kein Ereignis gibt, auf das gewartet
+  werden kann.
+
+## 5. Design
+
+- Design-Mindeststandard aus `GEMEINSAME_REGELN.md`, Abschnitt 7. Eine eigene `DESIGN.md` entsteht
+  mit der Oberfläche (Etappe 4) und übernimmt die benannten Werte von homebase.
+
+## 6. Zusätzliche Definition of Done
+
+- Nichts, was echte Familien betrifft, ohne Hinweis in den Release-Notizen.
+- Änderungen am MensaMax-Kern nennen im PR den Stand von homebase, mit dem verglichen wurde.

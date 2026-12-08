@@ -1,0 +1,37 @@
+name: QA
+
+# Läuft bei jedem PR und jedem Merge auf main: Markdown, YAML, Review-Skills, Python-Tests, Secret-Scan
+# (bash scripts/qa.sh). Windows-Tests und Installer kommen mit Etappe 5 (KONZEPT.md, Abschnitt 8).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  qa:
+    name: QA
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Prüfbefehl
+        run: bash scripts/qa.sh
+        env:
+          CI: "true"
