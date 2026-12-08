@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ db3d6a5ace599602f6f680738840e3ea269cd370
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder fremdem Datum wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden).
+# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -296,6 +296,7 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
 # entfernt. Jedes andere Wort und jede übrige Zahl (Zusätze, Mengen, Serien, Namen) macht die Frage unbekannt: Sie wird nie bestätigt.
 DIALOG_WOERTER = frozenset("""möchten wollen sie wirklich tatsächlich jetzt verbindlich die das dieses diese den dem der ihr ihre ihren ihrem
     essen menü menue bestellung tagesessen mittagessen für am kita montag dienstag mittwoch donnerstag freitag samstag sonntag""".split())
+WOCHENTAGSNAMEN = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
 DIALOG_AKTIONEN = {True: frozenset({"bestellen"}), False: frozenset({"stornieren", "abbestellen", "abmelden"})}
 
 
@@ -320,6 +321,9 @@ def dialog_passt(text: str, bestellen: bool, tag: date | None = None) -> bool:
     woerter = re.findall(r"[a-zäöüß]+", bereinigt)
     if not woerter or len(woerter) > 14:
         return False
+    namen = [w for w in woerter if w in WOCHENTAGSNAMEN]
+    if len(namen) > 1 or (namen and tag is not None and WOCHENTAGSNAMEN.index(namen[0]) != tag.weekday()):
+        return False  # ausgeschriebene Wochentage zählen wie Daten: höchstens einer, und der gewählte Tag
     aktionen = [w for w in woerter if w in DIALOG_AKTIONEN[bestellen]]
     fremde = [w for w in woerter if w not in DIALOG_WOERTER and w not in DIALOG_AKTIONEN[bestellen]]
     gegenteil = [w for w in woerter if w in DIALOG_AKTIONEN[not bestellen]]
