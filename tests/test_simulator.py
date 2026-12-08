@@ -2,7 +2,7 @@
 """MensaMax-Simulator: Bestätigung nur nach erneutem Lesen, wiederholte Ausführung bucht nie doppelt."""
 
 import unittest
-from datetime import date
+from datetime import date, timedelta
 
 from lunchloop import ansicht, mensamax_sim, regeln
 
@@ -51,6 +51,33 @@ class SimulatorTests(unittest.TestCase):
         with self.speicher._verbindung() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sim_bestellungen").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sim_abbestellt").fetchone()[0], 1)
+
+    def test_bestellen_und_abbestellen_rundlauf_mit_gelesenem_stand(self):
+        """Frischer, bestellbarer Stand: Der Simulator bucht, das erneute Lesen zeigt es, Wiederholung bucht nie doppelt."""
+        ziel = date(2026, 12, 28)
+        for kind in ("anna", "ben"):
+            tage = [{"datum": ziel + timedelta(days=i), "status": regeln.NICHT_BESTELLT, "gericht": "Nudeln", "preis_cent": 380,
+                     "hinweis": None} for i in range(2)]
+            self.speicher.essen_speichern(kind, tage, None, JETZT, self.speicher.mensamax_kennzeichen()[kind])
+        nur = frozenset({("anna", "2026-12-28")})
+        for _ in range(2):
+            ergebnis = ansicht.bestellen(self.speicher, self.sim, self.speicher.daten(), [("anna", ziel)], "sim-r", JETZT, EINST, nur=nur)
+        self.assertEqual(ergebnis["gebucht"], [])  # zweiter Lauf: schon bestellt, nichts erneut gesendet
+        eintraege = {(e["kind"], e["datum"]): e["status"] for e in self.speicher.daten()["essen"]["eintraege"]}
+        self.assertEqual(eintraege[("anna", ziel)], regeln.BESTELLT)
+        self.assertEqual(eintraege[("ben", ziel)], regeln.NICHT_BESTELLT)  # anderes Kind unberührt
+        with self.speicher._verbindung() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sim_bestellungen").fetchone()[0], 1)
+        ab = ansicht.bestellen(self.speicher, self.sim, self.speicher.daten(), [("anna", ziel)], "sim-a", JETZT, EINST, "abbestellen", nur)
+        self.assertEqual(len(ab["gebucht"]), 1)
+
+    def test_erster_lauf_meldet_gebucht(self):
+        ziel = date(2026, 12, 28)
+        self.speicher.essen_speichern("anna", [{"datum": ziel, "status": regeln.NICHT_BESTELLT, "gericht": "Nudeln", "preis_cent": 380,
+                                                "hinweis": None}], None, JETZT, self.speicher.mensamax_kennzeichen()["anna"])
+        ergebnis = ansicht.bestellen(self.speicher, self.sim, self.speicher.daten(), [("anna", ziel)], "sim-1", JETZT, EINST,
+                                     nur=frozenset({("anna", "2026-12-28")}))
+        self.assertEqual([(g["kind"], g["datum"]) for g in ergebnis["gebucht"]], [("anna", "2026-12-28")])
 
 
 if __name__ == "__main__":

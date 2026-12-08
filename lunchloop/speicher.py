@@ -1,7 +1,7 @@
 # Herkunft: homebase homebase/speicher.py @ db3d6a5ace599602f6f680738840e3ea269cd370 (Methoden _verbindung, eine_transaktion, protokollieren,
 # protokoll, sim_*, bestellanfrage*, anfrage_*, buchung_*, buchungen, einstellungen_*, automatik_*, bestellanfragen, essen_speichern, Klasse _Transaktion)
 # Angepasst für LunchLoop: eigenes, kleineres Schema (Kinder mit MensaMax-Konto statt Familiendatei, kein Wochenrhythmus, keine Kalender
-# und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben.
+# und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen.
 """Dauerhafte Ablage von LunchLoop (SQLite im Datenordner, später %LOCALAPPDATA%\\LunchLoop).
 
 Kinder mit MensaMax-Konto, gelesener Bestellstand, Aktionsprotokoll der Buchungen, Einstellungen und der Zustand der Automatik.
@@ -209,8 +209,22 @@ class Speicher:
                                    "ORDER BY julianday(abgerufen) DESC LIMIT 1", (kind["id"], konto)).fetchone()
                 if zeile:
                     guthaben.append({"kind": kind["id"], "betrag_cent": zeile[0], "abgerufen": regeln.lokal(datetime.fromisoformat(zeile[1]))})
+            self._simulation_einlesen(db, eintraege)
         return {"kinder": kinder, "essen": {"quelle": "MensaMax", "eintraege": eintraege, "guthaben": guthaben}}
 
+
+    @staticmethod
+    def _simulation_einlesen(db, eintraege: list[dict]) -> None:
+        """Simulationsbuchungen (nur der Simulator schreibt sie) erscheinen beim erneuten Lesen wie ein Abruf bei MensaMax:
+        bestellt, abbestellt oder ohne Antwort. Nur für Tage mit gelesenem Stand; ein Abruffehler bleibt „unbekannt“."""
+        index = {(e["kind"], e["datum"].isoformat()): e for e in eintraege if not e["abruf_fehler"]}
+        for tabelle, status in (("sim_bestellungen", regeln.BESTELLT), ("sim_abbestellt", regeln.ABBESTELLT)):
+            for kind, datum in db.execute(f"SELECT kind, datum FROM {tabelle}").fetchall():
+                if (kind, datum) in index:
+                    index[(kind, datum)]["status"] = status
+        for kind, datum in db.execute("SELECT kind, datum FROM sim_unklar").fetchall():
+            if (kind, datum) in index:
+                index[(kind, datum)]["sim"] = "keine_antwort"
 
     def _verbindung(self):
         offen = getattr(self._offen, "db", None)

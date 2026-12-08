@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ db3d6a5ace599602f6f680738840e3ea269cd370
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort.
+# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen) wird abgelehnt (an homebase zurückmelden).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -293,7 +293,7 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
 
 
 # Wörter, aus denen die Bestätigungsfrage einer Einzelaktion bestehen darf (Positivliste). Datumsangaben und Satzzeichen werden vorher
-# entfernt. Jedes andere Wort (Zusätze, Mengen, Serien, Namen) macht die Frage unbekannt: Sie wird nie bestätigt.
+# entfernt. Jedes andere Wort und jede übrige Zahl (Zusätze, Mengen, Serien, Namen) macht die Frage unbekannt: Sie wird nie bestätigt.
 DIALOG_WOERTER = frozenset("""möchten wollen sie wirklich tatsächlich jetzt verbindlich die das dieses diese den dem der ihr ihre ihren ihrem
     essen menü menue bestellung tagesessen mittagessen für am kita montag dienstag mittwoch donnerstag freitag samstag sonntag""".split())
 DIALOG_AKTIONEN = {True: frozenset({"bestellen"}), False: frozenset({"stornieren", "abbestellen", "abmelden"})}
@@ -302,6 +302,8 @@ DIALOG_AKTIONEN = {True: frozenset({"bestellen"}), False: frozenset({"stornieren
 def dialog_passt(text: str, bestellen: bool) -> bool:
     """Ist das genau die bekannte Frage zur Einzelaktion (genau ein Aktionswort der gewählten Art, sonst nur erlaubte Wörter)?"""
     bereinigt = re.sub(r"\b\d{1,2}\.\d{1,2}\.(\d{2,4})?", " ", text.casefold())
+    if re.search(r"\d", bereinigt):  # übrig gebliebene Zahlen sind Mengen ("10 Essen") – nie die Einzelaktion
+        return False
     woerter = re.findall(r"[a-zäöüß]+", bereinigt)
     if not woerter or len(woerter) > 14:
         return False
