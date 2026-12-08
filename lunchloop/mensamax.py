@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ db3d6a5ace599602f6f680738840e3ea269cd370
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder fremdem Datum wird abgelehnt (an homebase zurückmelden).
+# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder fremdem Datum wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -329,6 +329,7 @@ def dialog_passt(text: str, bestellen: bool, tag: date | None = None) -> bool:
 class Portal:
     """Eine angemeldete MensaMax-Sitzung für ein Kind (nur Lesen)."""
 
+    unbekannte_frage = False  # Das Portal hat eine unbekannte Bestätigungsfrage gestellt: danach wird in dieser Sitzung nichts mehr gesendet
     menue = MENUE  # Menüzeile des Kita-Essens; Unterklassen ohne Anmeldung (Tests) erben den Standard
 
     def __init__(self, page, konto: MensaMaxKonto, kennwort: str, start_url: str = START_URL, menue: str = MENUE):
@@ -454,6 +455,9 @@ class Portal:
         try:
             for tag in sorted(tage):
                 preis = tage[tag]
+                if self.unbekannte_frage or unbekannte_dialoge:
+                    nein(tag, "MensaMax hat eine unbekannte Bestätigungsfrage gestellt – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen.")
+                    continue
                 if gesendet:
                     # Nach einem Klick kann die Seite neu aufgebaut sein und Preise oder Zustände geändert haben: Jeder weitere
                     # Tag wird vor seinem Klick frisch gelesen und gegen die Bestätigung geprüft.
@@ -520,6 +524,7 @@ class Portal:
             if not gesendet:
                 raise
         finally:
+            self.unbekannte_frage = self.unbekannte_frage or bool(unbekannte_dialoge)
             self.page.remove_listener("dialog", dialog_pruefen)
         for tag in tage:
             if tag not in ergebnis:
@@ -626,6 +631,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                             wochen_ergebnis[w] = sitzung.woche_lesen(w)
                         except (MensaMaxFehler, BrowserFehler) as fehler:
                             wochen_ergebnis[w] = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
+                    gestoppt = sitzung.unbekannte_frage
                 finally:
                     _schliessen(kontext)
         finally:
@@ -647,12 +653,17 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
     with sync_playwright() as treiber:
         browser = treiber.chromium.launch(channel=kanal or None, headless=True)
         try:
+            gestoppt = False  # eine unbekannte Bestätigungsfrage stoppt den ganzen Lauf, auch für die übrigen Kinder
             for konto in konten:
                 wochen = auftraege.get(konto.kind)
                 if not wochen:
                     continue
                 je_woche: dict[date, dict | str] = {}
                 ergebnis[konto.kind] = {"wochen": je_woche}
+                if gestoppt:
+                    for w in wochen:
+                        je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+                    continue
                 try:
                     kennwort = geheim.lesen(konto.geheimnis)
                 except GeheimFehler as fehler:
@@ -673,6 +684,9 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             je_woche[w] = f"{meldung} Nichts gesendet."
                         continue
                     for w in sorted(wochen):
+                        if sitzung.unbekannte_frage:
+                            je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+                            continue
                         try:
                             je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
                                                                klick_sperre)
