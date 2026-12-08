@@ -109,10 +109,18 @@ Der MensaMax-Kern wird kopiert. homebase bleibt unverändert.
 | Google, Familie, Zugänge, Fernzugang, Server-Betrieb | nicht übernehmen | – |
 
 `mensahaus.de` und das Menü „Tagesessen Kita“ werden Einstellungen mit genau diesen
-Standardwerten.
+Standardwerten (`lunchloop/einstellungen.py`). Als Adresse erlaubt die Prüfung nur `mensahaus.de`; weitere Anbieter brauchen
+eine Absprache (`AGENTS.md`). Das Menü ist frei einstellbar, falls Mensahaus die Zeile umbenennt.
+
+**Stand Etappe 2 (08.12.2026, homebase `db3d6a5`):** Übernommen sind `quellen/mensamax.py`, `buchen.py`, `automatik.py` (Regeln),
+`mensamax_sim.py`, der Windows-Teil von `geheim.py`, die Fristen und Status aus `regeln.py` und `ansicht.py`, der Abruf
+(`abruf.py`) und ein eigenes, kleineres SQLite-Schema (`speicher.py`). Die Wochentage je Kind (`mo` bis `so`, Standard Montag bis
+Freitag) ersetzen Wochenrhythmus und Kalender. Der Lauf der Automatik (Wiederholungen, Wartezeiten, Nachbereitung, in homebase
+`server.py`) kommt mit der Oberfläche in Etappe 4.
 
 **Nah an homebase bleiben:** Jede übernommene Datei trägt einen Herkunftsvermerk (homebase-Commit).
-Eine Prüfung in der CI vergleicht die Kerndateien mit homebase `main` und meldet Abweichungen. Ob
+Eine Prüfung in der CI (`scripts/homebase_vergleich.py`, Ablauf „Vergleich mit homebase“) vergleicht die Kerndateien mit
+homebase `main` und meldet Abweichungen: bei PRs als Warnung, wöchentlich und auf Knopfdruck als Fehler. Ob
 homebase später den Kern aus LunchLoop bezieht, wird entschieden, wenn beide stabil laufen.
 
 ## 6. Sicherheit, Datenschutz, Haftung
@@ -162,7 +170,7 @@ Jede Etappe ist ein eigener PR mit Tests gegen den Simulator. Insgesamt etwa M b
    grün ist.
 2. **Kern herauslösen (M):** `mensamax.py`, `buchen.py`, `automatik.py`, Simulator und Tests
    übernehmen und entkoppeln, Anbieter und Menü als Einstellung, CI-Vergleich mit homebase.
-   *Fertig, wenn* alle übernommenen Tests gegen den Simulator laufen.
+   *Fertig, wenn* alle übernommenen Tests gegen den Simulator laufen. *Umgesetzt in PR (Etappe 2).*
 3. **Seitencheck und Bestandsvergleich (S):** *Fertig, wenn* eine veränderte Simulator-Seite
    „pausiert“ ergibt und nie eine Buchung.
 4. **Oberfläche am PC (M):** Einrichtung, Wochenübersicht, Bestellen und Abbestellen mit Vorschau,

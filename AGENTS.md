@@ -24,10 +24,15 @@ bei jedem PR aus.
 ## Repository-Landkarte
 
 - `KONZEPT.md`: Ziel, Funktionsumfang, Architektur, Übernahme aus homebase, Etappen
+- `lunchloop/`: MensaMax-Kern (Etappe 2): `mensamax.py` (Anmelden, Wochen lesen, Klick je Tag), `buchen.py` (Aktionsprotokoll),
+  `automatik.py` (Regeln der Wochenbestellung), `mensamax_sim.py`, `geheim.py` (Windows-Anmeldespeicher), `regeln.py` und
+  `ansicht.py` (nur Fristen und Status), `speicher.py` (SQLite), `einstellungen.py` (Anbieter und Menü), `konto.py`, `abruf.py`.
+  Jede aus homebase übernommene Datei hat einen Herkunftsvermerk (homebase-Commit) und nennt ihre Anpassungen im Kopf.
+- `tests/`: Tests gegen Simulator und erfundene lokale Seiten (Browsertests mit Microsoft Edge)
 - `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`)
-- `scripts/`: Prüfbefehl
-- `.github/`: CI, PR-Vorlage
-- Code, Tests, Oberfläche und Installer entstehen ab Etappe 2 (`KONZEPT.md`, Abschnitt 8)
+- `scripts/`: Prüfbefehl, `homebase_vergleich.py` (Vergleich der übernommenen Dateien mit homebase `main`)
+- `.github/`: CI (`qa.yml`, `homebase-vergleich.yml`), PR-Vorlage
+- Oberfläche und Installer entstehen ab Etappe 4 (`KONZEPT.md`, Abschnitt 8)
 
 ## Harte Grenzen (gelten immer)
 

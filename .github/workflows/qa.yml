@@ -1,7 +1,8 @@
 name: QA
 
-# Läuft bei jedem PR und jedem Merge auf main: Markdown, YAML, Review-Skills, Python-Tests, Secret-Scan
-# (bash scripts/qa.sh). Windows-Tests und Installer kommen mit Etappe 5 (KONZEPT.md, Abschnitt 8).
+# Läuft bei jedem PR und jedem Merge auf main: Markdown, YAML, Review-Skills, Python-Tests (auch die Browsertests mit Microsoft Edge
+# gegen erfundene lokale Seiten), Secret-Scan (bash scripts/qa.sh). Der Vergleich mit homebase main steht in homebase-vergleich.yml.
+# Windows-Tests und Installer kommen mit Etappe 5 (KONZEPT.md, Abschnitt 8).
 on:
   pull_request:
   push:
@@ -31,7 +32,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
+      - name: Abhängigkeiten
+        run: python -m pip install -r requirements.txt
       - name: Prüfbefehl
         run: bash scripts/qa.sh
         env:
           CI: "true"
+          LUNCHLOOP_UI_PFLICHT: "1"  # Browsertests mit Microsoft Edge sind in der CI Pflicht
