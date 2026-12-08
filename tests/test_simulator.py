@@ -70,6 +70,8 @@ class SimulatorTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sim_bestellungen").fetchone()[0], 1)
         ab = ansicht.bestellen(self.speicher, self.sim, self.speicher.daten(), [("anna", ziel)], "sim-a", JETZT, EINST, "abbestellen", nur)
         self.assertEqual(len(ab["gebucht"]), 1)
+        wieder = ansicht.bestellen(self.speicher, self.sim, self.speicher.daten(), [("anna", ziel)], "sim-w", JETZT, EINST, nur=nur)
+        self.assertEqual(len(wieder["gebucht"]), 1)  # nach bestätigter Abbestellung wieder bestellbar
 
     def test_erster_lauf_meldet_gebucht(self):
         ziel = date(2026, 12, 28)
@@ -78,6 +80,22 @@ class SimulatorTests(unittest.TestCase):
         ergebnis = ansicht.bestellen(self.speicher, self.sim, self.speicher.daten(), [("anna", ziel)], "sim-1", JETZT, EINST,
                                      nur=frozenset({("anna", "2026-12-28")}))
         self.assertEqual([(g["kind"], g["datum"]) for g in ergebnis["gebucht"]], [("anna", "2026-12-28")])
+
+    def test_ungeklaertes_senden_macht_den_alten_stand_unbekannt(self):
+        ziel = date(2026, 12, 28)
+        konto = self.speicher.mensamax_kennzeichen()
+        self.speicher.essen_speichern("anna", [{"datum": ziel, "status": regeln.NICHT_BESTELLT, "gericht": "Nudeln", "preis_cent": 380,
+                                                "hinweis": None}], None, JETZT, konto["anna"])
+        self.assertIsNone(self.speicher.buchung_planen("u-1", "bestellen", [("anna", ziel.isoformat(), 380)], JETZT, konto))
+        spaeter = JETZT + timedelta(minutes=5)
+        self.speicher.buchung_senden("u-1", "anna", ziel.isoformat(), spaeter)
+        self.speicher.buchung_setzen("u-1", "anna", ziel.isoformat(), "unklar", "Speichern gescheitert", spaeter)
+        eintrag = self.speicher.daten()["essen"]["eintraege"][0]
+        self.assertEqual(regeln.essensstatus(eintrag, spaeter, EINST), regeln.UNBEKANNT)  # nie „nicht bestellt“
+        self.speicher.essen_speichern("anna", [{"datum": ziel, "status": regeln.BESTELLT, "gericht": "Nudeln", "preis_cent": 380,
+                                                "hinweis": None}], None, spaeter + timedelta(minutes=1), konto["anna"])
+        eintrag = self.speicher.daten()["essen"]["eintraege"][0]
+        self.assertEqual(regeln.essensstatus(eintrag, spaeter + timedelta(minutes=1), EINST), regeln.BESTELLT)  # späterer Abruf gilt
 
 
 if __name__ == "__main__":
