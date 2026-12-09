@@ -403,6 +403,22 @@ class LesedienstGegenTestportal(unittest.TestCase):
         abruf.seite_pruefen(speicher, {"anna": {"wochen": {MO: wert["woche"]}}}, JETZT)
         self.assertIsNotNone(automatik.pause_grund(speicher))
 
+    def test_aktionen_verschwinden_nach_dem_ersten_klick_pausiert_und_laesst_tage_nicht_bestaetigt(self):
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        dienstag, mittwoch = MO + timedelta(days=1), MO + timedelta(days=2)
+        speicher, _ = speicher_mit_zwei_kindern(self)
+
+        def vor_senden(kind, tag):
+            self.portal.aenderung = {"ohne_aktionen"}  # ab dem Nachlesen bietet die Seite keine Aktionen mehr an
+
+        with patch.object(mensamax, "ZEITLIMIT_MS", 1500):
+            ergebnis = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {dienstag: PREIS, mittwoch: PREIS}}}, "bestellen", vor_senden,
+                                       browser_kanal(), start_url=self.start_url)
+        wert = ergebnis["anna"]["wochen"][MO]
+        self.assertIn(seitencheck.AKTIONEN, wert["woche"])
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {MO: wert["woche"]}}}, JETZT)
+        self.assertIn(seitencheck.AKTIONEN, automatik.pause_grund(speicher))
+
     def test_pause_endet_mit_der_naechsten_lesbaren_seite(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern
         speicher, _ = speicher_mit_zwei_kindern(self)
