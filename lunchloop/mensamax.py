@@ -513,6 +513,11 @@ class Portal:
                             seite_geaendert = fehler  # bleibt für den Rest der Woche und das Ergebnis erhalten
                         nein(tag, "Die Seite war nach dem vorigen Klick nicht lesbar – nichts gesendet.")
                         continue
+                    fehlt_aktionen = seitencheck.aktionen(schnappschuss, self.menue)
+                    if fehlt_aktionen:  # Aktionen fehlen vorübergehend: Seitenänderung, auch wenn sie später wieder erscheinen
+                        seite_geaendert = SeitenFehler(fehlt_aktionen)
+                        nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
+                        continue
                     je_tag = {t["datum"]: t for t in frisch["tage"]}
                 heute = je_tag.get(tag)
                 zellen = [i for i in schnappschuss["items"] if str(i.get("id", "")).startswith(f"td{tag:%Y%m%d}_") and i.get("category") == self.menue]
