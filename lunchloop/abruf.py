@@ -1,6 +1,6 @@
 # Herkunft: homebase homebase/abruf.py @ db3d6a5ace599602f6f680738840e3ea269cd370: INSTALLIEREN, MENSAMAX_MAX_WOCHEN_VORAUS, MENSAMAX_WOCHEN, GELESEN, playwright_pruefen, mensamax_wochen,
 # mensamax_speichern, mensamax_abrufen
-# Angepasst für LunchLoop: ohne Google, Familiendatei, Abrufsperre und Kommandozeile; Konten kommen aus dem Speicher, der Anbieter als Parameter.
+# Angepasst für LunchLoop: ohne Google, Familiendatei, Abrufsperre und Kommandozeile; Konten kommen aus dem Speicher, der Anbieter als Parameter. Seitenänderung merken oder aufheben: seite_pruefen (Etappe 3).
 """Lesen des Bestellstands bei MensaMax und Speichern des Ergebnisses (Abruf)."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import importlib.util
 import re
 from datetime import date, datetime, timedelta
 
-from . import mensamax, regeln
+from . import mensamax, regeln, seitencheck
 
 MENSAMAX_WOCHEN = 2  # laufende und nächste Woche (geplanter Abruf)
 MENSAMAX_MAX_WOCHEN_VORAUS = 8
@@ -52,12 +52,35 @@ def mensamax_wochen(datum: str, heute: date, anzahl: int = 1) -> list[date]:
     return [start + timedelta(weeks=i) for i in range(anzahl)]
 
 
+def seite_pruefen(speicher, ergebnis: dict, jetzt: datetime, kennzeichen: dict[str, str] | None = None) -> None:
+    """Merkt sich eine geänderte Mensahaus-Seite (Pause der Automatik) oder hebt die Pause auf, wenn eine Woche wieder lesbar
+    ist und keine Seitenänderung gemeldet wurde. Andere Fehler (Netz, Kennwort) ändern den Zustand nicht."""
+    if kennzeichen is not None:  # Ergebnisse eines Kontos, dessen Zuordnung sich inzwischen geändert hat, zählen nicht (wie beim Speichern)
+        aktuell = speicher.mensamax_kennzeichen()
+        ergebnis = {k: v for k, v in ergebnis.items() if aktuell.get(k) == kennzeichen.get(k)}
+    werte = [w for k in ergebnis.values() for w in k.get("wochen", {}).values()]
+    gemeldet = [w for w in werte if seitencheck.ist_seitenfehler(w)]
+    if gemeldet:
+        text = gemeldet[0]
+        alt = speicher.seitencheck_laden()
+        aktionen_fehlen = any(seitencheck.AKTIONEN in g for g in gemeldet) or bool(alt and seitencheck.AKTIONEN in alt["text"])
+        if aktionen_fehlen and seitencheck.AKTIONEN not in text:
+            text += f" Weiterhin offen: {seitencheck.AKTIONEN} fehlen."  # die Bedingung für das Ende der Pause bleibt erhalten
+        speicher.seitencheck_setzen(text, jetzt)
+    elif any(isinstance(w, dict) for w in werte):
+        pause = speicher.seitencheck_laden()
+        if pause and seitencheck.AKTIONEN in pause["text"] and not any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in werte):
+            return  # Die Pause wegen fehlender Aktionen endet erst, wenn irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird
+        speicher.seitencheck_setzen(None, jetzt)
+
+
 def mensamax_speichern(speicher, konten, ergebnis: dict, wochen: list, jetzt: datetime,
                        kennzeichen: dict[str, str] | None = None, abgebrochen: bool = False) -> list[str]:
     """Speichert das Leseergebnis. Eine Woche mit Fehler wird für alle 7 Tage als "Stand unbekannt" gespeichert.
     kennzeichen: Zuordnung je Kind zu Beginn des Abrufs; wurde sie inzwischen geändert, wird nichts gespeichert.
     abgebrochen: Nicht gelesene Wochen werden übersprungen; ihr bisheriger Stand bleibt unverändert."""
     meldungen = []
+    seite_pruefen(speicher, ergebnis, jetzt, kennzeichen)
     kennzeichen = speicher.mensamax_kennzeichen() if kennzeichen is None else kennzeichen
     for konto in konten:
         quelle = kennzeichen.get(konto.kind, "")

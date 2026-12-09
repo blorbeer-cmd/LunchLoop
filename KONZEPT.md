@@ -152,7 +152,9 @@ homebase später den Kern aus LunchLoop bezieht, wird entschieden, wenn beide st
 **Seite geändert:** Vor jedem Lesen und Bestellen prüft ein Seitencheck Anmeldefelder und
 angezeigten Benutzernamen, das Menü „Essen bestellen / stornieren“, die Wochenanzeige, Menüzellen,
 die Markierung „= bereits bestellt“ und die Aktionen „Bestellen“ und „Stornieren“. Fehlt etwas,
-klickt die App nichts mehr, pausiert die Automatik und meldet, was fehlt.
+klickt die App nichts mehr, pausiert die Automatik und meldet, was fehlt. Die Aktionen prüft LunchLoop vor dem Bestellen; beim
+bloßen Lesen fehlen sie in Wochen, die Mensahaus noch nicht freigibt, ohne dass sich die Seite geändert hat. Eine Pause wegen fehlender
+Aktionen endet deshalb erst, wenn irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird.
 
 **Bestellstand geändert:** Jeder Abruf wird mit dem letzten verglichen. Gemeldet wird, wenn ein
 bestelltes Essen nicht mehr bestellt ist, eine Woche „Keine Ausgabe“ zeigt oder sich ein Preis
@@ -172,7 +174,7 @@ Jede Etappe ist ein eigener PR mit Tests gegen den Simulator. Insgesamt etwa M b
    übernehmen und entkoppeln, Anbieter und Menü als Einstellung, CI-Vergleich mit homebase.
    *Fertig, wenn* alle übernommenen Tests gegen den Simulator laufen. *Umgesetzt in PR (Etappe 2).*
 3. **Seitencheck und Bestandsvergleich (S):** *Fertig, wenn* eine veränderte Simulator-Seite
-   „pausiert“ ergibt und nie eine Buchung.
+   „pausiert“ ergibt und nie eine Buchung. *Umgesetzt in PR (Etappe 3).*
 4. **Oberfläche am PC (M):** Einrichtung, Wochenübersicht, Bestellen und Abbestellen mit Vorschau,
    Automatik, Meldungen, `DESIGN.md`. *Fertig, wenn* Browsertests in Handy- und PC-Breite grün sind
    und der Betreuer mit dem eigenen Konto bestellt hat.

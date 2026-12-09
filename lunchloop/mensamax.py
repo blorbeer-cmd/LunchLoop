@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ db3d6a5ace599602f6f680738840e3ea269cd370
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden).
+# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -29,7 +29,7 @@ import re
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
-from . import regeln
+from . import regeln, seitencheck
 from .einstellungen import MENUE, START_URL
 from .geheim import GeheimFehler
 from .konto import MensaMaxKonto
@@ -166,6 +166,14 @@ class NichtSenden(Exception):
 
 class MensaMaxFehler(RuntimeError):
     """Lesen nicht möglich oder Seite unbekannt. Die Meldung enthält keine Kontodaten."""
+
+
+class SeitenFehler(MensaMaxFehler):
+    """Mensahaus hat seine Seite geändert: fehlt benennt, was nicht mehr da ist. Es wird nie geklickt (seitencheck.py)."""
+
+    def __init__(self, fehlt: list[str], detail: str | None = None):
+        self.fehlt = list(fehlt)
+        super().__init__(seitencheck.meldung(self.fehlt, detail))
 
 
 def montag(tag: date) -> date:
@@ -347,6 +355,9 @@ class Portal:
             page.goto(start_url, wait_until="domcontentloaded")
             if urlsplit(page.url).netloc != erwartet:
                 raise MensaMaxFehler("Unerwartete Anmeldeseite.")
+            fehlt = seitencheck.anmeldefelder(page)
+            if fehlt:
+                raise SeitenFehler(fehlt)
             for wert, feld in ((konto.projekt, "tbxProjekt"), (konto.einrichtung, "tbxEinrichtung"), (konto.benutzer, "tbxBenutzername")):
                 eingabe = page.locator("#" + feld)
                 eingabe.fill(wert)
@@ -366,16 +377,29 @@ class Portal:
         self.oeffnen()
 
     def oeffnen(self):
-        with self.page.expect_event("framenavigated", predicate=lambda f: f.name == "contentFrame" and "PlanForm.aspx" in f.url):
-            self.leiste.get_by_role("img", name="Essen bestellen / stornieren").click()
-        self.frame.locator("#lblWoche").wait_for()
+        from playwright.sync_api import Error as BrowserFehler
+
+        menuepunkt = self.leiste.get_by_role("img", name="Essen bestellen / stornieren")
+        try:
+            with self.page.expect_event("framenavigated", predicate=lambda f: f.name == "contentFrame" and "PlanForm.aspx" in f.url):
+                menuepunkt.click()
+        except BrowserFehler:
+            if menuepunkt.count() == 0:  # erreichbar, aber der Menüpunkt ist weg: Seite geändert (sonst Netz- oder Zeitfehler)
+                raise SeitenFehler([seitencheck.MENUEPUNKT]) from None
+            raise
+        try:
+            self.frame.locator("#lblWoche").wait_for()
+        except BrowserFehler:
+            if self.frame.locator("#lblWoche").count() == 0:
+                raise SeitenFehler([seitencheck.WOCHENANZEIGE]) from None
+            raise
 
     def wochenbeginn(self) -> date:
         text = self.frame.locator("#lblWoche").inner_text()
         try:
             return datetime.strptime(text.split(" - ")[0].strip(), "%d.%m.%Y").date()
         except ValueError:
-            raise MensaMaxFehler("Die angezeigte Woche ist nicht eindeutig.") from None
+            raise SeitenFehler([], "Die angezeigte Woche ist nicht lesbar (Datumsformat der Wochenanzeige geändert?).") from None
 
     def zeigen(self, tag: date):
         ziel, aktuell = montag(tag), self.wochenbeginn()
@@ -398,7 +422,17 @@ class Portal:
         """Zeigt die Woche und liest sie vollständig: (Rohdaten der Seite, Auswertung). MensaMaxFehler bei unbekanntem Aufbau."""
         self.zeigen(start)
         schnappschuss = self.frame.locator("#lblWoche").evaluate(SNAPSHOT_JS)
-        return schnappschuss, woche_auswerten(schnappschuss, montag(start), self.menue)
+        fehlt = seitencheck.wochenseite(schnappschuss, self.menue)
+        if fehlt:
+            raise SeitenFehler(fehlt)
+        try:
+            auswertung = woche_auswerten(schnappschuss, montag(start), self.menue)
+        except SeitenFehler:
+            raise
+        except MensaMaxFehler as fehler:  # Aufbau unbekannt (keine Menüzellen, Zellen ohne Tag dieser Woche, …): ebenfalls Seitenänderung
+            raise SeitenFehler([], str(fehler)) from None
+        auswertung["aktionen_sichtbar"] = seitencheck.aktionen_sichtbar(schnappschuss, self.menue)  # nur zum Aufheben einer Pause
+        return schnappschuss, auswertung
 
     def woche_lesen(self, start: date) -> dict:
         return self._schnappschuss(start)[1]
@@ -434,6 +468,9 @@ class Portal:
         # Zelle. Ob storniert wurde, entscheidet wie immer allein das erneute Lesen.
         erlaubt = ["Bestellen"] if bestellen else ["Stornieren", "Bestellen"]
         schnappschuss, vorher = self._schnappschuss(start)
+        fehlt = seitencheck.aktionen(schnappschuss, self.menue)
+        if fehlt:  # Aufbau der Aktionen unbekannt: vor dem ersten Klick stoppen
+            raise SeitenFehler(fehlt)
         je_tag = {t["datum"]: t for t in vorher["tage"]}
         ergebnis: dict[date, dict] = {}
         gesendet: list[date] = []
@@ -441,6 +478,7 @@ class Portal:
         def nein(tag: date, grund: str) -> None:
             ergebnis[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": grund}
 
+        seite_geaendert: SeitenFehler | None = None  # nach einem Klick erkannte Seitenänderung: stoppt alle weiteren Klicks der Woche
         klick_tag: list[date | None] = [None]  # der Tag, dessen Klick gerade läuft
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
@@ -462,13 +500,23 @@ class Portal:
                 if self.unbekannte_frage or unbekannte_dialoge:
                     nein(tag, "MensaMax hat eine unbekannte Bestätigungsfrage gestellt – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen.")
                     continue
+                if seite_geaendert:
+                    nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
+                    continue
                 if gesendet:
                     # Nach einem Klick kann die Seite neu aufgebaut sein und Preise oder Zustände geändert haben: Jeder weitere
                     # Tag wird vor seinem Klick frisch gelesen und gegen die Bestätigung geprüft.
                     try:
                         schnappschuss, frisch = self._schnappschuss(start)
-                    except Exception:  # noqa: BLE001 - ohne lesbare Seite wird nichts mehr gesendet
+                    except Exception as fehler:  # noqa: BLE001 - ohne lesbare Seite wird nichts mehr gesendet
+                        if isinstance(fehler, SeitenFehler):
+                            seite_geaendert = fehler  # bleibt für den Rest der Woche und das Ergebnis erhalten
                         nein(tag, "Die Seite war nach dem vorigen Klick nicht lesbar – nichts gesendet.")
+                        continue
+                    fehlt_aktionen = seitencheck.aktionen(schnappschuss, self.menue)
+                    if fehlt_aktionen:  # Aktionen fehlen vorübergehend: Seitenänderung, auch wenn sie später wieder erscheinen
+                        seite_geaendert = SeitenFehler(fehlt_aktionen)
+                        nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
                         continue
                     je_tag = {t["datum"]: t for t in frisch["tage"]}
                 heute = je_tag.get(tag)
@@ -537,11 +585,18 @@ class Portal:
             return {"woche": vorher, "tage": ergebnis}
         try:
             self.neu_laden(start)
-            _, nachher = self._schnappschuss(start)
-        except Exception:  # noqa: BLE001 - nach dem Senden nie als Erfolg melden
+            nachher_seite, nachher = self._schnappschuss(start)
+            fehlt_nachher = seitencheck.aktionen(nachher_seite, self.menue)
+        except Exception as fehler:  # noqa: BLE001 - nach dem Senden nie als Erfolg melden
             for tag in gesendet:
                 ergebnis[tag]["grund"] = "Nach dem Senden war die Seite nicht lesbar – bitte in MensaMax prüfen."
-            return {"woche": "MensaMax nach dem Senden nicht lesbar.", "tage": ergebnis}
+            # Eine geänderte Seite bleibt als solche erkennbar (Pause der Automatik); die gesendeten Tage bleiben unklar.
+            woche = (str(fehler) if isinstance(fehler, SeitenFehler) else str(seite_geaendert) if seite_geaendert
+                     else "MensaMax nach dem Senden nicht lesbar.")  # eine zwischen den Klicks erkannte Änderung bleibt erhalten
+            return {"woche": woche, "tage": ergebnis}
+        # Verschwinden die Aktionen erst durch die Klicks, bleibt das als Seitenänderung erkennbar (Pause der Automatik); der Stand
+        # der Woche gilt dann als unbekannt, die gesendeten Tage werden unten wie sonst geprüft.
+        woche_wert = str(seite_geaendert) if seite_geaendert else nachher if not fehlt_nachher else str(SeitenFehler(fehlt_nachher))
         je_tag = {t["datum"]: t for t in nachher["tage"]}
         # Sicherung gegen Seiten, die mehr ändern als gewählt (z. B. ein Sammeldialog): Ändert sich ein nicht gewählter Tag, ist
         # nichts mehr "bestätigt", sondern alles unklar und in MensaMax zu prüfen.
@@ -558,7 +613,7 @@ class Portal:
                 if tag in tage:  # gewählt, aber nicht gesendet: nicht still als "nichts gesendet" stehen lassen
                     ergebnis[tag] = {"gesendet": False, "ergebnis": "unklar", "manuell": True,
                                      "grund": f"Dieser Tag wurde nicht gesendet, hat sich in MensaMax aber geändert – bitte dort prüfen. {ergebnis[tag]['grund']}"}
-            return {"woche": nachher, "tage": ergebnis}
+            return {"woche": woche_wert, "tage": ergebnis}
         for tag in gesendet:
             stand = je_tag[tag]["status"]
             if stand == ziel:
@@ -570,7 +625,7 @@ class Portal:
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")
-        return {"woche": nachher, "tage": ergebnis}
+        return {"woche": woche_wert, "tage": ergebnis}
 
 
 def _schliessen(objekt) -> None:
@@ -657,12 +712,17 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
         browser = treiber.chromium.launch(channel=kanal or None, headless=True)
         try:
             gestoppt = False  # eine unbekannte Bestätigungsfrage stoppt den ganzen Lauf, auch für die übrigen Kinder
+            seitenstopp = None  # Meldung nach einer erkannten Seitenänderung: stoppt ebenso den ganzen Lauf
             for konto in konten:
                 wochen = auftraege.get(konto.kind)
                 if not wochen:
                     continue
                 je_woche: dict[date, dict | str] = {}
                 ergebnis[konto.kind] = {"wochen": je_woche}
+                if seitenstopp:
+                    for w in wochen:
+                        je_woche[w] = seitenstopp
+                    continue
                 if gestoppt:
                     for w in wochen:
                         je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
@@ -683,18 +743,27 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                         sitzung = portal(kontext.new_page(), konto, kennwort, start_url, menue)
                     except (MensaMaxFehler, BrowserFehler) as fehler:
                         meldung = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
+                        if isinstance(fehler, SeitenFehler):
+                            seitenstopp = meldung
                         for w in wochen:
                             je_woche[w] = f"{meldung} Nichts gesendet."
                         continue
                     for w in sorted(wochen):
+                        if seitenstopp:
+                            je_woche[w] = seitenstopp
+                            continue
                         if sitzung.unbekannte_frage:
                             je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
                             continue
                         try:
                             je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
                                                                klick_sperre)
+                            if isinstance(je_woche[w], dict) and seitencheck.ist_seitenfehler(je_woche[w].get("woche")):
+                                seitenstopp = je_woche[w]["woche"]  # nach den Klicks erkannt: auch übrige Wochen und Kinder stoppen
                         except MensaMaxFehler as fehler:
                             je_woche[w] = f"{fehler} Nichts gesendet."
+                            if isinstance(fehler, SeitenFehler):
+                                seitenstopp = je_woche[w]  # geänderte Seite: auch die übrigen Wochen und Kinder nicht mehr anfassen
                         except BrowserFehler:
                             je_woche[w] = "MensaMax nicht eindeutig erreichbar. Nichts gesendet."
                     gestoppt = sitzung.unbekannte_frage
