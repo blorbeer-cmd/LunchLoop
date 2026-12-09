@@ -1,0 +1,325 @@
+"use strict";
+/* LunchLoop Oberfläche. Alle Inhalte aus der API werden als Text eingesetzt (nie als HTML). Kennwörter kommen nie zurück. */
+
+const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt"};
+const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
+const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), wochen: 2};
+const $ = (sel) => document.querySelector(sel);
+
+function el(tag, eigenschaften = {}, ...kinder) {
+  const knoten = document.createElement(tag);
+  for (const [name, wert] of Object.entries(eigenschaften)) {
+    if (wert === false || wert == null) continue;
+    if (name === "klasse") knoten.className = wert;
+    else if (name.startsWith("auf")) knoten.addEventListener(name.slice(3).toLowerCase(), wert);
+    else if (name in knoten && name !== "list") knoten[name] = wert;
+    else knoten.setAttribute(name, wert === true ? "" : wert);
+  }
+  for (const kind of kinder.flat()) if (kind != null && kind !== false) knoten.append(kind.nodeType ? kind : document.createTextNode(String(kind)));
+  return knoten;
+}
+
+function euro(cent) { return cent == null ? "–" : (cent / 100).toFixed(2).replace(".", ",") + " €"; }
+function datumKurz(iso) {
+  const d = new Date(iso + "T12:00:00");
+  return d.toLocaleDateString("de-DE", {weekday: "short", day: "2-digit", month: "2-digit"});
+}
+function zeit(iso) { return iso ? new Date(iso).toLocaleString("de-DE", {dateStyle: "short", timeStyle: "short"}) : "–"; }
+
+async function api(methode, pfad, inhalt) {
+  const antwort = await fetch("/api/" + pfad, {method: methode, headers: inhalt ? {"Content-Type": "application/json"} : {}, body: inhalt ? JSON.stringify(inhalt) : undefined});
+  let daten = {};
+  try { daten = await antwort.json(); } catch (_) { /* leere Antwort */ }
+  if (!antwort.ok && !daten.fehler) daten.fehler = "Das hat nicht geklappt. Bitte erneut versuchen.";
+  return {ok: antwort.ok, status: antwort.status, daten};
+}
+
+function kennung() { return "auftrag-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+/* --- Banner: Pause, offene Aufträge, Fehler ----------------------------------------------------------------------- */
+function bannerZeigen(status) {
+  const b = $("#banner");
+  const texte = [];
+  if (status.seitencheck) texte.push("Mensahaus hat seine Seite geändert. Bestellen und Automatik sind pausiert: " + status.seitencheck.text);
+  if (status.offene_buchungen) texte.push(`${status.offene_buchungen} Bestellung(en) sind noch nicht von Mensahaus bestätigt. LunchLoop liest nach.`);
+  b.hidden = texte.length === 0;
+  b.className = "banner" + (status.seitencheck ? " fehler" : "");
+  b.textContent = texte.join(" ");
+  const offen = (status.hinweise || []).length;
+  const plakette = $("#meldungszahl");
+  plakette.hidden = offen === 0;
+  plakette.textContent = offen;
+}
+
+async function statusLaden() {
+  const r = await api("GET", "status");
+  if (r.ok) { zustand.status = r.daten; bannerZeigen(r.daten); }
+  return r.ok;
+}
+
+/* --- Fenster ------------------------------------------------------------------------------------------------------ */
+function fensterOeffnen(titel, ...inhalt) {
+  const f = $("#fenster");
+  f.replaceChildren(el("div", {klasse: "kopf"}, el("h2", {id: "fenster-titel"}, titel),
+    el("button", {klasse: "schliessen", type: "button", "aria-label": "Fenster schließen", onclick: () => f.close()}, "×")), ...inhalt);
+  if (!f.open) f.showModal();
+  return f;
+}
+
+/* --- Essen: Wochenübersicht und Bestellen ------------------------------------------------------------------------- */
+async function ansichtWoche(ziel) {
+  const r = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
+  if (!r.ok) { ziel.replaceChildren(el("p", {klasse: "meldung schlecht"}, r.daten.fehler)); return; }
+  const u = r.daten;
+  zustand.von = u.von;
+  const kopf = el("section", {klasse: "karte"},
+    el("div", {klasse: "zeile getrennt"}, el("h2", {}, "Essen"),
+      el("div", {klasse: "zeile"},
+        el("button", {klasse: "knopf", type: "button", "aria-label": "Eine Woche zurück", onclick: () => woche(-7)}, "‹"),
+        el("button", {klasse: "knopf", type: "button", onclick: () => { zustand.von = null; neuLaden(); }}, "Heute"),
+        el("button", {klasse: "knopf", type: "button", "aria-label": "Eine Woche weiter", onclick: () => woche(7)}, "›"))),
+    el("div", {klasse: "zeile"},
+      el("button", {klasse: "knopf", type: "button", id: "abrufen", onclick: abrufen}, "MensaMax abrufen"),
+      el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufText(zustand.status && zustand.status.abruf))));
+  const karten = u.kinder.map((kind) => kindKarte(kind));
+  const aktionen = el("section", {klasse: "karte"}, el("div", {klasse: "zeile"},
+    el("button", {klasse: "knopf haupt", type: "button", id: "bestellen", onclick: () => vorschau("bestellen")}, "Auswahl bestellen …"),
+    el("button", {klasse: "knopf", type: "button", id: "abbestellen", onclick: () => vorschau("abbestellen")}, "Auswahl abbestellen …"),
+    el("span", {klasse: "muted small", id: "auswahlzahl"}, `${zustand.auswahl.size} Tag(e) gewählt`)));
+  ziel.replaceChildren(kopf, ...(u.kinder.length ? karten : [el("p", {klasse: "meldung"}, "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen.")]), aktionen);
+}
+
+function kindKarte(kind) {
+  const heute = (zustand.status && zustand.status.jetzt || "").slice(0, 10);
+  const zeilen = kind.tage.filter((t) => t.datum >= heute && (t.gewaehlt || t.status === "bestellt")).map((t) => {
+    const schluessel = kind.id + "|" + t.datum;
+    const box = el("input", {type: "checkbox", id: "w-" + schluessel, checked: zustand.auswahl.has(schluessel),
+      "aria-label": `${kind.name} ${datumKurz(t.datum)}`, onchange: (e) => {
+        e.target.checked ? zustand.auswahl.add(schluessel) : zustand.auswahl.delete(schluessel);
+        $("#auswahlzahl").textContent = `${zustand.auswahl.size} Tag(e) gewählt`;
+      }});
+    return el("div", {klasse: "tag"}, box,
+      el("div", {}, el("span", {klasse: "datum"}, datumKurz(t.datum)), " ", el("span", {klasse: "gericht"}, t.keine_ausgabe || t.gericht || ""), t.preis_cent != null ? el("span", {klasse: "muted small"}, " · " + euro(t.preis_cent)) : null),
+      el("span", {klasse: "status " + t.status}, STATUS_TEXT[t.status] || t.status));
+  });
+  const stand = kind.tage.map((t) => t.abgerufen).filter(Boolean).sort().pop();
+  return el("section", {klasse: "karte", "aria-label": kind.name},
+    el("div", {klasse: "zeile getrennt"}, el("h3", {}, kind.name), el("span", {klasse: "muted small"}, "Guthaben " + euro(kind.guthaben_cent) + (stand ? " · Stand " + zeit(stand) : " · noch nicht abgerufen"))),
+    zeilen.length ? el("div", {}, zeilen) : el("p", {klasse: "muted"}, "Keine gewählten Wochentage in diesem Zeitraum."));
+}
+
+function woche(tage) {
+  const d = new Date(zustand.von + "T12:00:00");
+  d.setDate(d.getDate() + tage);
+  zustand.von = d.toISOString().slice(0, 10);
+  neuLaden();
+}
+
+function abrufText(a) {
+  if (!a || a.zustand === "leer") return "Noch nicht abgerufen.";
+  if (a.zustand === "laeuft") return "MensaMax wird gelesen …";
+  return a.text || a.meldung || (a.zustand === "fertig" ? "Abruf fertig." : "Abruf nicht erfolgreich.");
+}
+
+async function abrufen() {
+  const knopf = $("#abrufen");
+  knopf.disabled = true;
+  const r = await api("POST", "abruf", {datum: zustand.von || new Date().toISOString().slice(0, 10), wochen: zustand.wochen});
+  if (!r.ok) { $("#abrufstand").textContent = r.daten.fehler; knopf.disabled = false; return; }
+  const warten = async () => {
+    const s = await api("GET", "abruf");
+    $("#abrufstand").textContent = abrufText(s.daten);
+    if (s.daten.zustand === "laeuft") { setTimeout(warten, 1500); return; }
+    knopf.disabled = false;
+    await statusLaden();
+    neuLaden();
+  };
+  warten();
+}
+
+function auswahlTage() {
+  return [...zustand.auswahl].map((s) => { const [kind, datum] = s.split("|"); return {kind, datum}; });
+}
+
+async function vorschau(aktion) {
+  const tage = auswahlTage();
+  if (!tage.length) { fensterOeffnen("Nichts gewählt", el("p", {}, "Bitte zuerst Tage ankreuzen.")); return; }
+  const r = await api("POST", "vorschau", {aktion, tage});
+  if (!r.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)); return; }
+  const v = r.daten;
+  const verb = aktion === "bestellen" ? "bestellen" : "abbestellen";
+  const zeilen = v.kinder.flatMap((k) => k.tage.map((t) => el("tr", {},
+    el("td", {}, k.name), el("td", {}, datumKurz(t.datum)),
+    el("td", {}, t.art === aktion ? (aktion === "bestellen" ? "Bestellen" : "Abbestellen") : "Nichts tun", el("br"), el("span", {klasse: "muted small"}, t.text)),
+    el("td", {}, t.art === aktion ? euro(t.preis_cent) : ""))));
+  const gewaehlt = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === aktion).map((t) => ({kind: k.kind, datum: t.datum, preis_cent: t.preis_cent})));
+  const hinweise = [];
+  if (v.pause && aktion === "bestellen") hinweise.push(el("p", {klasse: "meldung schlecht"}, v.pause));
+  if (v.ohne_preis) hinweise.push(el("p", {klasse: "meldung"}, `${v.ohne_preis} Essen ohne erkennbaren Preis.`));
+  const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: v.anzahl === 0 || (v.pause && aktion === "bestellen"),
+    onclick: () => senden(v, aktion, tage, gewaehlt, ok)}, `${v.anzahl} Essen ${verb} (${euro(v.summe_cent)})`);
+  fensterOeffnen(`Vorschau: ${verb}`, ...hinweise,
+    el("table", {}, el("tbody", {}, zeilen)),
+    el("p", {klasse: "small muted"}, "Es wird nur gesendet, was hier mit „" + (aktion === "bestellen" ? "Bestellen" : "Abbestellen") + "“ steht. Danach liest LunchLoop MensaMax erneut und meldet je Kind und Tag, ob es angekommen ist."),
+    el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+}
+
+async function senden(v, aktion, tage, gewaehlt, knopf) {
+  knopf.disabled = true;
+  knopf.textContent = "Wird gesendet …";
+  const r = await api("POST", "bestellen", {anfrage_id: kennung(), aktion, tage,
+    bestaetigt: {tage: gewaehlt.map(({kind, datum}) => ({kind, datum})), summe_cent: v.summe_cent, preise: gewaehlt, konto_stand: v.konto_stand}});
+  if (!r.ok && !r.daten.gebucht) {
+    fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, r.daten.fehler));
+    return;
+  }
+  ergebnisZeigen(r.daten);
+  zustand.auswahl.clear();
+  await statusLaden();
+  neuLaden();
+}
+
+function ergebnisListe(titel, liste, klasse) {
+  if (!liste || !liste.length) return null;
+  return el("div", {klasse: "meldung " + klasse}, el("strong", {}, titel),
+    el("ul", {}, liste.map((z) => el("li", {}, `${z.name || z.kind}, ${z.titel || datumKurz(z.datum)}` + (z.grund ? ": " + z.grund : "")))));
+}
+
+function ergebnisZeigen(e) {
+  fensterOeffnen("Ergebnis",
+    ergebnisListe("Von MensaMax bestätigt", e.gebucht, "gut"),
+    ergebnisListe("Nicht gebucht", e.nicht_gebucht, "schlecht"),
+    ergebnisListe("Unklar – bitte in MensaMax prüfen", e.unklar, ""),
+    el("p", {}, "Summe: " + euro(e.summe_cent)),
+    el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
+}
+
+/* --- Kinder und Einrichtung --------------------------------------------------------------------------------------- */
+async function ansichtKinder(ziel) {
+  const r = await api("GET", "kinder");
+  const kinder = r.ok ? r.daten.kinder : [];
+  const liste = kinder.map((k) => el("div", {klasse: "karte"},
+    el("div", {klasse: "zeile getrennt"}, el("h3", {}, k.name),
+      el("span", {klasse: "muted small"}, k.kennwort_vorhanden ? "Kennwort gespeichert" : "Kein Kennwort gespeichert")),
+    el("p", {klasse: "muted small"}, `Konto ${k.benutzer} · Projekt ${k.projekt} · Einrichtung ${k.einrichtung}`),
+    el("div", {klasse: "zeile"},
+      el("button", {klasse: "knopf", type: "button", onclick: () => kindFormular(k)}, "Ändern"),
+      el("button", {klasse: "knopf gefahr", type: "button", onclick: () => kindEntfernen(k)}, "Entfernen"))));
+  ziel.replaceChildren(el("div", {klasse: "zeile getrennt"}, el("h2", {}, "Kinder und MensaMax-Konten"),
+    el("button", {klasse: "knopf haupt", type: "button", id: "kind-neu", onclick: () => kindFormular(null)}, "Kind hinzufügen")),
+    ...(liste.length ? liste : [el("p", {klasse: "meldung"}, "Hier trägst du für jedes Kind das MensaMax-Konto ein. Das Kennwort bleibt auf diesem PC im Windows-Anmeldespeicher.")]));
+}
+
+function kindFormular(kind) {
+  const neu = kind === null;
+  const feld = (name, beschriftung, wert = "", typ = "text", extra = {}) => el("label", {klasse: "feld"}, beschriftung, el("input", {name, type: typ, value: wert, ...extra}));
+  const tage = new Set(kind ? kind.wochentage : ["mo", "di", "mi", "do", "fr"]);
+  const meldung = el("p", {klasse: "meldung schlecht", role: "alert", hidden: true});
+  const formular = el("form", {klasse: "karte", novalidate: true},
+    feld("kind", "Kürzel (Buchstaben, z. B. anna)", kind ? kind.id : "", "text", {required: true, readOnly: !neu, autocomplete: "off"}),
+    feld("name", "Name des Kindes", kind ? kind.name : "", "text", {required: true, autocomplete: "off"}),
+    feld("projekt", "MensaMax-Projekt", kind ? kind.projekt : "", "text", {required: true, autocomplete: "off"}),
+    feld("einrichtung", "Einrichtung", kind ? kind.einrichtung : "", "text", {required: true, autocomplete: "off"}),
+    feld("benutzer", "Benutzername", kind ? kind.benutzer : "", "text", {required: true, autocomplete: "off"}),
+    feld("kennwort", neu ? "Kennwort" : "Kennwort (leer lassen = unverändert)", "", "password", {autocomplete: "new-password"}),
+    el("fieldset", {klasse: "feld"}, el("legend", {}, "Bestellen an diesen Wochentagen"),
+      el("div", {klasse: "zeile"}, WOCHENTAGE.map(([k, name]) => el("label", {klasse: "haken"}, el("input", {type: "checkbox", name: "tag-" + k, checked: tage.has(k)}), name)))),
+    meldung,
+    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf haupt", type: "submit"}, "Speichern"),
+      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+  formular.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(formular);
+    const eingabe = {kind: f.get("kind").trim(), name: f.get("name").trim(), projekt: f.get("projekt").trim(), einrichtung: f.get("einrichtung").trim(),
+      benutzer: f.get("benutzer").trim(), wochentage: WOCHENTAGE.map(([k]) => k).filter((k) => f.get("tag-" + k))};
+    if (f.get("kennwort")) eingabe.kennwort = f.get("kennwort");
+    const r = await api("PUT", "kinder", eingabe);
+    formular.querySelector('[name="kennwort"]').value = "";
+    if (!r.ok) { meldung.hidden = false; meldung.textContent = r.daten.fehler; return; }
+    $("#fenster").close();
+    location.hash = "#/kinder";  // nach dem Speichern bei den Kindern bleiben
+    await statusLaden();
+    neuLaden();
+  });
+  fensterOeffnen(neu ? "Kind hinzufügen" : "Kind ändern", formular);
+}
+
+function kindEntfernen(kind) {
+  const meldung = el("p", {klasse: "meldung schlecht", role: "alert", hidden: true});
+  fensterOeffnen(`${kind.name} entfernen?`, el("p", {}, "Das Konto und das gespeicherte Kennwort werden von diesem PC gelöscht. Bestellungen bei MensaMax bleiben bestehen."), meldung,
+    el("div", {klasse: "zeile"},
+      el("button", {klasse: "knopf gefahr", type: "button", onclick: async () => {
+        const r = await api("DELETE", "kinder/" + encodeURIComponent(kind.id));
+        if (!r.ok) { meldung.hidden = false; meldung.textContent = r.daten.fehler; return; }
+        $("#fenster").close(); await statusLaden(); neuLaden();
+      }}, "Entfernen"),
+      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+}
+
+/* --- Automatik ---------------------------------------------------------------------------------------------------- */
+async function ansichtAutomatik(ziel) {
+  const r = await api("GET", "automatik");
+  const a = r.daten;
+  const meldung = el("p", {klasse: "meldung", role: "status", hidden: true});
+  const ein = el("input", {type: "checkbox", id: "auto-ein", checked: a.ein});
+  const wochen = el("input", {type: "number", id: "auto-wochen", min: 1, max: 8, value: a.wochen_voraus});
+  const preis = el("input", {type: "number", id: "auto-preis", min: 0.5, max: 20, step: 0.1, value: a.preis_max_cent ? (a.preis_max_cent / 100).toFixed(2) : ""});
+  const speichern = async () => {
+    const eingabe = {ein: ein.checked, wochen_voraus: Number(wochen.value)};
+    if (preis.value) eingabe.preis_max_cent = Math.round(Number(preis.value.replace(",", ".")) * 100);
+    const s = await api("PUT", "automatik", eingabe);
+    meldung.hidden = false;
+    meldung.className = "meldung " + (s.ok ? "gut" : "schlecht");
+    meldung.textContent = s.ok ? "Gespeichert." : s.daten.fehler;
+    if (s.ok) { await statusLaden(); }
+  };
+  const ergebnisse = (a.ergebnisse || []).map((e) => el("div", {klasse: "karte"}, el("h3", {}, "Woche ab " + datumKurz(e.woche)),
+    e.fehler ? el("p", {klasse: "meldung schlecht"}, e.fehler) : null,
+    ergebnisListe("Bestellt", e.gebucht, "gut"), ergebnisListe("Nicht bestellt", e.nicht_gebucht, "schlecht"), ergebnisListe("Stand unbekannt", e.unklar, ""),
+    el("p", {klasse: "muted small"}, "Summe " + euro(e.summe_cent))));
+  ziel.replaceChildren(el("h2", {}, "Automatisch bestellen"),
+    a.pause ? el("p", {klasse: "meldung schlecht"}, a.pause) : null,
+    el("section", {klasse: "karte"},
+      el("p", {klasse: "muted"}, "Einmal pro Woche, ab Montag 6:30 Uhr, bestellt LunchLoop die Woche in einigen Wochen. Es wird nur bestellt, nie abbestellt."),
+      el("label", {klasse: "haken"}, ein, "Automatisch bestellen"),
+      el("label", {klasse: "feld"}, "Wochen im Voraus (1 bis 8)", wochen),
+      el("label", {klasse: "feld"}, "Höchstpreis je Essen in Euro (Pflicht zum Einschalten)", preis),
+      meldung,
+      el("div", {klasse: "zeile"}, el("button", {klasse: "knopf haupt", type: "button", id: "auto-speichern", onclick: speichern}, "Speichern")),
+      a.ein ? el("p", {klasse: "muted small"}, a.naechster_lauf ? `Nächster Lauf: ${zeit(a.naechster_lauf)} für die Woche ab ${datumKurz(a.zielwoche)}.` : "Kein Lauf geplant.") : el("p", {klasse: "muted small"}, "Die Automatik ist aus.")),
+    ...ergebnisse);
+}
+
+/* --- Meldungen ---------------------------------------------------------------------------------------------------- */
+async function ansichtMeldungen(ziel) {
+  const [s, p] = await Promise.all([api("GET", "status"), api("GET", "protokoll")]);
+  const hinweise = s.daten.hinweise || [];
+  const liste = hinweise.map((h) => el("div", {klasse: "meldung"}, el("p", {}, h.text),
+    el("button", {klasse: "knopf", type: "button", onclick: async () => { await api("POST", `hinweise/${h.id}/quittieren`, {}); await statusLaden(); neuLaden(); }}, "Gelesen")));
+  const eintraege = (p.daten.protokoll || []).map((e) => el("tr", {}, el("td", {}, zeit(e.zeit)), el("td", {}, (e.ok ? "OK" : "Problem") + " · " + [e.quelle, e.ziel, e.meldung].filter(Boolean).join(" · "))));
+  ziel.replaceChildren(el("h2", {}, "Meldungen"),
+    s.daten.seitencheck ? el("p", {klasse: "meldung schlecht"}, "Seite geändert: " + s.daten.seitencheck.text) : null,
+    ...(liste.length ? liste : [el("p", {klasse: "muted"}, "Keine offenen Meldungen.")]),
+    el("h3", {}, "Letzte Abrufe"),
+    eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe."));
+}
+
+/* --- Ansichten ---------------------------------------------------------------------------------------------------- */
+const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, meldungen: ansichtMeldungen};
+
+async function neuLaden() {
+  const name = (location.hash.replace("#/", "") || "").split("/")[0];
+  const ansicht = ANSICHTEN[name] ? name : (zustand.status && zustand.status.kinder.length ? "woche" : "kinder");
+  for (const a of document.querySelectorAll(".navigation a")) {
+    a.dataset.ansicht === ansicht ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  }
+  await ANSICHTEN[ansicht]($("#inhalt"));
+}
+
+window.addEventListener("hashchange", neuLaden);
+(async () => {
+  const ok = await statusLaden();
+  if (!ok) { $("#inhalt").replaceChildren(el("p", {klasse: "meldung schlecht"}, "LunchLoop ist nicht verbunden. Bitte LunchLoop über das Symbol neu öffnen.")); return; }
+  await neuLaden();
+  setInterval(statusLaden, 30000);
+})();
