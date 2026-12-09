@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/automatik.py @ db3d6a5ace599602f6f680738840e3ea269cd370
-# Angepasst für LunchLoop: Importe, Wochenrhythmus und Ausnahmen durch feste Wochentage je Kind ersetzt (in ansicht.bestell_vorschau).
+# Angepasst für LunchLoop: Importe, Wochenrhythmus und Ausnahmen durch feste Wochentage je Kind ersetzt (in ansicht.bestell_vorschau). Pause bei geänderter Mensahaus-Seite: pause_grund und Parameter pause (Etappe 3).
 # Der Lauf selbst (in homebase server.py: automatik_pruefen, _automatik_lauf, _automatik_nachbereiten) folgt mit Etappe 4/5.
 """Automatisch bestellen: einmal je Woche die Essen einer Woche in einigen Wochen bei MensaMax bestellen.
 
@@ -124,11 +124,19 @@ def paare(daten: dict, kinder: list[str], ziel: date) -> list[tuple[str, date]]:
     return ansicht.zeitraum_paare(reihenfolge, ziel, ziel + timedelta(days=6), list(regeln.WOCHENTAGE))
 
 
-def vorschau_begrenzen(vorschau: dict, preis_max_cent: int, offen: set[tuple[str, str]], daten: dict | None = None) -> dict:
+def pause_grund(speicher) -> str | None:
+    """Grund, warum die Automatik pausiert (Mensahaus hat seine Seite geändert, siehe seitencheck.py), sonst None."""
+    pause = speicher.seitencheck_laden()
+    return f"{UNLESBAR} – Automatik pausiert. {pause['text']}" if pause else None
+
+
+def vorschau_begrenzen(vorschau: dict, preis_max_cent: int, offen: set[tuple[str, str]], daten: dict | None = None,
+                       pause: str | None = None) -> dict:
     """Setzt Tage, die die Automatik nicht bestellen darf, auf „prüfen“ (mit Grund) und rechnet Anzahl und Summe neu:
     Preis über der Grenze, oder für den Tag läuft noch eine andere Bestellung oder Abbestellung. Mit daten: Ein ausgelassener
     Tag ohne lesbaren MensaMax-Stand heißt „Stand unbekannt“, gleich aus welchem Grund er ausgelassen wird (z. B. kein
-    Wochenrhythmus) – ein Abruffehler wird nie zu „nicht bestellt“."""
+    Wochenrhythmus) – ein Abruffehler wird nie zu „nicht bestellt“. pause (pause_grund): Mit geänderter Mensahaus-Seite wird
+    gar nichts automatisch bestellt."""
     for kind in vorschau["kinder"]:
         summe = 0
         for t in kind["tage"]:
@@ -142,7 +150,9 @@ def vorschau_begrenzen(vorschau: dict, preis_max_cent: int, offen: set[tuple[str
                     t["text"] = f"{UNLESBAR} (MensaMax nicht lesbar) – {t['text']}"
             if t["art"] != "bestellen":
                 continue
-            if (kind["kind"], t["datum"]) in offen:
+            if pause:  # geänderte Mensahaus-Seite: nichts wird automatisch bestellt
+                t["art"], t["text"] = "pruefen", pause
+            elif (kind["kind"], t["datum"]) in offen:
                 t["art"], t["text"] = "pruefen", f"{UNLESBAR} – für diesen Tag ist noch ein anderer Auftrag offen, nicht automatisch bestellt"
             elif t["preis_cent"] is None or t["preis_cent"] > preis_max_cent:
                 preis = "unbekannt" if t["preis_cent"] is None else _euro(t["preis_cent"])

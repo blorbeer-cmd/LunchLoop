@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from lunchloop import mensamax, regeln
+from lunchloop import abruf, automatik, mensamax, regeln, seitencheck
 from lunchloop.konto import MensaMaxKonto
 
 try:
@@ -50,6 +50,7 @@ class Portal:
         self.sitzungen: dict[str, str] = {}
         self.sperre = threading.Lock()
         self.umleiten = None
+        self.aenderung: set[str] = set()  # Änderungen der Seite (Seitencheck): ohne_loginfeld, ohne_menuepunkt, ohne_wochenanzeige, ohne_markierung, anderes_menue, ohne_aktionen
         self.dialogtexte: dict[str, str] = {}  # Benutzer -> abweichende Bestätigungsfrage
 
 
@@ -78,7 +79,8 @@ class Anfrage(BaseHTTPRequestHandler):
         return self.portal.sitzungen.get(keks["sid"].value) if "sid" in keks else None
 
     def _anmeldeseite(self, hinweis: str = ""):
-        felder = "".join(f'<label>{n}<input id="{n}" name="{n}"></label>' for n in ("tbxProjekt", "tbxEinrichtung", "tbxBenutzername"))
+        felder = "".join(f'<label>{n}<input id="{n}" name="{n}"></label>' for n in ("tbxProjekt", "tbxEinrichtung", "tbxBenutzername")
+                         if not (n == "tbxEinrichtung" and "ohne_loginfeld" in self.portal.aenderung))
         self._senden(200, f"""<!doctype html><html><body><form method="post" action="/Login.aspx">{felder}
             <label>Kennwort<input id="tbxKennwort" name="tbxKennwort" type="password"></label>
             <input type="submit" id="btnLogin" value="Anmelden"><p>{html.escape(hinweis)}</p></form></body></html>""")
@@ -99,7 +101,7 @@ class Anfrage(BaseHTTPRequestHandler):
                 </frameset></frameset></html>""")
         if teile.path == "/Logo.aspx":
             return self._senden(200, f"""<!doctype html><html><body><a href="/PlanForm.aspx" target="contentFrame">
-                <img alt="Essen bestellen / stornieren" src="{GIF}" width="40" height="40"></a></body></html>""")
+                <img alt="{"Bestellen und Stornieren" if "ohne_menuepunkt" in self.portal.aenderung else "Essen bestellen / stornieren"}" src="{GIF}" width="40" height="40"></a></body></html>""")
         if teile.path == "/Nav.aspx":
             return self._senden(200, f"""<!doctype html><html><body><table><tr><td>Ihr Benutzername:</td></tr>
                 <tr><td>{html.escape(benutzer)}</td></tr></table></body></html>""")
@@ -114,6 +116,7 @@ class Anfrage(BaseHTTPRequestHandler):
         with self.portal.sperre:
             bestellt = set(self.portal.bestellt[benutzer])
             frage = self.portal.dialogtexte.get(benutzer)
+            aenderung = set(self.portal.aenderung)
         zellen = ""
         for i in range(5):
             tag = start + timedelta(days=i)
@@ -121,16 +124,16 @@ class Anfrage(BaseHTTPRequestHandler):
             zellen += (f'<td id="td{tag:%Y%m%d}_{i + 1}" class="speiseplan-menue{" tdSelected" if gewaehlt else ""}">'
                        f'<ul><li>Gemüsesuppe {i + 1}<sup class="zusatzstoffe">1</sup></li></ul>'
                        f'<span class="menue-preis">{PREIS // 100},{PREIS % 100:02d} €</span>'
-                       f'<table><tr><td title="{"Stornieren" if gewaehlt else "Bestellen"}" onclick="klick(this)">●</td></tr></table></td>')
+                       f'<table><tr><td title="{"Aktion" if "ohne_aktionen" in aenderung else "Stornieren" if gewaehlt else "Bestellen"}" onclick="klick(this)">●</td></tr></table></td>')
         self._senden(200, f"""<!doctype html><html><body>
             <form method="get" action="/PlanForm.aspx">
               <button id="btnZurueck" name="woche" value="{start - timedelta(days=7)}">Zurück</button>
-              <span id="lblWoche">{_woche_text(start)}</span>
+              <span id="{"lblZeitraum" if "ohne_wochenanzeige" in aenderung else "lblWoche"}">{_woche_text(start)}</span>
               <button id="btnVor" name="woche" value="{start + timedelta(days=7)}">Vor</button>
             </form>
-            <span class="tdselected"></span><span>= bereits bestellt</span>
+            <span class="{"nichts" if "ohne_markierung" in aenderung else "tdselected"}"></span><span>= bereits bestellt</span>
             <span id="lblKontostand">Guthaben 40,00 €</span>
-            <table><tr><td class="menueCell">Tagesessen Kita</td>{zellen}</tr></table>
+            <table><tr><td class="menueCell">{"Mittagessen neu" if "anderes_menue" in aenderung else "Tagesessen Kita"}</td>{zellen}</tr></table>
             <script>
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
@@ -330,6 +333,46 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertIsInstance(ergebnis["anna"]["wochen"][MO], dict)
         self.assertIn("unbekannte Bestätigungsfrage", ergebnis["ben"]["wochen"][MO])
         self.assertEqual((self.portal.bestellt["anna-test"], self.portal.bestellt["ben-test"], len(self.portal.klicks)), (set(), set(), 0))
+
+    AENDERUNGEN = {"ohne_loginfeld": "Anmeldefeld Einrichtung", "ohne_menuepunkt": "Menüpunkt", "ohne_wochenanzeige": "Wochenanzeige",
+                   "ohne_markierung": "Markierung", "anderes_menue": "Menüzeile", "ohne_aktionen": "Aktionen"}
+
+    def test_geaenderte_seite_stoppt_lesen_und_bestellen_und_pausiert_die_automatik(self):
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        dienstag = MO + timedelta(days=1)
+        for aenderung, wort in self.AENDERUNGEN.items():
+            with self.subTest(aenderung=aenderung):
+                self.portal.aenderung = {aenderung}
+                speicher, _ = speicher_mit_zwei_kindern(self)
+                with patch.object(mensamax, "ZEITLIMIT_MS", 1500):
+                    gelesen = self.lesen([ANNA], [MO])
+                    gebucht = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {dienstag: PREIS}}}, "bestellen",
+                                              lambda kind, tag: self.fail("gesendet"), browser_kanal(), start_url=self.start_url)
+                text = gebucht["anna"]["wochen"][MO]
+                self.assertTrue(seitencheck.ist_seitenfehler(text), text)
+                self.assertIn(wort, text)
+                if aenderung != "ohne_aktionen":  # die Aktionen prüft nur das Bestellen, das Lesen braucht sie nicht
+                    self.assertTrue(seitencheck.ist_seitenfehler(gelesen["anna"]["wochen"][MO]), gelesen["anna"]["wochen"][MO])
+                self.assertEqual((self.portal.klicks, self.portal.bestellt["anna-test"]), ([], set()))  # nie eine Buchung
+                abruf.seite_pruefen(speicher, gebucht, JETZT)
+                self.assertIn(wort, automatik.pause_grund(speicher))
+                vorschau = {"anzahl": 1, "summe_cent": 380, "kinder": [{"kind": "anna", "tage": [
+                    {"datum": dienstag.isoformat(), "art": "bestellen", "text": "", "preis_cent": 380}]}]}
+                automatik.vorschau_begrenzen(vorschau, 450, set(), pause=automatik.pause_grund(speicher))
+                self.assertEqual((vorschau["anzahl"], vorschau["kinder"][0]["tage"][0]["art"]), (0, "pruefen"))
+
+    def test_pause_endet_mit_der_naechsten_lesbaren_seite(self):
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        self.portal.aenderung = {"ohne_markierung"}
+        with patch.object(mensamax, "ZEITLIMIT_MS", 1500):
+            abruf.seite_pruefen(speicher, self.lesen([ANNA], [MO]), JETZT)
+        self.assertIsNotNone(automatik.pause_grund(speicher))
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {MO: "Netzfehler"}}}, JETZT)  # anderer Fehler: Pause bleibt
+        self.assertIsNotNone(automatik.pause_grund(speicher))
+        self.portal.aenderung = set()
+        abruf.seite_pruefen(speicher, self.lesen([ANNA], [MO]), JETZT)
+        self.assertIsNone(automatik.pause_grund(speicher))
 
     def test_bestellen_abbestellen_und_wiederholen_ohne_zweiten_klick(self):
         dienstag, mittwoch = MO + timedelta(days=1), MO + timedelta(days=2)
