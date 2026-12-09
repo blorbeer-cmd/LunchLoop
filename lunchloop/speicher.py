@@ -499,9 +499,10 @@ class Speicher:
             alt[datum] = {"abgerufen": abgerufen, "status": status, "preis_cent": preis, "hinweis": hinweis}
         if not alt:
             return
-        # Eigene Sendungen seit dem letzten Abruf des Tages erklären eine Änderung (kein Alarm).
+        # Nur eigene Abbestellungen seit dem letzten Abruf des Tages erklären verschwundenes Essen (kein Alarm); eine eigene Bestellung nie.
         eigene = set()
-        for datum, gesendet in db.execute("SELECT datum, gesendet FROM buchungen WHERE kind = ? AND gesendet IS NOT NULL", (kind,)):
+        for datum, gesendet in db.execute(
+                "SELECT datum, gesendet FROM buchungen WHERE kind = ? AND gesendet IS NOT NULL AND aktion = 'abbestellen'", (kind,)):
             a = alt.get(datum)
             if a is not None and datetime.fromisoformat(gesendet).astimezone(timezone.utc) >= \
                     datetime.fromisoformat(a["abgerufen"]).astimezone(timezone.utc):

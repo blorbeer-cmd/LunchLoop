@@ -68,6 +68,14 @@ class BestandsvergleichTests(unittest.TestCase):
         self.assertEqual(len(self.speicher.hinweise()), 1)
         self.assertEqual(len(self.speicher.hinweise(offen=False)), 1)
 
+    def test_eigene_bestellung_erklaert_spaeter_verschwundenes_essen_nicht(self):
+        self.lesen("anna", woche(), JETZT)
+        self.assertIsNone(self.speicher.buchung_planen("be-1", "bestellen", [("anna", "2026-12-07", 380)], JETZT, self.konto))
+        self.speicher.buchung_senden("be-1", "anna", "2026-12-07", JETZT)
+        self.lesen("anna", woche(bestellt=(0,)), JETZT)  # Nachlesen in derselben Sekunde
+        self.lesen("anna", woche(), SPAETER)  # später ohne eigenes Zutun verschwunden
+        self.assertEqual([h["art"] for h in self.speicher.hinweise()], [bestandsvergleich.NICHT_MEHR_BESTELLT])
+
     def test_eigene_abbestellung_ist_kein_alarm(self):
         self.lesen("anna", woche(bestellt=(0, 1)), JETZT)
         self.assertIsNone(self.speicher.buchung_planen("ab-1", "abbestellen", [("anna", "2026-12-07", 380)], JETZT, self.konto))

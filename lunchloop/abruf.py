@@ -58,7 +58,11 @@ def seite_pruefen(speicher, ergebnis: dict, jetzt: datetime) -> None:
     werte = [w for k in ergebnis.values() for w in k.get("wochen", {}).values()]
     gemeldet = [w for w in werte if seitencheck.ist_seitenfehler(w)]
     if gemeldet:
-        speicher.seitencheck_setzen(gemeldet[0], jetzt)
+        text = gemeldet[0]
+        alt = speicher.seitencheck_laden()
+        if alt and seitencheck.AKTIONEN in alt["text"] and seitencheck.AKTIONEN not in text:
+            text += f" Weiterhin offen: {seitencheck.AKTIONEN} fehlten zuvor."  # die Bedingung für das Ende der Pause bleibt erhalten
+        speicher.seitencheck_setzen(text, jetzt)
     elif any(isinstance(w, dict) for w in werte):
         pause = speicher.seitencheck_laden()
         if pause and seitencheck.AKTIONEN in pause["text"] and not any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in werte):
