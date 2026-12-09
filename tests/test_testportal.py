@@ -475,6 +475,26 @@ class LesedienstGegenTestportal(unittest.TestCase):
                                        lambda kind, tag: None, browser_kanal(), start_url=self.start_url)
         self.assertTrue(seitencheck.ist_seitenfehler(ergebnis["anna"]["wochen"][MO]["woche"]), ergebnis["anna"]["wochen"][MO]["woche"])
 
+    def test_voruebergehend_fehlende_aktionen_zwischen_den_klicks_stoppen_den_lauf(self):
+        tage = [MO + timedelta(days=i) for i in (1, 2, 3)]
+        original = mensamax.Portal._schnappschuss
+        aufrufe = []
+
+        def schnappschuss(portal, start):
+            aufrufe.append(start)
+            ergebnis = original(portal, start)
+            if len(aufrufe) == 2:  # nur der frische Schnappschuss vor Tag 2: keine Aktionen
+                for i in ergebnis[0]["items"]:
+                    i["aktionen"] = []
+            return ergebnis
+
+        gesendet = []
+        with patch.object(mensamax.Portal, "_schnappschuss", schnappschuss):
+            ergebnis = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {t: PREIS for t in tage}}}, "bestellen",
+                                       lambda kind, tag: gesendet.append(tag), browser_kanal(), start_url=self.start_url)
+        self.assertEqual(gesendet, [tage[0]])  # Tag 3 wird trotz zurückgekehrter Aktionen nicht gesendet
+        self.assertTrue(seitencheck.ist_seitenfehler(ergebnis["anna"]["wochen"][MO]["woche"]))
+
     def test_pause_endet_mit_der_naechsten_lesbaren_seite(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern
         speicher, _ = speicher_mit_zwei_kindern(self)

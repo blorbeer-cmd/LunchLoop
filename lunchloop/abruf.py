@@ -52,9 +52,12 @@ def mensamax_wochen(datum: str, heute: date, anzahl: int = 1) -> list[date]:
     return [start + timedelta(weeks=i) for i in range(anzahl)]
 
 
-def seite_pruefen(speicher, ergebnis: dict, jetzt: datetime) -> None:
+def seite_pruefen(speicher, ergebnis: dict, jetzt: datetime, kennzeichen: dict[str, str] | None = None) -> None:
     """Merkt sich eine geänderte Mensahaus-Seite (Pause der Automatik) oder hebt die Pause auf, wenn eine Woche wieder lesbar
     ist und keine Seitenänderung gemeldet wurde. Andere Fehler (Netz, Kennwort) ändern den Zustand nicht."""
+    if kennzeichen is not None:  # Ergebnisse eines Kontos, dessen Zuordnung sich inzwischen geändert hat, zählen nicht (wie beim Speichern)
+        aktuell = speicher.mensamax_kennzeichen()
+        ergebnis = {k: v for k, v in ergebnis.items() if aktuell.get(k) == kennzeichen.get(k)}
     werte = [w for k in ergebnis.values() for w in k.get("wochen", {}).values()]
     gemeldet = [w for w in werte if seitencheck.ist_seitenfehler(w)]
     if gemeldet:
@@ -77,7 +80,7 @@ def mensamax_speichern(speicher, konten, ergebnis: dict, wochen: list, jetzt: da
     kennzeichen: Zuordnung je Kind zu Beginn des Abrufs; wurde sie inzwischen geändert, wird nichts gespeichert.
     abgebrochen: Nicht gelesene Wochen werden übersprungen; ihr bisheriger Stand bleibt unverändert."""
     meldungen = []
-    seite_pruefen(speicher, ergebnis, jetzt)
+    seite_pruefen(speicher, ergebnis, jetzt, kennzeichen)
     kennzeichen = speicher.mensamax_kennzeichen() if kennzeichen is None else kennzeichen
     for konto in konten:
         quelle = kennzeichen.get(konto.kind, "")

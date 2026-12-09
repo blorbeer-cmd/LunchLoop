@@ -5,6 +5,7 @@ import unittest
 
 from datetime import datetime
 
+from lunchloop.mensamax import MensaMaxKonto
 from lunchloop import abruf, regeln, seitencheck
 
 from .hilfen import speicher_mit_zwei_kindern
@@ -81,6 +82,17 @@ class PauseTests(unittest.TestCase):
         abruf.seite_pruefen(speicher, ergebnis, self.JETZT)
         abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": {"tage": [], "aktionen_sichtbar": False}}}}, self.JETZT)
         self.assertIsNotNone(speicher.seitencheck_laden())
+
+    def test_veraltetes_kontoergebnis_aendert_die_pause_nicht(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": seitencheck.meldung([seitencheck.MARKIERUNG])}}}, self.JETZT)
+        vorher = speicher.mensamax_kennzeichen()
+        speicher.kind_speichern("anna", "Anna", MensaMaxKonto("anna", "Anderes", "Einrichtung", "neu"))  # Zuordnung wechselt
+        lesbar = {"anna": {"wochen": {"w": {"tage": []}}}}
+        abruf.seite_pruefen(speicher, lesbar, self.JETZT, vorher)  # verspätetes Ergebnis des alten Kontos
+        self.assertIsNotNone(speicher.seitencheck_laden())
+        abruf.seite_pruefen(speicher, lesbar, self.JETZT, speicher.mensamax_kennzeichen())  # aktuelles Konto
+        self.assertIsNone(speicher.seitencheck_laden())
 
     def test_andere_pause_endet_mit_jeder_lesbaren_woche(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
