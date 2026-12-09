@@ -60,8 +60,9 @@ def seite_pruefen(speicher, ergebnis: dict, jetzt: datetime) -> None:
     if gemeldet:
         text = gemeldet[0]
         alt = speicher.seitencheck_laden()
-        if alt and seitencheck.AKTIONEN in alt["text"] and seitencheck.AKTIONEN not in text:
-            text += f" Weiterhin offen: {seitencheck.AKTIONEN} fehlten zuvor."  # die Bedingung für das Ende der Pause bleibt erhalten
+        aktionen_fehlen = any(seitencheck.AKTIONEN in g for g in gemeldet) or bool(alt and seitencheck.AKTIONEN in alt["text"])
+        if aktionen_fehlen and seitencheck.AKTIONEN not in text:
+            text += f" Weiterhin offen: {seitencheck.AKTIONEN} fehlen."  # die Bedingung für das Ende der Pause bleibt erhalten
         speicher.seitencheck_setzen(text, jetzt)
     elif any(isinstance(w, dict) for w in werte):
         pause = speicher.seitencheck_laden()

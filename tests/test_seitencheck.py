@@ -74,6 +74,14 @@ class PauseTests(unittest.TestCase):
         abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": {"tage": [], "aktionen_sichtbar": True}}}}, self.JETZT)
         self.assertIsNone(speicher.seitencheck_laden())
 
+    def test_aktionsfehler_aus_spaeterem_ergebnis_desselben_laufs_bleibt_erhalten(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        ergebnis = {"anna": {"wochen": {"w1": seitencheck.meldung([seitencheck.MARKIERUNG]),
+                                        "w2": seitencheck.meldung([seitencheck.AKTIONEN])}}}
+        abruf.seite_pruefen(speicher, ergebnis, self.JETZT)
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": {"tage": [], "aktionen_sichtbar": False}}}}, self.JETZT)
+        self.assertIsNotNone(speicher.seitencheck_laden())
+
     def test_andere_pause_endet_mit_jeder_lesbaren_woche(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
         abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": seitencheck.meldung([seitencheck.MARKIERUNG])}}}, self.JETZT)
