@@ -50,7 +50,7 @@ class Portal:
         self.sitzungen: dict[str, str] = {}
         self.sperre = threading.Lock()
         self.umleiten = None
-        self.aenderung: set[str] = set()  # Änderungen der Seite (Seitencheck): ohne_loginfeld, ohne_menuepunkt, ohne_wochenanzeige, ohne_markierung, anderes_menue, ohne_aktionen
+        self.aenderung: set[str] = set()  # Änderungen der Seite (Seitencheck): ohne_loginfeld, ohne_menuepunkt, ohne_wochenanzeige, ohne_markierung, anderes_menue, ohne_aktionen, ohne_zellen
         self.dialogtexte: dict[str, str] = {}  # Benutzer -> abweichende Bestätigungsfrage
 
 
@@ -118,7 +118,7 @@ class Anfrage(BaseHTTPRequestHandler):
             frage = self.portal.dialogtexte.get(benutzer)
             aenderung = set(self.portal.aenderung)
         zellen = ""
-        for i in range(5):
+        for i in range(0 if "ohne_zellen" in aenderung else 5):
             tag = start + timedelta(days=i)
             gewaehlt = tag in bestellt
             zellen += (f'<td id="td{tag:%Y%m%d}_{i + 1}" class="speiseplan-menue{" tdSelected" if gewaehlt else ""}">'
@@ -335,7 +335,8 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertEqual((self.portal.bestellt["anna-test"], self.portal.bestellt["ben-test"], len(self.portal.klicks)), (set(), set(), 0))
 
     AENDERUNGEN = {"ohne_loginfeld": "Anmeldefeld Einrichtung", "ohne_menuepunkt": "Menüpunkt", "ohne_wochenanzeige": "Wochenanzeige",
-                   "ohne_markierung": "Markierung", "anderes_menue": "Menüzeile", "ohne_aktionen": "Aktionen"}
+                   "ohne_markierung": "Markierung", "anderes_menue": "Menüzeile", "ohne_aktionen": "Aktionen",
+                   "ohne_zellen": "Keine Menüzellen"}
 
     def test_geaenderte_seite_stoppt_lesen_und_bestellen_und_pausiert_die_automatik(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern

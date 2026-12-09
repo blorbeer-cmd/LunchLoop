@@ -171,9 +171,9 @@ class MensaMaxFehler(RuntimeError):
 class SeitenFehler(MensaMaxFehler):
     """Mensahaus hat seine Seite geändert: fehlt benennt, was nicht mehr da ist. Es wird nie geklickt (seitencheck.py)."""
 
-    def __init__(self, fehlt: list[str]):
+    def __init__(self, fehlt: list[str], detail: str | None = None):
         self.fehlt = list(fehlt)
-        super().__init__(seitencheck.meldung(self.fehlt))
+        super().__init__(seitencheck.meldung(self.fehlt, detail))
 
 
 def montag(tag: date) -> date:
@@ -425,7 +425,14 @@ class Portal:
         fehlt = seitencheck.wochenseite(schnappschuss, self.menue)
         if fehlt:
             raise SeitenFehler(fehlt)
-        return schnappschuss, woche_auswerten(schnappschuss, montag(start), self.menue)
+        try:
+            auswertung = woche_auswerten(schnappschuss, montag(start), self.menue)
+        except SeitenFehler:
+            raise
+        except MensaMaxFehler as fehler:  # Aufbau unbekannt (keine Menüzellen, Zellen ohne Tag dieser Woche, …): ebenfalls Seitenänderung
+            raise SeitenFehler([], str(fehler)) from None
+        auswertung["aktionen_sichtbar"] = seitencheck.aktionen_sichtbar(schnappschuss, self.menue)  # nur zum Aufheben einer Pause
+        return schnappschuss, auswertung
 
     def woche_lesen(self, start: date) -> dict:
         return self._schnappschuss(start)[1]

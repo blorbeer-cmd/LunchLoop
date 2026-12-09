@@ -3,7 +3,11 @@
 
 import unittest
 
-from lunchloop import seitencheck
+from datetime import datetime
+
+from lunchloop import abruf, regeln, seitencheck
+
+from .hilfen import speicher_mit_zwei_kindern
 
 M = "Tagesessen Kita"
 
@@ -41,6 +45,31 @@ class WochenseiteTests(unittest.TestCase):
         self.assertIn("a, b", text)
         self.assertFalse(seitencheck.ist_seitenfehler("Anmeldung fehlgeschlagen."))
         self.assertFalse(seitencheck.ist_seitenfehler({"tage": []}))
+
+    def test_aktionen_sichtbar_unterscheidet_gesperrt_von_fehlend(self):
+        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle()]}, M), True)
+        self.assertIs(seitencheck.aktionen_sichtbar({"items": [zelle(aktionen=())]}, M), False)
+        self.assertIsNone(seitencheck.aktionen_sichtbar({"items": [zelle(klassen=("tddisabled",))]}, M))
+
+
+class PauseTests(unittest.TestCase):
+    JETZT = datetime(2026, 12, 7, 7, 0, tzinfo=regeln.ZEITZONE)
+
+    def test_pause_wegen_fehlender_aktionen_endet_nur_mit_sichtbaren_aktionen(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": seitencheck.meldung([seitencheck.AKTIONEN])}}}, self.JETZT)
+        self.assertIsNotNone(speicher.seitencheck_laden())
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": {"tage": [], "aktionen_sichtbar": None}}}}, self.JETZT)  # gesperrte Woche
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": {"tage": [], "aktionen_sichtbar": False}}}}, self.JETZT)
+        self.assertIsNotNone(speicher.seitencheck_laden())
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": {"tage": [], "aktionen_sichtbar": True}}}}, self.JETZT)
+        self.assertIsNone(speicher.seitencheck_laden())
+
+    def test_andere_pause_endet_mit_jeder_lesbaren_woche(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": seitencheck.meldung([seitencheck.MARKIERUNG])}}}, self.JETZT)
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": {"tage": []}}}}, self.JETZT)
+        self.assertIsNone(speicher.seitencheck_laden())
 
 
 if __name__ == "__main__":
