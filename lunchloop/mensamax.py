@@ -635,7 +635,6 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                             wochen_ergebnis[w] = sitzung.woche_lesen(w)
                         except (MensaMaxFehler, BrowserFehler) as fehler:
                             wochen_ergebnis[w] = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
-                    gestoppt = sitzung.unbekannte_frage
                 finally:
                     _schliessen(kontext)
         finally:
@@ -698,6 +697,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             je_woche[w] = f"{fehler} Nichts gesendet."
                         except BrowserFehler:
                             je_woche[w] = "MensaMax nicht eindeutig erreichbar. Nichts gesendet."
+                    gestoppt = sitzung.unbekannte_frage
                 finally:
                     _schliessen(kontext)
         finally:

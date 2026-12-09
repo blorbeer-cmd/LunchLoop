@@ -34,6 +34,11 @@ class AnbieterEinstellung(unittest.TestCase):
     def test_unlesbar_gespeichertes_faellt_auf_den_standard_zurueck(self):
         for kaputt in ("text", 5, {"start_url": "https://example.org/"}, {"menue": ""}, []):
             self.assertEqual(einstellungen.laden(kaputt), Anbieter())
+        for adresse in ("https://mensahaus.de:abc/Login.aspx", "https://[mensahaus.de/Login.aspx"):
+            with self.subTest(adresse=adresse):
+                with self.assertRaises(EinstellungFehler):
+                    einstellungen.pruefen(Anbieter(), {"start_url": adresse})
+                self.assertEqual(einstellungen.laden({"start_url": adresse}), Anbieter())
         self.assertEqual(einstellungen.laden({"menue": "Mittag", "fremd": 1}).menue, "Mittag")
 
     def test_menue_gilt_fuer_die_auswertung(self):

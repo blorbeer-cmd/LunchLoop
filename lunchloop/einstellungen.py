@@ -40,8 +40,12 @@ def pruefen(alt: Anbieter, eingabe) -> Anbieter:
         if feld == "start_url":
             if not isinstance(wert, str) or len(wert) > 200:
                 raise EinstellungFehler("Adresse der Anmeldeseite: bitte eine Adresse mit höchstens 200 Zeichen.")
-            teile = urlsplit(wert.strip())
-            if teile.scheme != "https" or teile.username or teile.password or teile.port or teile.query or teile.fragment:
+            try:
+                teile = urlsplit(wert.strip())
+                hat_port = teile.port is not None
+            except ValueError:  # z. B. nicht numerischer Port oder fehlerhafte Klammern um den Host
+                raise EinstellungFehler("Adresse der Anmeldeseite: keine gültige Adresse.") from None
+            if teile.scheme != "https" or teile.username or teile.password or hat_port or teile.query or teile.fragment:
                 raise EinstellungFehler("Adresse der Anmeldeseite: nur https ohne Zugangsdaten, Port oder Zusätze.")
             if (teile.hostname or "") not in ERLAUBTE_HOSTS:
                 raise EinstellungFehler("Adresse der Anmeldeseite: LunchLoop unterstützt nur Mensahaus (mensahaus.de).")

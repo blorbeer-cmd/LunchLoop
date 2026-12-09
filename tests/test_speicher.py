@@ -71,6 +71,19 @@ class Stand(unittest.TestCase):
         self.assertFalse(speicher.essen_speichern("anna", tage(), None, JETZT, kennzeichen["anna"]))
         self.assertIsNone(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG))
 
+    def test_menuewechsel_entwertet_stand_und_geplante_auftraege(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        alt = speicher.mensamax_kennzeichen()
+        speicher.essen_speichern("anna", tage(), None, JETZT, alt["anna"])
+        self.assertIsNone(speicher.buchung_planen("m-1", "bestellen", [("anna", "2026-12-07", 380)], JETZT, alt))
+        speicher.einstellungen_speichern({"menue": "Anderes Menü"})  # gleicher Preis, anderes Menü
+        neu = speicher.mensamax_kennzeichen()
+        self.assertNotEqual(neu["anna"], alt["anna"])
+        self.assertIsNone(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG))  # alter Abruf zählt nicht mehr
+        self.assertFalse(speicher.essen_speichern("anna", tage(), None, JETZT, alt["anna"]))  # verspätetes Ergebnis wird verworfen
+        geplant = {(b["kind"], b["datum"]): b["konto"] for b in speicher.buchungen("m-1")}
+        self.assertNotEqual(geplant[("anna", "2026-12-07")], neu["anna"])  # vor_senden lehnt den Klick ab (buchen.py)
+
     def test_abruffehler_ist_im_stand_kein_nicht_bestellt(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
         speicher.essen_speichern("anna", [{"datum": MONTAG, "status": None, "hinweis": "Anmeldung fehlgeschlagen"}], None, JETZT,
