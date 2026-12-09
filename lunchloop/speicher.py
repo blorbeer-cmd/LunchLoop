@@ -1,7 +1,7 @@
 # Herkunft: homebase homebase/speicher.py @ db3d6a5ace599602f6f680738840e3ea269cd370 (Methoden _verbindung, eine_transaktion, protokollieren,
 # protokoll, sim_*, bestellanfrage*, anfrage_*, buchung_*, buchungen, einstellungen_*, automatik_*, bestellanfragen, essen_speichern, Klasse _Transaktion)
 # Angepasst für LunchLoop: eigenes, kleineres Schema (Kinder mit MensaMax-Konto statt Familiendatei, kein Wochenrhythmus, keine Kalender
-# und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen und Entwerten eines Abrufs von vor einem offenen Senden.
+# und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen und Entwerten eines Abrufs von vor einem offenen Senden; Adresse und Menü gehören zum Kennzeichen der Quelle; daten() liest in einer Transaktion.
 """Dauerhafte Ablage von LunchLoop (SQLite im Datenordner, später %LOCALAPPDATA%\\LunchLoop).
 
 Kinder mit MensaMax-Konto, gelesener Bestellstand, Aktionsprotokoll der Buchungen, Einstellungen und der Zustand der Automatik.
@@ -10,6 +10,7 @@ Kennwörter liegen nie hier, sondern nur im Windows-Anmeldespeicher (geheim.py).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 import sqlite3
@@ -18,7 +19,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 import threading
 
-from . import regeln
+from . import einstellungen, regeln
 from .konto import MensaMaxKonto
 
 DATEI = "lunchloop.sqlite3"
@@ -171,7 +172,15 @@ class Speicher:
         with self.eine_transaktion():
             konten = self._konten()
             zuordnungen = self.mensamax_zuordnungen()
-            return konten, {k.kind: k.geheimnis + f"#{zuordnungen[k.kind]}" for k in konten}
+            with self._verbindung() as db:
+                zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'einstellungen'").fetchone()
+            try:
+                anbieter = einstellungen.laden(json.loads(zeile[0]) if zeile else None)
+            except ValueError:
+                anbieter = einstellungen.Anbieter()
+            # Auch Adresse und Menü gehören zur Quelle: Nach einem Wechsel passt kein alter Abruf und keine alte Vorschau mehr.
+            quelle = hashlib.sha256(f"{anbieter.start_url}\n{anbieter.menue}".encode()).hexdigest()[:8]
+            return konten, {k.kind: k.geheimnis + f"#{zuordnungen[k.kind]}#{quelle}" for k in konten}
 
     def mensamax_kennzeichen(self) -> dict[str, str]:
         """Kennzeichen der gelesenen Quelle je Kind (Konto und Zuordnung)."""
@@ -181,6 +190,10 @@ class Speicher:
     def daten(self) -> dict:
         """Kinder und der zuletzt gelesene Bestellstand in der Form, die buchen.py und ansicht.py erwarten. Es zählen nur Abrufe
         der aktuell zugeordneten Quelle; nach einem Wechsel des Kontos ist der Stand sofort "unbekannt"."""
+        with self.eine_transaktion():  # Kinder, Zuordnungen und Abrufe aus demselben Datenbankstand
+            return self._daten_lesen()
+
+    def _daten_lesen(self) -> dict:
         kinder = self.kinder()
         kennzeichen = self.mensamax_kennzeichen()
         eintraege, guthaben = [], []

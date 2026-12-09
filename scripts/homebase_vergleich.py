@@ -58,9 +58,9 @@ def vermerke(wurzel: Path) -> tuple[dict[Path, list[tuple[str, str]]], list[str]
             text = datei.read_text(encoding="utf-8")
             treffer = VERMERK.findall(text)
             if UNVOLLSTAENDIG.search(text):
-                schlecht.append(str(datei.relative_to(wurzel)))
+                schlecht.append(datei.relative_to(wurzel).as_posix())
             if treffer:
-                gefunden[datei.relative_to(wurzel)] = treffer
+                gefunden[datei.relative_to(wurzel).as_posix()] = treffer
     return gefunden, schlecht
 
 

@@ -12,6 +12,7 @@ Keine echten Konten, keine Netzwerkzugriffe nach außen.
 from __future__ import annotations
 
 import html
+import json
 import os
 import secrets
 import socket
@@ -49,6 +50,7 @@ class Portal:
         self.sitzungen: dict[str, str] = {}
         self.sperre = threading.Lock()
         self.umleiten = None
+        self.dialogtexte: dict[str, str] = {}  # Benutzer -> abweichende Bestätigungsfrage
 
 
 def _woche_text(start: date) -> str:
@@ -111,6 +113,7 @@ class Anfrage(BaseHTTPRequestHandler):
     def _wochenseite(self, benutzer: str, start: date):
         with self.portal.sperre:
             bestellt = set(self.portal.bestellt[benutzer])
+            frage = self.portal.dialogtexte.get(benutzer)
         zellen = ""
         for i in range(5):
             tag = start + timedelta(days=i)
@@ -132,7 +135,7 @@ class Anfrage(BaseHTTPRequestHandler):
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
                 const bestellt = zelle.classList.contains('tdSelected');
-                if (!confirm(bestellt ? 'Wollen Sie die Bestellung wirklich stornieren?' : 'Wollen Sie wirklich bestellen?')) return;
+                if (!confirm({json.dumps(frage)} || (bestellt ? 'Wollen Sie die Bestellung wirklich stornieren?' : 'Wollen Sie wirklich bestellen?'))) return;
                 await fetch('/Klick.aspx?id=' + zelle.id, {{method: 'POST'}});
                 location.reload();
               }}
@@ -315,6 +318,18 @@ class LesedienstGegenTestportal(unittest.TestCase):
             ergebnis = self.lesen([ANNA, BEN], [MO])
         self.assertIsInstance(ergebnis["anna"]["wochen"][MO], dict)
         self.assertIn("Anmeldung fehlgeschlagen", ergebnis["ben"]["wochen"][MO])
+
+    def test_unbekannte_frage_stoppt_auch_die_uebrigen_kinder(self):
+        self.portal.dialogtexte["anna-test"] = "Möchten Sie alle Bestellungen dieser Woche bestellen?"
+        dienstag = MO + timedelta(days=1)
+        gesendet = []
+        auftraege = {k.kind: {MO: {dienstag: PREIS}} for k in (ANNA, BEN)}
+        ergebnis = mensamax.buchen([ANNA, BEN], self.geheim, auftraege, "bestellen", lambda kind, tag: gesendet.append((kind, tag)),
+                                   browser_kanal(), start_url=self.start_url)
+        self.assertEqual(gesendet, [("anna", dienstag)])  # für Ben wird nicht einmal „gesendet“ gespeichert
+        self.assertIsInstance(ergebnis["anna"]["wochen"][MO], dict)
+        self.assertIn("unbekannte Bestätigungsfrage", ergebnis["ben"]["wochen"][MO])
+        self.assertEqual((self.portal.bestellt["anna-test"], self.portal.bestellt["ben-test"], len(self.portal.klicks)), (set(), set(), 0))
 
     def test_bestellen_abbestellen_und_wiederholen_ohne_zweiten_klick(self):
         dienstag, mittwoch = MO + timedelta(days=1), MO + timedelta(days=2)
