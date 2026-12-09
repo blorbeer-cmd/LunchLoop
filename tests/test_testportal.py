@@ -364,6 +364,25 @@ class LesedienstGegenTestportal(unittest.TestCase):
                 automatik.vorschau_begrenzen(vorschau, 450, set(), pause=automatik.pause_grund(speicher))
                 self.assertEqual((vorschau["anzahl"], vorschau["kinder"][0]["tage"][0]["art"]), (0, "pruefen"))
 
+    def test_seitenaenderung_stoppt_den_ganzen_lauf_auch_fuer_weitere_wochen_und_kinder(self):
+        aufrufe = []
+
+        class Portal(mensamax.Portal):
+            def buchen_woche(self, start, tage, aktion, vor_senden, klick_sperre=None):
+                aufrufe.append(start)
+                raise mensamax.SeitenFehler([seitencheck.MARKIERUNG])  # nur die erste Woche des ersten Kindes sieht die Änderung
+
+        naechste = MO + timedelta(days=7)
+        auftraege = {"anna": {MO: {MO + timedelta(days=1): PREIS}, naechste: {naechste + timedelta(days=1): PREIS}},
+                     "ben": {MO: {MO + timedelta(days=1): PREIS}}}
+        ergebnis = mensamax.buchen([ANNA, BEN], self.geheim, auftraege, "bestellen", lambda kind, tag: self.fail("gesendet"),
+                                   browser_kanal(), start_url=self.start_url, portal=Portal)
+        self.assertEqual(aufrufe, [MO])  # nur ein Aufruf im ganzen Lauf
+        for kind, woche in ((k, w) for k, d in auftraege.items() for w in d):
+            text = ergebnis[kind]["wochen"][woche]
+            self.assertTrue(seitencheck.ist_seitenfehler(text), (kind, woche, text))
+        self.assertEqual(self.portal.klicks, [])
+
     def test_seite_aendert_sich_nach_dem_senden_pausiert_und_laesst_den_tag_unklar(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern
         dienstag = MO + timedelta(days=1)

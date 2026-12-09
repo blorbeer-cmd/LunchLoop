@@ -696,12 +696,17 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
         browser = treiber.chromium.launch(channel=kanal or None, headless=True)
         try:
             gestoppt = False  # eine unbekannte Bestätigungsfrage stoppt den ganzen Lauf, auch für die übrigen Kinder
+            seitenstopp = None  # Meldung nach einer erkannten Seitenänderung: stoppt ebenso den ganzen Lauf
             for konto in konten:
                 wochen = auftraege.get(konto.kind)
                 if not wochen:
                     continue
                 je_woche: dict[date, dict | str] = {}
                 ergebnis[konto.kind] = {"wochen": je_woche}
+                if seitenstopp:
+                    for w in wochen:
+                        je_woche[w] = seitenstopp
+                    continue
                 if gestoppt:
                     for w in wochen:
                         je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
@@ -722,10 +727,15 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                         sitzung = portal(kontext.new_page(), konto, kennwort, start_url, menue)
                     except (MensaMaxFehler, BrowserFehler) as fehler:
                         meldung = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
+                        if isinstance(fehler, SeitenFehler):
+                            seitenstopp = meldung
                         for w in wochen:
                             je_woche[w] = f"{meldung} Nichts gesendet."
                         continue
                     for w in sorted(wochen):
+                        if seitenstopp:
+                            je_woche[w] = seitenstopp
+                            continue
                         if sitzung.unbekannte_frage:
                             je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
                             continue
@@ -734,6 +744,8 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                                                                klick_sperre)
                         except MensaMaxFehler as fehler:
                             je_woche[w] = f"{fehler} Nichts gesendet."
+                            if isinstance(fehler, SeitenFehler):
+                                seitenstopp = je_woche[w]  # geänderte Seite: auch die übrigen Wochen und Kinder nicht mehr anfassen
                         except BrowserFehler:
                             je_woche[w] = "MensaMax nicht eindeutig erreichbar. Nichts gesendet."
                     gestoppt = sitzung.unbekannte_frage
