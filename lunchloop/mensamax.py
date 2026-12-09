@@ -575,10 +575,12 @@ class Portal:
         try:
             self.neu_laden(start)
             _, nachher = self._schnappschuss(start)
-        except Exception:  # noqa: BLE001 - nach dem Senden nie als Erfolg melden
+        except Exception as fehler:  # noqa: BLE001 - nach dem Senden nie als Erfolg melden
             for tag in gesendet:
                 ergebnis[tag]["grund"] = "Nach dem Senden war die Seite nicht lesbar – bitte in MensaMax prüfen."
-            return {"woche": "MensaMax nach dem Senden nicht lesbar.", "tage": ergebnis}
+            # Eine geänderte Seite bleibt als solche erkennbar (Pause der Automatik); die gesendeten Tage bleiben unklar.
+            woche = str(fehler) if isinstance(fehler, SeitenFehler) else "MensaMax nach dem Senden nicht lesbar."
+            return {"woche": woche, "tage": ergebnis}
         je_tag = {t["datum"]: t for t in nachher["tage"]}
         # Sicherung gegen Seiten, die mehr ändern als gewählt (z. B. ein Sammeldialog): Ändert sich ein nicht gewählter Tag, ist
         # nichts mehr "bestätigt", sondern alles unklar und in MensaMax zu prüfen.

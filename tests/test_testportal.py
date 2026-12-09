@@ -362,6 +362,26 @@ class LesedienstGegenTestportal(unittest.TestCase):
                 automatik.vorschau_begrenzen(vorschau, 450, set(), pause=automatik.pause_grund(speicher))
                 self.assertEqual((vorschau["anzahl"], vorschau["kinder"][0]["tage"][0]["art"]), (0, "pruefen"))
 
+    def test_seite_aendert_sich_nach_dem_senden_pausiert_und_laesst_den_tag_unklar(self):
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        dienstag = MO + timedelta(days=1)
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        gesendet = []
+
+        def vor_senden(kind, tag):
+            gesendet.append((kind, tag))
+            self.portal.aenderung = {"ohne_markierung"}  # ab dem Nachlesen ist die Seite anders
+
+        with patch.object(mensamax, "ZEITLIMIT_MS", 1500):
+            ergebnis = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {dienstag: PREIS}}}, "bestellen", vor_senden,
+                                       browser_kanal(), start_url=self.start_url)
+        wert = ergebnis["anna"]["wochen"][MO]
+        self.assertEqual(gesendet, [("anna", dienstag)])
+        self.assertTrue(seitencheck.ist_seitenfehler(wert["woche"]), wert["woche"])
+        self.assertNotEqual(wert["tage"][dienstag]["ergebnis"], "bestaetigt")
+        abruf.seite_pruefen(speicher, {"anna": {"wochen": {MO: wert["woche"]}}}, JETZT)
+        self.assertIsNotNone(automatik.pause_grund(speicher))
+
     def test_pause_endet_mit_der_naechsten_lesbaren_seite(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern
         speicher, _ = speicher_mit_zwei_kindern(self)

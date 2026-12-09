@@ -58,6 +58,16 @@ class BestandsvergleichTests(unittest.TestCase):
         self.assertTrue(self.speicher.hinweis_quittieren(hinweise[0]["id"]))
         self.assertEqual(self.speicher.hinweise(), [])
 
+    def test_gleiches_ereignis_nach_quittierung_wird_erneut_gemeldet(self):
+        self.lesen("anna", woche(bestellt=(0,)), JETZT)
+        self.lesen("anna", woche(), SPAETER)
+        self.speicher.hinweis_quittieren(self.speicher.hinweise()[0]["id"])
+        self.lesen("anna", woche(bestellt=(0,)), SPAETER + timedelta(hours=1))  # wieder bestellt
+        self.assertEqual(self.speicher.hinweise(), [])
+        self.lesen("anna", woche(), SPAETER + timedelta(hours=2))  # erneut verschwunden: neues Ereignis
+        self.assertEqual(len(self.speicher.hinweise()), 1)
+        self.assertEqual(len(self.speicher.hinweise(offen=False)), 1)
+
     def test_eigene_abbestellung_ist_kein_alarm(self):
         self.lesen("anna", woche(bestellt=(0, 1)), JETZT)
         self.assertIsNone(self.speicher.buchung_planen("ab-1", "abbestellen", [("anna", "2026-12-07", 380)], JETZT, self.konto))

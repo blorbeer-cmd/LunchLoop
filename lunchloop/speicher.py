@@ -507,7 +507,9 @@ class Speicher:
                     datetime.fromisoformat(a["abgerufen"]).astimezone(timezone.utc):
                 eigene.add(datum)
         for h in bestandsvergleich.vergleichen(alt, tage, eigene):
-            db.execute("INSERT OR IGNORE INTO hinweise (zeit, kind, datum, art, text) VALUES (?, ?, ?, ?, ?)",
+            # Dasselbe Ereignis nur einmal; tritt es nach der Quittierung erneut auf, wird der Hinweis wieder geöffnet.
+            db.execute("INSERT INTO hinweise (zeit, kind, datum, art, text) VALUES (?, ?, ?, ?, ?) "
+                       "ON CONFLICT (kind, datum, art, text) DO UPDATE SET quittiert = 0, zeit = excluded.zeit WHERE quittiert = 1",
                        (zeit, kind, h["datum"], h["art"], h["text"]))
 
     def hinweise(self, offen: bool = True) -> list[dict]:
