@@ -1,0 +1,246 @@
+# Neu für LunchLoop (Etappe 4). Ablauf und Prüfungen aus homebase homebase/server.py @ db3d6a5ace599602f6f680738840e3ea269cd370.
+# Unterschiede zu homebase: nur eine Familie und nur dieser PC (kein Zugangscode, keine Rollen); gebunden an 127.0.0.1;
+# Schutz gegen fremde Webseiten durch zufälliges Token im Cookie und Prüfung von Host- und Origin-Kopf.
+"""Lokale Weboberfläche und JSON-Schnittstelle von LunchLoop. Hört nur auf 127.0.0.1 (nie im WLAN, Handy-Kopplung ist Etappe 7)."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import secrets
+import threading
+from datetime import date
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import regeln
+from .dienst import Dienst, antwort, fehler
+
+STATISCH = Path(__file__).parent / "static"
+MAX_KOERPER = 64 * 1024
+COOKIE = "lunchloop_token"
+
+
+def erlaubte_hosts(port: int) -> frozenset[str]:
+    return frozenset({f"127.0.0.1:{port}", f"localhost:{port}"})
+
+
+class Anwendung:
+    """Verbindet Dienst, Token und Port. Das Token entsteht bei jedem Start neu und wird nur über die Startadresse ausgegeben."""
+
+    def __init__(self, dienst: Dienst, token: str | None = None):
+        self.dienst = dienst
+        self.token = token or secrets.token_urlsafe(24)
+        self.port = 0
+
+    def startadresse(self) -> str:
+        return f"http://127.0.0.1:{self.port}/?token={self.token}"
+
+
+def handler_bauen(app: Anwendung):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "LunchLoop"
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_):  # keine Zugriffsprotokolle (enthalten Adressen mit Token)
+            pass
+
+        # --- Hilfen -----------------------------------------------------------------------------------------------
+        def _senden(self, status: HTTPStatus, koerper: bytes, typ: str, extra: dict | None = None) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", typ)
+            self.send_header("Content-Length", str(len(koerper)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
+            for name, wert in (extra or {}).items():
+                self.send_header(name, wert)
+            self.end_headers()
+            self.wfile.write(koerper)
+
+        def _json(self, status: HTTPStatus, inhalt: dict) -> None:
+            self._senden(status, json.dumps(inhalt, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+        def _host_ok(self) -> bool:
+            return self.headers.get("Host", "") in erlaubte_hosts(app.port)
+
+        def _token_ok(self) -> bool:
+            for teil in self.headers.get("Cookie", "").split(";"):
+                name, _, wert = teil.strip().partition("=")
+                if name == COOKIE and secrets.compare_digest(wert, app.token):
+                    return True
+            return False
+
+        def _herkunft_ok(self) -> bool:
+            herkunft = self.headers.get("Origin")
+            return herkunft is None or herkunft in {f"http://{h}" for h in erlaubte_hosts(app.port)}
+
+        def _eingabe(self):
+            try:
+                laenge = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                laenge = -1
+            if laenge < 0 or laenge > MAX_KOERPER:
+                self.close_connection = True  # Körper wird nicht gelesen
+                return None, fehler(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Die Eingabe ist zu groß.")
+            if laenge == 0:
+                return {}, None
+            try:
+                return json.loads(self.rfile.read(laenge).decode("utf-8")), None
+            except (ValueError, UnicodeDecodeError):
+                return None, fehler(HTTPStatus.BAD_REQUEST, "Die Eingabe ist kein gültiges JSON.")
+
+        def _pruefen(self, schreibend: bool) -> bool:
+            if not self._host_ok():
+                self._json(HTTPStatus.FORBIDDEN, {"fehler": "Falsche Adresse."})
+                return False
+            if schreibend and not self._herkunft_ok():
+                self._json(HTTPStatus.FORBIDDEN, {"fehler": "Anfrage von einer fremden Seite abgelehnt."})
+                return False
+            return True
+
+        # --- Anfragen ---------------------------------------------------------------------------------------------
+        def do_GET(self):
+            if not self._pruefen(False):
+                return
+            teile = urlsplit(self.path)
+            abfrage = parse_qs(teile.query)
+            if teile.path == "/" and "token" in abfrage:
+                if not secrets.compare_digest(abfrage["token"][0], app.token):
+                    self._json(HTTPStatus.FORBIDDEN, {"fehler": "Dieser Link ist abgelaufen. Bitte LunchLoop neu öffnen."})
+                    return
+                self._senden(HTTPStatus.SEE_OTHER, b"", "text/plain",
+                             {"Location": "/", "Set-Cookie": f"{COOKIE}={app.token}; HttpOnly; SameSite=Strict; Path=/"})
+                return
+            if teile.path.startswith("/api/"):
+                if not self._token_ok():
+                    self._json(HTTPStatus.UNAUTHORIZED, {"fehler": "Bitte LunchLoop über das Symbol neu öffnen."})
+                    return
+                status, inhalt = self._api("GET", teile.path, abfrage, None)
+                self._json(status, inhalt)
+                return
+            if not self._token_ok():
+                self._json(HTTPStatus.UNAUTHORIZED, {"fehler": "Bitte LunchLoop über das Symbol neu öffnen."})
+                return
+            self._datei(teile.path)
+
+        def _schreibend(self, methode: str):
+            if not self._pruefen(True):
+                return
+            teile = urlsplit(self.path)
+            if not teile.path.startswith("/api/") or not self._token_ok():
+                self._json(HTTPStatus.UNAUTHORIZED, {"fehler": "Bitte LunchLoop über das Symbol neu öffnen."})
+                return
+            eingabe, problem = self._eingabe()
+            if problem:
+                self._json(*problem)
+                return
+            status, inhalt = self._api(methode, teile.path, parse_qs(teile.query), eingabe)
+            self._json(status, inhalt)
+
+        def do_POST(self):
+            self._schreibend("POST")
+
+        def do_PUT(self):
+            self._schreibend("PUT")
+
+        def do_DELETE(self):
+            self._schreibend("DELETE")
+
+        def _datei(self, pfad: str) -> None:
+            name = "index.html" if pfad in ("", "/") else pfad.lstrip("/")
+            ziel = (STATISCH / name).resolve()
+            if STATISCH.resolve() not in ziel.parents or not ziel.is_file():
+                self._json(HTTPStatus.NOT_FOUND, {"fehler": "Nicht gefunden."})
+                return
+            typ = mimetypes.guess_type(ziel.name)[0] or "application/octet-stream"
+            if typ.startswith("text/") or typ in ("application/javascript", "application/json"):
+                typ += "; charset=utf-8"
+            self._senden(HTTPStatus.OK, ziel.read_bytes(), typ)
+
+        # --- API ----------------------------------------------------------------------------------------------------
+        def _api(self, methode: str, pfad: str, abfrage: dict, eingabe):
+            dienst = app.dienst
+            try:
+                teile = pfad.removeprefix("/api/").strip("/").split("/")
+                muster = (methode, *teile)
+                if muster == ("GET", "status"):
+                    return antwort(HTTPStatus.OK, dienst.status())
+                if muster == ("GET", "uebersicht"):
+                    von = _datum(abfrage.get("von", [None])[0]) or regeln.lokal(dienst.jetzt()).date()
+                    wochen = _ganzzahl(abfrage.get("wochen", ["1"])[0], 1, 8)
+                    if wochen is None:
+                        return fehler(HTTPStatus.BAD_REQUEST, "Bitte 1 bis 8 Wochen angeben.")
+                    return antwort(HTTPStatus.OK, dienst.uebersicht(von, wochen))
+                if muster == ("GET", "protokoll"):
+                    return antwort(HTTPStatus.OK, {"protokoll": dienst.protokoll()})
+                if muster == ("GET", "kinder"):
+                    return antwort(HTTPStatus.OK, {"kinder": dienst.kinder_json()})
+                if muster == ("PUT", "kinder"):
+                    return dienst.kind_speichern(eingabe)
+                if methode == "DELETE" and teile[0] == "kinder" and len(teile) == 2:
+                    return dienst.kind_entfernen(teile[1])
+                if muster == ("GET", "einstellungen"):
+                    return antwort(HTTPStatus.OK, dienst.einstellungen_json())
+                if muster == ("PUT", "einstellungen"):
+                    return dienst.einstellungen_speichern(eingabe)
+                if muster == ("GET", "abruf"):
+                    return dienst.abruf_status()
+                if muster == ("POST", "abruf"):
+                    if not isinstance(eingabe, dict):
+                        return fehler(HTTPStatus.BAD_REQUEST, "Bitte Datum und Anzahl der Wochen angeben.")
+                    anzahl = eingabe.get("wochen", 1)
+                    if isinstance(anzahl, bool) or not isinstance(anzahl, int):
+                        return fehler(HTTPStatus.BAD_REQUEST, "Bitte die Anzahl der Wochen als Zahl angeben.")
+                    return dienst.abruf_starten(eingabe.get("datum"), anzahl, eingabe.get("kind"))
+                if muster == ("POST", "abruf", "abbrechen"):
+                    return dienst.abruf_abbrechen((eingabe or {}).get("nr") if isinstance(eingabe, dict) else None)
+                if muster == ("POST", "vorschau"):
+                    return dienst.vorschau(eingabe)
+                if muster == ("POST", "bestellen"):
+                    return dienst.bestellen(eingabe)
+                if methode == "GET" and teile[0] == "auftrag" and len(teile) == 2:
+                    return dienst.auftrag_status(teile[1])
+                if muster == ("GET", "automatik"):
+                    return antwort(HTTPStatus.OK, dienst.automatik_als_json())
+                if muster == ("PUT", "automatik"):
+                    return dienst.automatik_speichern(eingabe)
+                if methode == "POST" and teile[0] == "hinweise" and len(teile) == 3 and teile[2] == "quittieren":
+                    nummer = _ganzzahl(teile[1], 1, 2 ** 31)
+                    if nummer is None or not dienst.speicher.hinweis_quittieren(nummer):
+                        return fehler(HTTPStatus.NOT_FOUND, "Diesen Hinweis gibt es nicht.")
+                    return antwort(HTTPStatus.OK, {"hinweise": dienst.speicher.hinweise()})
+                return fehler(HTTPStatus.NOT_FOUND, "Nicht gefunden.")
+            except Exception:  # pragma: no cover - letzte Sicherung: nie Einzelheiten (Kennwörter) in die Antwort
+                return fehler(HTTPStatus.INTERNAL_SERVER_ERROR, "Das hat nicht geklappt. Bitte erneut versuchen.")
+
+    return Handler
+
+
+def _datum(text) -> date | None:
+    try:
+        return date.fromisoformat(text) if text else None
+    except ValueError:
+        return None
+
+
+def _ganzzahl(text, von: int, bis: int) -> int | None:
+    try:
+        zahl = int(text)
+    except (TypeError, ValueError):
+        return None
+    return zahl if von <= zahl <= bis else None
+
+
+def starten(dienst: Dienst, port: int = 0, token: str | None = None) -> tuple[ThreadingHTTPServer, Anwendung, threading.Thread]:
+    """Startet den Server auf 127.0.0.1 (Port 0: freier Port) in einem eigenen Thread."""
+    app = Anwendung(dienst, token)
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler_bauen(app))
+    server.daemon_threads = True
+    app.port = server.server_address[1]
+    faden = threading.Thread(target=server.serve_forever, daemon=True)
+    faden.start()
+    return server, app, faden
