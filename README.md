@@ -3,8 +3,9 @@
 Kita-Essen bei Mensahaus (MensaMax) einfacher bestellen: für mehrere Kinder auf einmal, für viele
 Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 
-> **Stand:** in Entwicklung, noch nicht nutzbar. Was geplant ist, steht in
-> [`KONZEPT.md`](KONZEPT.md).
+> **Stand:** in Entwicklung, noch nicht nutzbar. Der MensaMax-Kern (Lesen, Bestellen, Abbestellen,
+> Regeln der Automatik) ist aus homebase übernommen und getestet, aber es gibt noch keine Oberfläche
+> und keinen Installer. Was geplant ist, steht in [`KONZEPT.md`](KONZEPT.md).
 
 ## So soll es funktionieren
 

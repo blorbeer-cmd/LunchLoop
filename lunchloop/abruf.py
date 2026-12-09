@@ -1,0 +1,122 @@
+# Herkunft: homebase homebase/abruf.py @ db3d6a5ace599602f6f680738840e3ea269cd370: INSTALLIEREN, MENSAMAX_MAX_WOCHEN_VORAUS, MENSAMAX_WOCHEN, GELESEN, playwright_pruefen, mensamax_wochen,
+# mensamax_speichern, mensamax_abrufen
+# Angepasst für LunchLoop: ohne Google, Familiendatei, Abrufsperre und Kommandozeile; Konten kommen aus dem Speicher, der Anbieter als Parameter.
+"""Lesen des Bestellstands bei MensaMax und Speichern des Ergebnisses (Abruf)."""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+from datetime import date, datetime, timedelta
+
+from . import mensamax, regeln
+
+MENSAMAX_WOCHEN = 2  # laufende und nächste Woche (geplanter Abruf)
+MENSAMAX_MAX_WOCHEN_VORAUS = 8
+INSTALLIEREN = "Bitte LunchLoop neu installieren (Playwright fehlt)."
+GELESEN = "gelesen"  # Meldung einer gespeicherten MensaMax-Woche
+
+
+class AbrufFehler(RuntimeError):
+    """Abruf nicht möglich; die Meldung ist verständlich und enthält keine Kontodaten."""
+
+
+def playwright_pruefen() -> None:
+    """Früh und verständlich melden, wenn Playwright (Lesedienst für MensaMax) fehlt (AbrufFehler)."""
+    if importlib.util.find_spec("playwright") is None:
+        raise AbrufFehler(f"Playwright fehlt. {INSTALLIEREN}")
+
+
+def mensamax_wochen(datum: str, heute: date, anzahl: int = 1) -> list[date]:
+    """Prüft die Eingabe der Webansicht (ISO-Datum JJJJ-MM-TT, Anzahl der Wochen) und gibt die Montage der Wochen ab der
+    Woche von `datum` zurück. heute: Berliner Datum. Erlaubt sind die laufende Woche und bis zu MENSAMAX_MAX_WOCHEN_VORAUS
+    Wochen danach; auch die letzte gelesene Woche muss darin liegen (nie stillschweigend kürzen).
+    ValueError mit verständlicher Meldung sonst."""
+    if isinstance(anzahl, bool) or not isinstance(anzahl, int) or not 1 <= anzahl <= MENSAMAX_MAX_WOCHEN_VORAUS + 1:
+        raise ValueError(f"Bitte 1 bis {MENSAMAX_MAX_WOCHEN_VORAUS + 1} Wochen wählen.")
+    if not isinstance(datum, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", datum):
+        raise ValueError("Bitte eine Woche als Datum im Format JJJJ-MM-TT angeben.")
+    try:
+        tag = date.fromisoformat(datum)
+    except ValueError:
+        raise ValueError("Das Datum gibt es nicht.") from None
+    erste = mensamax.montag(heute)
+    start = mensamax.montag(tag)
+    if start < erste:
+        raise ValueError("Vergangene Wochen werden nicht abgerufen. Bitte die laufende oder eine spätere Woche wählen.")
+    letzte = erste + timedelta(weeks=MENSAMAX_MAX_WOCHEN_VORAUS)
+    # Erst der Abstand, dann keine Addition: start + timedelta kann über das größte darstellbare Datum hinauslaufen.
+    if start > letzte or (letzte - start).days // 7 + 1 < anzahl:
+        raise ValueError(f"Zu weit in der Zukunft: Abrufbar sind die laufende Woche und die nächsten "
+                         f"{MENSAMAX_MAX_WOCHEN_VORAUS} Wochen (bis Woche ab {letzte:%d.%m.%Y}).")
+    return [start + timedelta(weeks=i) for i in range(anzahl)]
+
+
+def mensamax_speichern(speicher, konten, ergebnis: dict, wochen: list, jetzt: datetime,
+                       kennzeichen: dict[str, str] | None = None, abgebrochen: bool = False) -> list[str]:
+    """Speichert das Leseergebnis. Eine Woche mit Fehler wird für alle 7 Tage als "Stand unbekannt" gespeichert.
+    kennzeichen: Zuordnung je Kind zu Beginn des Abrufs; wurde sie inzwischen geändert, wird nichts gespeichert.
+    abgebrochen: Nicht gelesene Wochen werden übersprungen; ihr bisheriger Stand bleibt unverändert."""
+    meldungen = []
+    kennzeichen = speicher.mensamax_kennzeichen() if kennzeichen is None else kennzeichen
+    for konto in konten:
+        quelle = kennzeichen.get(konto.kind, "")
+        je_woche = ergebnis.get(konto.kind, {}).get("wochen", {})
+        for start in wochen:
+            if abgebrochen and start not in je_woche:
+                continue
+            wert = je_woche.get(start, "Kein Ergebnis für diese Woche.")
+            if isinstance(wert, str):
+                tage = [{"datum": start + timedelta(days=i), "status": None, "hinweis": wert} for i in range(7)]
+                if not speicher.essen_speichern(konto.kind, tage, None, jetzt, quelle):
+                    wert = f"{wert} (Zuordnung inzwischen geändert – nicht gespeichert.)"
+                speicher.protokollieren("mensamax", f"{konto.kind} {start.isoformat()}", False, wert, jetzt)
+                meldungen.append(f"{konto.kind}, Woche ab {start:%d.%m.}: Stand unbekannt – {wert}")
+                continue
+            if not speicher.essen_speichern(konto.kind, wert["tage"], wert["guthaben_cent"] if start == wochen[0] else None,
+                                            jetzt, quelle):
+                text = "Zuordnung wurde während des Abrufs geändert – nicht gespeichert."
+                speicher.protokollieren("mensamax", f"{konto.kind} {start.isoformat()}", False, text, jetzt)
+                meldungen.append(f"{konto.kind}, Woche ab {start:%d.%m.}: Stand unbekannt – {text}")
+                continue
+            unklar = sum(1 for t in wert["tage"] if t["status"] is None)
+            text = GELESEN + (f", {unklar} Tage Stand unbekannt" if unklar else "")
+            speicher.protokollieren("mensamax", f"{konto.kind} {start.isoformat()}", unklar == 0, text, jetzt)
+            meldungen.append(f"{konto.kind}, Woche ab {start:%d.%m.}: {text}")
+    return meldungen
+
+
+def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
+                     wochen: list[date] | None = None, kind: str | None = None, fortschritt=None, abbruch=None,
+                     anbieter: dict | None = None) -> list[str]:
+    """Liest MensaMax für alle Kinder mit Konto. anbieter: start_url und menue (einstellungen.Anbieter.als_parameter). wochen: Montage der zu lesenden Wochen (Webansicht); ohne Angabe die
+    laufende und die nächste Woche (geplanter Abruf). kind: nur dieses Kind (Einzelabruf). fortschritt und abbruch:
+    siehe mensamax.lesen; nach einem Abbruch bleiben nicht gelesene Wochen unverändert."""
+    if wochen is None:
+        start = mensamax.montag(regeln.lokal(jetzt).date())
+        wochen = [start + timedelta(days=7 * i) for i in range(MENSAMAX_WOCHEN)]
+    # Konten und Zuordnung aus demselben Stand, vor dem Lesen: Eine spätere Änderung verwirft dieses Ergebnis.
+    konten, kennzeichen = speicher.mensamax_stand()
+    if kind is not None:
+        konten = [k for k in konten if k.kind == kind]
+    if not konten:
+        # Die Zuordnung hat sich seit dem Start geändert (oder es gibt kein Konto): nie als Erfolg melden.
+        ziel = kind or "MensaMax"
+        return [f"{ziel}: Stand unbekannt – Es ist kein MensaMax-Konto (mehr) zugeordnet."]
+    fehlertext = None
+    try:
+        zusatz = {n: w for n, w in (("fortschritt", fortschritt), ("abbruch", abbruch)) if w is not None}
+        zusatz.update(anbieter or {})
+        ergebnis = mensamax.lesen(konten, geheim, wochen, kanal, **zusatz)
+    except ImportError:
+        fehlertext = f"Playwright fehlt. {INSTALLIEREN}"
+    except Exception:  # Browser startet nicht o. Ä.: nie "nicht bestellt", sondern unbekannt
+        fehlertext = f"Browser für MensaMax nicht startbar.{' Ist Microsoft Edge installiert?' if kanal == 'msedge' else ''}"
+    if fehlertext is not None:
+        if abbruch and abbruch():
+            # Abgebrochen und danach ist das Lesen gescheitert: Es wurde keine Woche gelesen, also auch kein Fehler eingetragen;
+            # der bisherige Stand bleibt.
+            ergebnis = {k.kind: {"wochen": {}} for k in konten}
+        else:
+            ergebnis = {k.kind: {"wochen": {w: fehlertext for w in wochen}} for k in konten}
+    return mensamax_speichern(speicher, konten, ergebnis, wochen, jetzt, kennzeichen, abgebrochen=bool(abbruch and abbruch()))
