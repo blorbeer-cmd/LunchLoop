@@ -152,7 +152,9 @@ homebase später den Kern aus LunchLoop bezieht, wird entschieden, wenn beide st
 **Seite geändert:** Vor jedem Lesen und Bestellen prüft ein Seitencheck Anmeldefelder und
 angezeigten Benutzernamen, das Menü „Essen bestellen / stornieren“, die Wochenanzeige, Menüzellen,
 die Markierung „= bereits bestellt“ und die Aktionen „Bestellen“ und „Stornieren“. Fehlt etwas,
-klickt die App nichts mehr, pausiert die Automatik und meldet, was fehlt.
+klickt die App nichts mehr, pausiert die Automatik und meldet, was fehlt. Die Aktionen prüft LunchLoop vor dem Bestellen; beim
+bloßen Lesen fehlen sie in Wochen, die Mensahaus noch nicht freigibt, ohne dass sich die Seite geändert hat. Eine Pause wegen fehlender
+Aktionen endet deshalb erst, wenn irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird.
 
 **Bestellstand geändert:** Jeder Abruf wird mit dem letzten verglichen. Gemeldet wird, wenn ein
 bestelltes Essen nicht mehr bestellt ist, eine Woche „Keine Ausgabe“ zeigt oder sich ein Preis

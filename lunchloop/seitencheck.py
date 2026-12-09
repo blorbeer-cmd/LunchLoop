@@ -17,8 +17,10 @@ MARKIERUNG = "Markierung „= bereits bestellt“"
 AKTIONEN = "Aktionen „Bestellen“ und „Stornieren“"
 
 
-def meldung(fehlt: list[str]) -> str:
-    return f"{SEITE_GEAENDERT}: Bei Mensahaus fehlt {', '.join(fehlt)}. Es wird nichts gesendet, die Automatik pausiert."
+def meldung(fehlt: list[str], detail: str | None = None) -> str:
+    """Verständliche Meldung. detail: Beschreibung eines Strukturfehlers, den die Auswertung gefunden hat (statt einer Liste)."""
+    grund = detail.strip() if detail else f"Bei Mensahaus fehlt {', '.join(fehlt)}."
+    return f"{SEITE_GEAENDERT}: {grund} Es wird nichts gesendet, die Automatik pausiert."
 
 
 def ist_seitenfehler(text) -> bool:
@@ -47,11 +49,15 @@ def wochenseite(snapshot: dict, menue: str) -> list[str]:
     return fehlt
 
 
+def aktionen_sichtbar(snapshot: dict, menue: str) -> bool | None:
+    """Bietet mindestens eine nicht gesperrte Menüzelle „Bestellen“ oder „Stornieren“ an? None: keine solche Zelle (z. B. ganze
+    Woche gesperrt), dann sagt die Woche nichts über die Aktionen."""
+    zellen = [i for i in snapshot.get("items", []) if i.get("category") == menue and "tddisabled" not in i.get("classes", [])]
+    return any(i.get("aktionen") for i in zellen) if zellen else None
+
+
 def aktionen(snapshot: dict, menue: str) -> list[str]:
     """Vor dem Bestellen: Mindestens eine nicht gesperrte Menüzelle der Woche muss „Bestellen“ oder „Stornieren“ anbieten.
     Fehlt das überall, ist der Aufbau der Aktionen unbekannt. (Einzelne Tage ohne Knopf, z. B. nach Fristende, prüft
     buchen_woche je Tag und nennt dort die gefundene Aufschrift.)"""
-    zellen = [i for i in snapshot.get("items", []) if i.get("category") == menue and "tddisabled" not in i.get("classes", [])]
-    if zellen and not any(i.get("aktionen") for i in zellen):
-        return [AKTIONEN]
-    return []
+    return [AKTIONEN] if aktionen_sichtbar(snapshot, menue) is False else []

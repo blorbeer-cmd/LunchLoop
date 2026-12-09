@@ -2,8 +2,8 @@
 
 **Auftrag vom 09.12.2026** (Nutzer bestätigte den Merge von Etappe 2 mit „Ja“ und „Ist gemerged“; die Koordination beauftragte darauf
 Etappe 3): Mensahaus-Änderungen erkennen und melden (`KONZEPT.md`, Abschnitt 7). **Seitencheck:** Vor jedem Lesen und Bestellen prüft
-LunchLoop Anmeldefelder, Menüpunkt „Essen bestellen / stornieren“, Wochenanzeige, Menüzeile, Markierung „= bereits bestellt“ und die
-Aktionen „Bestellen“ und „Stornieren“. Fehlt etwas, wird nie geklickt, die Meldung nennt alles Fehlende, und die Automatik pausiert,
+LunchLoop Anmeldefelder, Menüpunkt „Essen bestellen / stornieren“, Wochenanzeige, Menüzeile, Markierung „= bereits bestellt“ und vor dem
+Bestellen die Aktionen „Bestellen“ und „Stornieren“. Fehlt etwas, wird nie geklickt, die Meldung nennt alles Fehlende, und die Automatik pausiert,
 bis eine Seite wieder lesbar ist. **Bestandsvergleich:** Jeder Abruf wird mit dem letzten verglichen; gemeldet wird bestelltes Essen,
 das nicht mehr bestellt ist (ohne eigene Abbestellung), eine ganze Woche „Keine Ausgabe“ und eine Preisänderung. Nur Simulator und
 erfundene Daten, keine echten Konten. *Fertig, wenn* eine veränderte Simulator-Seite „pausiert“ ergibt und nie eine Buchung
