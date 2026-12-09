@@ -54,7 +54,9 @@ class Portal:
         self.dialogtexte: dict[str, str] = {}  # Benutzer -> abweichende Bestätigungsfrage
 
 
-def _woche_text(start: date) -> str:
+def _woche_text(start: date, anders: bool = False) -> str:
+    if anders:
+        return f"Woche ab {start:%Y-%m-%d}"
     return f"{start:%d.%m.%Y} - {start + timedelta(days=6):%d.%m.%Y}"
 
 
@@ -128,7 +130,7 @@ class Anfrage(BaseHTTPRequestHandler):
         self._senden(200, f"""<!doctype html><html><body>
             <form method="get" action="/PlanForm.aspx">
               <button id="btnZurueck" name="woche" value="{start - timedelta(days=7)}">Zurück</button>
-              <span id="{"lblZeitraum" if "ohne_wochenanzeige" in aenderung else "lblWoche"}">{_woche_text(start)}</span>
+              <span id="{"lblZeitraum" if "ohne_wochenanzeige" in aenderung else "lblWoche"}">{_woche_text(start, "anderes_datumsformat" in aenderung)}</span>
               <button id="btnVor" name="woche" value="{start + timedelta(days=7)}">Vor</button>
             </form>
             <span class="{"nichts" if "ohne_markierung" in aenderung else "tdselected"}"></span><span>= bereits bestellt</span>
@@ -336,7 +338,7 @@ class LesedienstGegenTestportal(unittest.TestCase):
 
     AENDERUNGEN = {"ohne_loginfeld": "Anmeldefeld Einrichtung", "ohne_menuepunkt": "Menüpunkt", "ohne_wochenanzeige": "Wochenanzeige",
                    "ohne_markierung": "Markierung", "anderes_menue": "Menüzeile", "ohne_aktionen": "Aktionen",
-                   "ohne_zellen": "Keine Menüzellen"}
+                   "ohne_zellen": "Keine Menüzellen", "anderes_datumsformat": "Datumsformat"}
 
     def test_geaenderte_seite_stoppt_lesen_und_bestellen_und_pausiert_die_automatik(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern

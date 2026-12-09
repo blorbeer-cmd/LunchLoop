@@ -399,7 +399,7 @@ class Portal:
         try:
             return datetime.strptime(text.split(" - ")[0].strip(), "%d.%m.%Y").date()
         except ValueError:
-            raise MensaMaxFehler("Die angezeigte Woche ist nicht eindeutig.") from None
+            raise SeitenFehler([], "Die angezeigte Woche ist nicht lesbar (Datumsformat der Wochenanzeige geändert?).") from None
 
     def zeigen(self, tag: date):
         ziel, aktuell = montag(tag), self.wochenbeginn()
