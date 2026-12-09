@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LunchLoop</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <a class="skip" href="#inhalt">Zum Inhalt</a>
+  <header class="leiste">
+    <h1 class="marke">LunchLoop</h1>
+    <nav class="navigation" aria-label="Hauptmenü">
+      <a href="#/woche" data-ansicht="woche">Essen</a>
+      <a href="#/kinder" data-ansicht="kinder">Kinder</a>
+      <a href="#/automatik" data-ansicht="automatik">Automatik</a>
+      <a href="#/meldungen" data-ansicht="meldungen">Meldungen <span id="meldungszahl" class="plakette" hidden></span></a>
+    </nav>
+  </header>
+  <div id="banner" class="banner" role="status" hidden></div>
+  <main id="inhalt" tabindex="-1"><p class="muted">Lädt …</p></main>
+  <dialog id="fenster" aria-labelledby="fenster-titel"></dialog>
+  <script src="app.js"></script>
+</body>
+</html>

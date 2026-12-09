@@ -1,0 +1,89 @@
+/* LunchLoop – Gestaltungswerte nach DESIGN.md (Farben und Abstände von homebase übernommen). */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f8f7f3, #1c1d27);
+  --sheet: light-dark(#fffefa, #252633);
+  --ink: light-dark(#22243a, #f1efff);
+  --muted-ink: light-dark(#575a70, #b9bbcf);
+  --edge: light-dark(#e1e0e9, #3e4052);
+  --field-edge: light-dark(#7d8097, #7a7d96);
+  --plum: light-dark(#493a8b, #c7b8ff);
+  --on-plum: light-dark(#ffffff, #221642);
+  --lilac: light-dark(#ede8fa, #352b54);
+  --apricot: light-dark(#fbefd9, #3a2b1f);
+  --alert: light-dark(#694114, #f0bd75);
+  --mint: light-dark(#e7f1e9, #203a32);
+  --pine: light-dark(#255842, #addec3);
+  --rose: light-dark(#f8e2e2, #482a35);
+  --berry: light-dark(#842e3e, #ffc1cc);
+  --stone: light-dark(#ece9e2, #38332c);
+  --stone-ink: light-dark(#51463a, #e8dac7);
+  --scrim: rgb(20 20 30 / 45%);
+  --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --text-s: 0.8125rem; --text-m: 1rem; --text-l: 1.125rem; --text-xl: 1.5rem;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
+  --radius-s: 8px; --radius-m: 14px;
+  --touch: 44px; --knopf: 40px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+@media (min-width: 760px) { html { scrollbar-gutter: stable; } }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 var(--text-m)/1.5 var(--font); overflow-wrap: anywhere; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: var(--text-xl); line-height: 1.15; letter-spacing: -0.02em; }
+h2 { font-size: var(--text-l); font-weight: 650; }
+h3 { font-size: var(--text-m); font-weight: 650; }
+button, input, select { font: inherit; color: inherit; max-width: 100%; }
+a { color: var(--plum); }
+:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.muted { color: var(--muted-ink); }
+.small { font-size: var(--text-s); }
+.skip { position: absolute; left: var(--space-2); top: -60px; min-height: var(--touch); display: inline-flex; align-items: center; background: var(--sheet); padding: 0 var(--space-3); border-radius: var(--radius-s); z-index: 10; }
+.skip:focus { top: var(--space-2); }
+
+.leiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-4); background: var(--sheet); border-bottom: 1px solid var(--edge); }
+.navigation { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.navigation a { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch); padding: 0 var(--space-3); border-radius: var(--radius-s); text-decoration: none; color: var(--ink); }
+.navigation a[aria-current="page"] { background: var(--lilac); color: var(--plum); font-weight: 650; }
+.plakette { background: var(--berry); color: var(--paper); border-radius: 999px; padding: 0 var(--space-2); font-size: var(--text-s); }
+main { max-width: 64rem; margin: 0 auto; padding: var(--space-4); display: grid; gap: var(--space-4); }
+.banner { padding: var(--space-3) var(--space-4); background: var(--apricot); color: var(--alert); border-bottom: 1px solid var(--edge); }
+.banner.fehler { background: var(--rose); color: var(--berry); }
+
+.karte { background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-4); display: grid; gap: var(--space-3); }
+.zeile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.zeile.getrennt { justify-content: space-between; }
+.raster { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+
+.knopf { position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: var(--knopf); padding: 0 var(--space-4); border-radius: var(--radius-s); border: 1px solid var(--field-edge); background: var(--sheet); cursor: pointer; }
+.knopf::before { content: ""; position: absolute; inset: calc((var(--touch) - var(--knopf)) / -2) 0; }
+.knopf.haupt { background: var(--plum); color: var(--on-plum); border-color: var(--plum); font-weight: 650; }
+.knopf.gefahr { background: var(--rose); color: var(--berry); border-color: var(--berry); }
+.knopf:disabled { opacity: 0.55; cursor: not-allowed; }
+.feld { display: grid; gap: var(--space-1); }
+.feld input, .feld select { min-height: var(--touch); padding: 0 var(--space-3); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); }
+.haken { display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch); }
+.haken input { width: 22px; height: 22px; }
+
+.status { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: 999px; font-size: var(--text-s); background: var(--stone); color: var(--stone-ink); }
+.status.bestellt { background: var(--mint); color: var(--pine); }
+.status.unbekannt { background: var(--apricot); color: var(--alert); }
+.status.kein_angebot { background: var(--stone); color: var(--stone-ink); }
+.tag { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--edge); }
+.tag:first-of-type { border-top: 0; }
+.tag .datum { min-width: 6.5rem; font-weight: 600; }
+.tag .gericht { color: var(--muted-ink); }
+@media (max-width: 520px) { .tag { grid-template-columns: auto 1fr; } .tag .status { grid-column: 2; justify-self: start; } }
+table { border-collapse: collapse; width: 100%; }
+td, th { text-align: left; padding: var(--space-2); border-top: 1px solid var(--edge); }
+
+dialog { width: min(36rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100vh - 2 * var(--space-4)); overflow: auto; background: var(--sheet); color: var(--ink); border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-4); }
+dialog::backdrop { background: var(--scrim); }
+dialog .kopf { display: flex; justify-content: space-between; align-items: start; gap: var(--space-3); margin-bottom: var(--space-3); }
+.schliessen { min-width: var(--touch); min-height: var(--touch); border: 0; background: none; font-size: 1.4rem; cursor: pointer; }
+.meldung { padding: var(--space-3); border-radius: var(--radius-s); background: var(--apricot); color: var(--alert); }
+.meldung.gut { background: var(--mint); color: var(--pine); }
+.meldung.schlecht { background: var(--rose); color: var(--berry); }

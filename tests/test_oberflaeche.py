@@ -1,0 +1,141 @@
+# Neu für LunchLoop (Etappe 4b): Browsertests der Oberfläche in Handy- und PC-Breite gegen den simulierten Anbieter. Erfundene Daten.
+"""Oberfläche: Einrichtung, Wochenübersicht, Bestellen mit Vorschau für zwei Kinder, Abbestellen, Pause, Automatik."""
+
+import json
+import tempfile
+import unittest
+from datetime import date
+from unittest.mock import patch
+
+from lunchloop import abruf, geheim, mensamax, server
+from lunchloop.dienst import Dienst
+
+from .hilfen import JETZT, browser_starten, sync_playwright
+from .test_buchen import Anbieter, MONTAG
+
+BREITEN = {"handy": {"width": 375, "height": 760}, "pc": {"width": 1280, "height": 800}}
+
+
+@unittest.skipIf(sync_playwright is None, "Playwright fehlt")
+class Oberflaeche(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        cls.browser = browser_starten(cls.pw)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def setUp(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.anbieter = Anbieter()
+        self.dienst = Dienst(ordner.name, geheim=geheim.Speicherintern(), jetzt_fn=lambda: JETZT, buchen_fn=self.anbieter)
+        patcher = patch.object(mensamax, "lesen", self.anbieter.lesen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.http, self.app, _ = server.starten(self.dienst)
+        self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.shutdown)
+
+    def kinder_anlegen(self):
+        for kind, name in (("anna", "Anna"), ("ben", "Ben")):
+            self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                        "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
+
+    def seite(self, breite):
+        kontext = self.browser.new_context(viewport=BREITEN[breite])
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.set_default_timeout(8000)
+        seite.goto(self.app.startadresse())
+        return seite
+
+    def kein_seitwaerts_scrollen(self, seite):
+        self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+
+    def test_einrichtung_legt_kind_an_und_zeigt_kein_kennwort(self):
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                self.setUp()  # frischer Dienst je Breite
+                seite = self.seite(breite)
+                seite.get_by_role("button", name="Kind hinzufügen").click()
+                for name, wert in (("kind", "anna"), ("name", "Anna"), ("projekt", "Testprojekt"), ("einrichtung", "KitaSonne"),
+                                   ("benutzer", "anna-test"), ("kennwort", "geheim-xyz")):
+                    seite.locator(f'dialog [name="{name}"]').fill(wert)
+                seite.get_by_role("button", name="Speichern").click()
+                seite.get_by_text("Kennwort gespeichert").wait_for()
+                self.assertNotIn("geheim-xyz", seite.content())
+                self.assertNotIn("geheim-xyz", json.dumps(self.dienst.status()))
+                self.kein_seitwaerts_scrollen(seite)
+
+    def test_bestellen_mit_vorschau_nur_gewaehlter_tag_beider_kinder(self):
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                self.setUp()  # frischer Dienst je Breite
+                self.kinder_anlegen()
+                seite = self.seite(breite)
+                seite.locator('[id="w-anna|2026-12-07"]').check()
+                seite.locator('[id="w-ben|2026-12-08"]').check()
+                self.kein_seitwaerts_scrollen(seite)
+                seite.get_by_role("button", name="Auswahl bestellen").click()
+                seite.get_by_role("button", name="2 Essen bestellen").wait_for()
+                self.assertEqual(self.anbieter.gesendet, [])  # Vorschau sendet nichts
+                seite.get_by_role("button", name="2 Essen bestellen").click()
+                seite.get_by_text("Von MensaMax bestätigt").wait_for()
+                self.assertEqual(sorted((k, t.isoformat()) for k, t, _ in self.anbieter.gesendet), [("anna", "2026-12-07"), ("ben", "2026-12-08")])
+                seite.get_by_role("button", name="Schließen", exact=True).click()
+                seite.get_by_text("Bestellt", exact=True).first.wait_for()
+                self.kein_seitwaerts_scrollen(seite)
+
+    def test_vorschau_abbrechen_sendet_nichts(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.get_by_role("button", name="Abbrechen").click()
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_abbestellen_nur_gewaehltes_kind(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.get_by_role("button", name="1 Essen abbestellen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
+
+    def test_geaenderte_seite_zeigt_pause_und_sperrt_bestellen(self):
+        self.kinder_anlegen()
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", JETZT)
+        seite = self.seite("handy")
+        seite.get_by_text("Mensahaus hat seine Seite geändert").wait_for()
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl bestellen").click()
+        self.assertTrue(seite.get_by_role("button", name="1 Essen bestellen").is_disabled())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_automatik_einschalten_braucht_preisgrenze(self):
+        seite = self.seite("handy")
+        seite.get_by_role("link", name="Automatik").click()
+        seite.locator("#auto-ein").check()
+        seite.locator("#auto-speichern").click()
+        seite.get_by_text("Preis").first.wait_for()
+        self.assertFalse(self.dienst.automatik.ein)
+        seite.locator("#auto-preis").fill("4.50")
+        seite.locator("#auto-speichern").click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        self.assertTrue(self.dienst.automatik.ein)
+
+    def test_ohne_kind_fuehrt_die_startseite_zur_einrichtung(self):
+        seite = self.seite("handy")
+        seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()
+
+
+if __name__ == "__main__":
+    unittest.main()
