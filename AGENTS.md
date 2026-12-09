@@ -27,6 +27,8 @@ bei jedem PR aus.
 - `lunchloop/`: MensaMax-Kern (Etappe 2): `mensamax.py` (Anmelden, Wochen lesen, Klick je Tag), `buchen.py` (Aktionsprotokoll),
   `automatik.py` (Regeln der Wochenbestellung), `mensamax_sim.py`, `geheim.py` (Windows-Anmeldespeicher), `regeln.py` und
   `ansicht.py` (nur Fristen und Status), `speicher.py` (SQLite), `einstellungen.py` (Anbieter und Menü), `konto.py`, `abruf.py`.
+  Neu ab Etappe 3: `seitencheck.py` (Was fehlt auf einer geänderten Mensahaus-Seite? Pause der Automatik) und `bestandsvergleich.py`
+  (Änderungen zwischen zwei Abrufen, Hinweise im Speicher).
   Jede aus homebase übernommene Datei hat einen Herkunftsvermerk (homebase-Commit) und nennt ihre Anpassungen im Kopf.
 - `tests/`: Tests gegen Simulator und erfundene lokale Seiten (Browsertests mit Microsoft Edge)
 - `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`)

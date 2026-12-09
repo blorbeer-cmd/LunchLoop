@@ -1,5 +1,5 @@
 # Herkunft: homebase tests/test_buchen.py @ db3d6a5ace599602f6f680738840e3ea269cd370: Klassen LokalerAnbieterPortal und KlickablaufImBrowser
-# Angepasst für LunchLoop: Importe, gemeinsame Hilfen in tests/hilfen.py; Test zum Stopp nach unbekannter Bestätigungsfrage.
+# Angepasst für LunchLoop: Importe, gemeinsame Hilfen in tests/hilfen.py; Test zum Stopp nach unbekannter Bestätigungsfrage; Meldung der fehlenden Markierung als Seitenänderung.
 """Klickablauf von Bestellen und Abbestellen gegen eine erfundene lokale Wochenseite mit Bestätigungsdialog (nie das echte Portal)."""
 
 import json
@@ -298,7 +298,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal = self.portal()
         portal.markierung = "neue-klasse"
         portal.zeichnen()
-        with self.assertRaisesRegex(mensamax.MensaMaxFehler, "Bestellmarkierung"):
+        with self.assertRaisesRegex(mensamax.SeitenFehler, "Markierung „= bereits bestellt“"):
             self.buchen(portal, {MONTAG: 380})
         self.assertEqual(portal.klicks, [])
 

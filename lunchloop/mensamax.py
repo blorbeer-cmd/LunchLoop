@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ db3d6a5ace599602f6f680738840e3ea269cd370
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden).
+# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -29,7 +29,7 @@ import re
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
-from . import regeln
+from . import regeln, seitencheck
 from .einstellungen import MENUE, START_URL
 from .geheim import GeheimFehler
 from .konto import MensaMaxKonto
@@ -166,6 +166,14 @@ class NichtSenden(Exception):
 
 class MensaMaxFehler(RuntimeError):
     """Lesen nicht möglich oder Seite unbekannt. Die Meldung enthält keine Kontodaten."""
+
+
+class SeitenFehler(MensaMaxFehler):
+    """Mensahaus hat seine Seite geändert: fehlt benennt, was nicht mehr da ist. Es wird nie geklickt (seitencheck.py)."""
+
+    def __init__(self, fehlt: list[str]):
+        self.fehlt = list(fehlt)
+        super().__init__(seitencheck.meldung(self.fehlt))
 
 
 def montag(tag: date) -> date:
@@ -347,6 +355,9 @@ class Portal:
             page.goto(start_url, wait_until="domcontentloaded")
             if urlsplit(page.url).netloc != erwartet:
                 raise MensaMaxFehler("Unerwartete Anmeldeseite.")
+            fehlt = seitencheck.anmeldefelder(page)
+            if fehlt:
+                raise SeitenFehler(fehlt)
             for wert, feld in ((konto.projekt, "tbxProjekt"), (konto.einrichtung, "tbxEinrichtung"), (konto.benutzer, "tbxBenutzername")):
                 eingabe = page.locator("#" + feld)
                 eingabe.fill(wert)
@@ -366,9 +377,22 @@ class Portal:
         self.oeffnen()
 
     def oeffnen(self):
-        with self.page.expect_event("framenavigated", predicate=lambda f: f.name == "contentFrame" and "PlanForm.aspx" in f.url):
-            self.leiste.get_by_role("img", name="Essen bestellen / stornieren").click()
-        self.frame.locator("#lblWoche").wait_for()
+        from playwright.sync_api import Error as BrowserFehler
+
+        menuepunkt = self.leiste.get_by_role("img", name="Essen bestellen / stornieren")
+        try:
+            with self.page.expect_event("framenavigated", predicate=lambda f: f.name == "contentFrame" and "PlanForm.aspx" in f.url):
+                menuepunkt.click()
+        except BrowserFehler:
+            if menuepunkt.count() == 0:  # erreichbar, aber der Menüpunkt ist weg: Seite geändert (sonst Netz- oder Zeitfehler)
+                raise SeitenFehler([seitencheck.MENUEPUNKT]) from None
+            raise
+        try:
+            self.frame.locator("#lblWoche").wait_for()
+        except BrowserFehler:
+            if self.frame.locator("#lblWoche").count() == 0:
+                raise SeitenFehler([seitencheck.WOCHENANZEIGE]) from None
+            raise
 
     def wochenbeginn(self) -> date:
         text = self.frame.locator("#lblWoche").inner_text()
@@ -398,6 +422,9 @@ class Portal:
         """Zeigt die Woche und liest sie vollständig: (Rohdaten der Seite, Auswertung). MensaMaxFehler bei unbekanntem Aufbau."""
         self.zeigen(start)
         schnappschuss = self.frame.locator("#lblWoche").evaluate(SNAPSHOT_JS)
+        fehlt = seitencheck.wochenseite(schnappschuss, self.menue)
+        if fehlt:
+            raise SeitenFehler(fehlt)
         return schnappschuss, woche_auswerten(schnappschuss, montag(start), self.menue)
 
     def woche_lesen(self, start: date) -> dict:
@@ -434,6 +461,9 @@ class Portal:
         # Zelle. Ob storniert wurde, entscheidet wie immer allein das erneute Lesen.
         erlaubt = ["Bestellen"] if bestellen else ["Stornieren", "Bestellen"]
         schnappschuss, vorher = self._schnappschuss(start)
+        fehlt = seitencheck.aktionen(schnappschuss, self.menue)
+        if fehlt:  # Aufbau der Aktionen unbekannt: vor dem ersten Klick stoppen
+            raise SeitenFehler(fehlt)
         je_tag = {t["datum"]: t for t in vorher["tage"]}
         ergebnis: dict[date, dict] = {}
         gesendet: list[date] = []

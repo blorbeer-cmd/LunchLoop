@@ -172,7 +172,7 @@ Jede Etappe ist ein eigener PR mit Tests gegen den Simulator. Insgesamt etwa M b
    übernehmen und entkoppeln, Anbieter und Menü als Einstellung, CI-Vergleich mit homebase.
    *Fertig, wenn* alle übernommenen Tests gegen den Simulator laufen. *Umgesetzt in PR (Etappe 2).*
 3. **Seitencheck und Bestandsvergleich (S):** *Fertig, wenn* eine veränderte Simulator-Seite
-   „pausiert“ ergibt und nie eine Buchung.
+   „pausiert“ ergibt und nie eine Buchung. *Umgesetzt in PR (Etappe 3).*
 4. **Oberfläche am PC (M):** Einrichtung, Wochenübersicht, Bestellen und Abbestellen mit Vorschau,
    Automatik, Meldungen, `DESIGN.md`. *Fertig, wenn* Browsertests in Handy- und PC-Breite grün sind
    und der Betreuer mit dem eigenen Konto bestellt hat.
