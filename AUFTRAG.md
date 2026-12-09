@@ -1,22 +1,16 @@
-# Aktueller Auftrag: Seitencheck und Bestandsvergleich (Etappe 3)
+# Aktueller Auftrag: Oberfläche und Steuerung der Automatik (Etappe 4)
 
-**Auftrag vom 09.12.2026** (Nutzer bestätigte den Merge von Etappe 2 mit „Ja“ und „Ist gemerged“; die Koordination beauftragte darauf
-Etappe 3): Mensahaus-Änderungen erkennen und melden (`KONZEPT.md`, Abschnitt 7). **Seitencheck:** Vor jedem Lesen und Bestellen prüft
-LunchLoop Anmeldefelder, Menüpunkt „Essen bestellen / stornieren“, Wochenanzeige, Menüzeile, Markierung „= bereits bestellt“ und vor dem
-Bestellen die Aktionen „Bestellen“ und „Stornieren“. Fehlt etwas, wird nie geklickt, die Meldung nennt alles Fehlende, und die Automatik pausiert,
-bis eine Seite wieder lesbar ist. **Bestandsvergleich:** Jeder Abruf wird mit dem letzten verglichen; gemeldet wird bestelltes Essen,
-das nicht mehr bestellt ist (ohne eigene Abbestellung), eine ganze Woche „Keine Ausgabe“ und eine Preisänderung. Nur Simulator und
-erfundene Daten, keine echten Konten. *Fertig, wenn* eine veränderte Simulator-Seite „pausiert“ ergibt und nie eine Buchung
-(`KONZEPT.md`, Abschnitt 8). Abschluss als Draft-PR.
+**Auftrag vom 09.12.2026** (Nutzer: „Ja“ zu Etappe 4, über die Koordination): Oberfläche am PC mit Einrichtung, Wochenübersicht, Bestellen und
+Abbestellen mit Vorschau, Automatik, Meldungen und `DESIGN.md` (`KONZEPT.md`, Abschnitt 8). Umsetzung in zwei PRs: **4a** Dienst (`lunchloop/dienst.py`:
+Abruf, Vorschau, Bestellen, Automatik-Lauf, Klären offener Aufträge) und lokale API (`lunchloop/server.py`, nur `127.0.0.1`, Token-Cookie, Host- und
+Herkunftsprüfung); **4b** die Oberfläche (`lunchloop/static/`, `DESIGN.md`, Browsertests in Handy- und PC-Breite). *Fertig, wenn* die Browsertests grün
+sind und der Betreuer mit dem eigenen Konto bestellt hat (Letzteres macht der Nutzer selbst). Nur Simulator und erfundene Daten. Abschluss als Draft-PR.
 
-Grenzen: Keine Oberfläche und keine Windows-Benachrichtigung (Etappen 4 und 5); hier entstehen Prüfung, Speicherung (`seitencheck_*`,
-`hinweise` im Speicher) und die Pause-Regel der Automatik (`automatik.pause_grund`). Der Lauf der Automatik folgt mit Etappe 4.
-
-Entscheidungen des Nutzers vom 08.12.2026 gelten weiter: jede Familie betreibt selbst, einfache Installation, nur Mensahaus,
-Betreuer unterstützt, haftet aber nicht für Fehlbuchungen, Oberfläche modern, Änderungen bei Mensahaus erkennen und melden,
-Handy im WLAN ohne HTTPS zunächst in Ordnung, homebase und LunchLoop nicht weit auseinanderlaufen lassen, Betrieb nur nebenher.
+Grenzen: Kein Installer, keine Aufgabenplanung, keine Windows-Benachrichtigung (Etappe 5), keine Handy-Kopplung (Etappe 7).
 
 ## Frühere Aufträge
+
+- **Seitencheck und Bestandsvergleich (Etappe 3), 09.12.2026, erledigt (PR #3):** Seitenprüfung vor jedem Lesen und Bestellen, Pause der Automatik, Vergleich der Abrufe und Hinweise.
 
 - **Kern herauslösen (Etappe 2), 08.12.2026, erledigt (PR #2):** `mensamax.py`, `buchen.py`, `automatik.py`, `mensamax_sim.py`,
   Windows-Teil von `geheim.py` und Tests aus homebase `main` (`db3d6a5`) übernommen und entkoppelt; Mensahaus und „Tagesessen Kita“

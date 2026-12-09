@@ -1,0 +1,930 @@
+# Neu für LunchLoop (Etappe 4). Ablauf und Prüfungen aus homebase homebase/server.py @ db3d6a5ace599602f6f680738840e3ea269cd370
+# (Zustand: Abruf im Hintergrund, Vorschau und Bestellen, Klären offener Aufträge, Lauf der Automatik); ohne Rollen, Zugänge,
+# Kalender, Simulator-Betrieb und Datei-Sperre (LunchLoop läuft einmal je PC, die Sperre gilt im Prozess).
+"""Dienst von LunchLoop: alles, was die Oberfläche auslöst, ohne HTTP (server.py reicht es nur durch).
+
+Ein Browserlauf gleichzeitig (browser_sperre): Abruf, Bestellen und Automatik teilen sich die Sperre. Bestellt wird nur über den
+geprüften Weg aus buchen.py (Vorschau, bestätigte Einzelpreise, „gesendet“ vor dem Klick, Nachlesen). Zeit und Browser sind
+einsetzbar (jetzt_fn, buchen_fn), damit Tests gegen Simulator und erfundene Seiten laufen.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time as zeit
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import date, datetime, time, timedelta
+from http import HTTPStatus
+
+from . import abruf as abruf_modul
+from . import ansicht, automatik as automatik_modul, buchen as buchen_modul, einstellungen, geheim as geheim_modul, mensamax, regeln
+from . import speicher as speicher_modul
+from .konto import KontoFehler, pruefen as konto_pruefen
+from .regeln import Einstellungen
+from .speicher import Speicher
+
+ABRUF_PAUSE = 60  # Sekunden zwischen zwei Abrufen per Knopf
+ERSTES_DATUM, LETZTES_DATUM = date(2020, 1, 1), date(2100, 12, 31)
+AUTO_KENNUNG = "Kennungen, die mit „auto-“ beginnen, sind dem automatischen Bestellen vorbehalten."
+FRIST_TAGE = ("bestellen_tage_vorher", "abbestellen_tage_vorher")
+FRIST_ZEIT = ("bestellen_bis", "abbestellen_bis")
+FRIST_FELDER = ("mensamax_max_alter_stunden", *FRIST_TAGE, *FRIST_ZEIT)
+
+
+class AuftragVerworfen(Exception):
+    """Ein Auftrag kam erst an, nachdem seine Kennung als „nicht angekommen“ verworfen wurde: nichts senden."""
+
+
+class Belegt(Exception):
+    """Ein anderer Browserlauf (Abruf, Bestellung, Automatik) läuft gerade."""
+
+
+def antwort(status: HTTPStatus, inhalt: dict) -> tuple[HTTPStatus, dict]:
+    return status, inhalt
+
+
+def fehler(status: HTTPStatus, text: str) -> tuple[HTTPStatus, dict]:
+    return status, {"fehler": text}
+
+
+def einstellungen_als_json(einst: Einstellungen) -> dict:
+    return {"mensamax_max_alter_stunden": einst.mensamax_max_alter_stunden,
+            **{feld: getattr(einst, feld) for feld in FRIST_TAGE},
+            **{feld: getattr(einst, feld).strftime("%H:%M") if getattr(einst, feld) else None for feld in FRIST_ZEIT}}
+
+
+def einstellungen_laden(gespeichert) -> Einstellungen:
+    """Fristen und Alter des Stands aus dem gespeicherten Eintrag; Unlesbares fällt auf den Standard zurück."""
+    if not isinstance(gespeichert, dict):
+        return Einstellungen()
+    try:
+        return einstellungen_pruefen(Einstellungen(), {k: v for k, v in gespeichert.items() if k in FRIST_FELDER})
+    except ValueError:
+        return Einstellungen()
+
+
+def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
+    """Prüft geänderte Fristen nach Typ und erlaubtem Bereich (aus homebase, ohne Kalender)."""
+    neu: dict = {}
+    for feld, wert in eingabe.items():
+        if feld == "mensamax_max_alter_stunden":
+            if not isinstance(wert, int) or isinstance(wert, bool) or not 1 <= wert <= 168:
+                raise ValueError("Höchstalter des Stands: bitte eine ganze Zahl von 1 bis 168 Stunden.")
+            neu[feld] = wert
+        elif feld in FRIST_TAGE:
+            if wert is not None and (not isinstance(wert, int) or isinstance(wert, bool) or not 0 <= wert <= 14):
+                raise ValueError("Frist: Tage vorher müssen eine ganze Zahl zwischen 0 und 14 sein.")
+            neu[feld] = wert
+        elif feld in FRIST_ZEIT:
+            if wert in (None, ""):
+                neu[feld] = None
+                continue
+            try:
+                if not isinstance(wert, str) or len(wert) != 5:
+                    raise ValueError
+                neu[feld] = time.fromisoformat(wert)
+            except ValueError:
+                raise ValueError("Frist: Uhrzeit bitte als HH:MM angeben.") from None
+        else:
+            raise ValueError(f"Unbekannte Einstellung '{feld}'.")
+    ergebnis = replace(alt, **neu)
+    for tage, uhr in zip(FRIST_TAGE, FRIST_ZEIT):
+        if (getattr(ergebnis, tage) is None) != (getattr(ergebnis, uhr) is None):
+            raise ValueError("Frist: Tage vorher und Uhrzeit gemeinsam angeben oder beides leer lassen.")
+    return ergebnis
+
+
+def bestell_aktion(eingabe) -> str:
+    aktion = eingabe.get("aktion", "bestellen") if isinstance(eingabe, dict) else None
+    if aktion not in ("bestellen", "abbestellen"):
+        raise ValueError("Aktion: bestellen oder abbestellen.")
+    return aktion
+
+
+def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
+    """Die bestätigte Vorschau: Kind-Tag-Paare und Summe (muss zur aktuellen Vorschau passen)."""
+    b = eingabe.get("bestaetigt") if isinstance(eingabe, dict) else None
+    if not isinstance(b, dict) or not isinstance(b.get("tage"), list) or not isinstance(b.get("summe_cent"), int) or isinstance(b.get("summe_cent"), bool):
+        raise ValueError("Bitte die Vorschau bestätigen.")
+    paare = []
+    for t in b["tage"]:
+        if not isinstance(t, dict) or set(t) != {"kind", "datum"} or not all(isinstance(t[k], str) for k in t):
+            raise ValueError("Ungültige Bestätigung.")
+        paare.append((t["kind"], t["datum"]))
+    return frozenset(paare), b["summe_cent"]
+
+
+def bestaetigte_preise(eingabe) -> dict | None:
+    preise = eingabe["bestaetigt"].get("preise") if isinstance(eingabe.get("bestaetigt"), dict) else None
+    if not isinstance(preise, list):
+        return None
+    ergebnis = {}
+    for p in preise:
+        if not isinstance(p, dict) or set(p) != {"kind", "datum", "preis_cent"} or not isinstance(p["preis_cent"], int) or isinstance(p["preis_cent"], bool):
+            return None
+        ergebnis[(p["kind"], p["datum"])] = p["preis_cent"]
+    return ergebnis
+
+
+class Dienst:
+    def __init__(self, ordner, geheim: geheim_modul.Speicher | None = None, jetzt_fn=None, kanal="msedge", buchen_fn=None):
+        self.ordner = ordner
+        self.speicher = Speicher(ordner)
+        self._geheim = geheim
+        self.jetzt_fest = None
+        self._jetzt_fn = jetzt_fn
+        self.kanal = kanal or None
+        self.buchen_fn = buchen_fn
+        self.abruf_pause = ABRUF_PAUSE
+        self.schreib_sperre = threading.RLock()
+        self.browser_sperre = threading.Lock()
+        self._laufend_sperre = threading.Lock()
+        self._laufend: dict[str, list[list[tuple[str, str]]]] = {}
+        self._abruf_sperre = threading.Lock()
+        self._abruf: dict = {"zustand": "leer"}
+        self._abruf_nr = 0
+        self._abruf_abbruch = threading.Event()
+        self._letzter_abruf: float | None = None
+        self._nachlesen_zeit: float | None = None
+        self._auto_sperre = threading.Lock()
+        self._auto: dict = {"laeuft": False, "ziel": None, "versuche": {}, "naechster_versuch": None, "meldung": None}
+        self._hintergrund: threading.Thread | None = None
+        self._beenden = threading.Event()
+        self._automatik_wartet_laden()
+
+    # --- Zeit, Einstellungen, Zugangsdaten ------------------------------------------------------------------------
+    def jetzt(self) -> datetime:
+        if self.jetzt_fest is not None:
+            return self.jetzt_fest
+        return self._jetzt_fn() if self._jetzt_fn else datetime.now(regeln.ZEITZONE)
+
+    def geheim(self) -> geheim_modul.Speicher:
+        if self._geheim is None:
+            self._geheim = geheim_modul.standard()
+        return self._geheim
+
+    @property
+    def einstellungen(self) -> Einstellungen:
+        return einstellungen_laden(self.speicher.einstellungen_laden())
+
+    @property
+    def anbieter(self) -> einstellungen.Anbieter:
+        return einstellungen.laden(self.speicher.einstellungen_laden())
+
+    @property
+    def automatik(self) -> automatik_modul.Einstellung:
+        return automatik_modul.laden(self.speicher.automatik_laden())
+
+    def einstellungen_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
+        """Fristen, Höchstalter des Stands, Adresse und Menü. Alles wird vor dem Schreiben vollständig geprüft."""
+        if not isinstance(eingabe, dict) or not eingabe:
+            return fehler(HTTPStatus.BAD_REQUEST, "Bitte mindestens eine Einstellung angeben.")
+        try:
+            anbieter_felder = {k: v for k, v in eingabe.items() if k in einstellungen.Anbieter.__dataclass_fields__}
+            frist_felder = {k: v for k, v in eingabe.items() if k in FRIST_FELDER}
+            if set(eingabe) - set(anbieter_felder) - set(frist_felder):
+                raise ValueError(f"Unbekannte Einstellung '{sorted(set(eingabe) - set(anbieter_felder) - set(frist_felder))[0]}'.")
+            with self.schreib_sperre:
+                alt = self.speicher.einstellungen_laden() or {}
+                neu_anbieter = einstellungen.pruefen(self.anbieter, anbieter_felder) if anbieter_felder else self.anbieter
+                neu_fristen = einstellungen_pruefen(self.einstellungen, frist_felder) if frist_felder else self.einstellungen
+                self.speicher.einstellungen_speichern({**{k: v for k, v in alt.items() if k not in FRIST_FELDER},
+                                                       **neu_anbieter.als_parameter(), **einstellungen_als_json(neu_fristen)})
+        except ValueError as problem:
+            return fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        return antwort(HTTPStatus.OK, self.einstellungen_json())
+
+    def einstellungen_json(self) -> dict:
+        return {**einstellungen_als_json(self.einstellungen), **self.anbieter.als_parameter()}
+
+    # --- Kinder und Konten ----------------------------------------------------------------------------------------
+    def kinder_json(self) -> list[dict]:
+        """Kinder mit Konto und Angabe, ob ein Kennwort gespeichert ist. Das Kennwort selbst verlässt den Speicher nie."""
+        konten = {k.kind: k for k in self.speicher.mensamax_stand()[0]}
+        ergebnis = []
+        for kind in self.speicher.kinder():
+            konto = konten[kind["id"]]
+            try:
+                vorhanden = bool(self.geheim().lesen(konto.geheimnis))
+            except geheim_modul.GeheimFehler:
+                vorhanden = False
+            ergebnis.append({**kind, "projekt": konto.projekt, "einrichtung": konto.einrichtung, "benutzer": konto.benutzer,
+                             "kennwort_vorhanden": vorhanden})
+        return ergebnis
+
+    def kind_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
+        """Legt ein Kind mit MensaMax-Konto an oder ändert es. Das Kennwort wird nur geschrieben (leer: unverändert)."""
+        if not isinstance(eingabe, dict) or not {"kind", "name", "projekt", "einrichtung", "benutzer"} <= set(eingabe) \
+                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage"}:
+            return fehler(HTTPStatus.BAD_REQUEST, "Bitte Kürzel, Name, Projekt, Einrichtung und Benutzer angeben.")
+        try:
+            kind = eingabe["kind"]
+            with self.schreib_sperre:
+                andere = tuple(k for k in self.speicher.mensamax_stand()[0] if k.kind != kind)
+                konto = konto_pruefen(kind, eingabe["projekt"], eingabe["einrichtung"], eingabe["benutzer"], andere)
+                wochentage = tuple(eingabe.get("wochentage") or ("mo", "di", "mi", "do", "fr"))
+                kennwort = eingabe.get("kennwort")
+                if kennwort is not None and (not isinstance(kennwort, str) or len(kennwort) > 200):
+                    raise ValueError("Kennwort: höchstens 200 Zeichen.")
+                alt = {k.kind: k for k in self.speicher.mensamax_stand()[0]}.get(kind)
+                if not kennwort and (alt is None or alt.geheimnis != konto.geheimnis) and not self.geheim().lesen(konto.geheimnis):
+                    raise ValueError("Bitte das Kennwort des MensaMax-Kontos angeben.")
+                if kennwort:
+                    self.geheim().schreiben(konto.geheimnis, kennwort)
+                self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage)
+        except (ValueError, KontoFehler, geheim_modul.GeheimFehler) as problem:
+            return fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
+
+    def kind_entfernen(self, kind: str) -> tuple[HTTPStatus, dict]:
+        with self.schreib_sperre:
+            if any(b["kind"] == kind for b in self.speicher.buchungen(nur_offen=True)):
+                return fehler(HTTPStatus.CONFLICT, "Für dieses Kind ist noch eine Bestellung offen. Bitte erst klären lassen.")
+            konten = {k.kind: k for k in self.speicher.mensamax_stand()[0]}
+            if not self.speicher.kind_entfernen(kind):
+                return fehler(HTTPStatus.NOT_FOUND, "Dieses Kind gibt es nicht.")
+            konto = konten.get(kind)
+            if konto is not None and not any(k.geheimnis == konto.geheimnis for k in self.speicher.mensamax_stand()[0]):
+                try:
+                    self.geheim().loeschen(konto.geheimnis)
+                except geheim_modul.GeheimFehler:
+                    pass
+        return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
+
+    # --- Übersicht ------------------------------------------------------------------------------------------------
+    def uebersicht(self, von: date, wochen: int = 1) -> dict:
+        """Wochenansicht aller Kinder: je Tag Status (bestellt, nicht bestellt, kein Angebot, Stand unbekannt), Gericht, Preis und
+        Abrufzeit. Ein Tag mit offenem Auftrag gilt als „Stand unbekannt“, nie als „nicht bestellt“."""
+        daten = self.speicher.daten()
+        jetzt, einst = self.jetzt(), self.einstellungen
+        offen = self.laufende_paare()
+        erster = mensamax.montag(von)
+        tage = [erster + timedelta(days=i) for i in range(7 * wochen)]
+        kinder = []
+        for kind in daten["kinder"]:
+            zeilen = []
+            for tag in tage:
+                eintrag = regeln.essen_eintrag(daten, kind["id"], tag)
+                status = regeln.UNBEKANNT if (kind["id"], tag.isoformat()) in offen else regeln.essensstatus(eintrag, jetzt, einst)
+                zeilen.append({"datum": tag.isoformat(), "status": status, "gericht": (eintrag or {}).get("gericht"),
+                               "preis_cent": (eintrag or {}).get("preis_cent"), "keine_ausgabe": (eintrag or {}).get("keine_ausgabe"),
+                               "gewaehlt": regeln.wochentag_kuerzel(tag) in kind["wochentage"],
+                               "abgerufen": (eintrag or {}).get("abgerufen").isoformat(timespec="minutes") if eintrag else None})
+            guthaben = next((g for g in daten["essen"]["guthaben"] if g["kind"] == kind["id"]), None)
+            kinder.append({"id": kind["id"], "name": kind["name"], "tage": zeilen,
+                           "guthaben_cent": guthaben["betrag_cent"] if guthaben else None,
+                           "guthaben_abgerufen": guthaben["abgerufen"].isoformat(timespec="minutes") if guthaben else None})
+        return {"von": erster.isoformat(), "wochen": wochen, "kinder": kinder}
+
+    def status(self) -> dict:
+        """Alles für den Kopf der Oberfläche: Kinder, Pause bei geänderter Seite, offene Hinweise, Abruf, Automatik."""
+        pause = self.speicher.seitencheck_laden()
+        return {"kinder": self.kinder_json(), "seitencheck": pause, "hinweise": self.speicher.hinweise(),
+                "abruf": self.abruf_status()[1], "automatik": self.automatik_als_json(), "einstellungen": self.einstellungen_json(),
+                "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds")}
+
+    def protokoll(self) -> list[dict]:
+        return self.speicher.protokoll(50)
+
+    # --- Aufträge ---------------------------------------------------------------------------------------------------
+    @contextmanager
+    def auftrag_laufend(self, anfrage_id: str, paare: list[tuple[str, date]]):
+        """Markiert einen Versuch als laufend, bis er beendet ist (auch bei Fehlern)."""
+        with self._laufend_sperre:
+            versuch = [(kind, tag.isoformat()) for kind, tag in paare]
+            self._laufend.setdefault(anfrage_id, []).append(versuch)
+        try:
+            yield
+        finally:
+            with self._laufend_sperre:
+                versuche = self._laufend[anfrage_id]
+                versuche.remove(versuch)
+                if not versuche:
+                    del self._laufend[anfrage_id]
+
+    def auftrag_laeuft(self, anfrage_id: str) -> bool:
+        with self._laufend_sperre:
+            return anfrage_id in self._laufend
+
+    def laufende_auftraege(self) -> set[str]:
+        with self._laufend_sperre:
+            return set(self._laufend)
+
+    def auftrag_versuche(self, anfrage_id: str) -> int:
+        with self._laufend_sperre:
+            return len(self._laufend.get(anfrage_id, []))
+
+    def laufende_paare(self) -> set[tuple[str, str]]:
+        """Tage mit unbekanntem Stand: laufende Aufträge und offene Einträge des Aktionsprotokolls."""
+        with self._laufend_sperre:
+            paare = {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
+        return paare | {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)}
+
+    def buchung_ergebnis(self, anfrage_id: str) -> dict:
+        ergebnis = self.speicher.bestellanfrage_laden(anfrage_id)
+        if ergebnis is None or any(b["zustand"] in ("geplant", "gesendet") for b in self.speicher.buchungen(anfrage_id)):
+            ergebnis = buchen_modul.ergebnis_erneuern(self.speicher, self.speicher.daten(), anfrage_id, ergebnis, self.jetzt())
+        return ergebnis
+
+    def auftrag_klaeren(self, anfrage_id: str) -> tuple[str, dict | None]:
+        """Stand eines Auftrags: ("laeuft", None), ("fertig", Ergebnis) oder ("unbekannt", None). „unbekannt“ ist endgültig: Die
+        Kennung wird verworfen, ein später eintreffender Versuch wird nie ausgeführt (auch nach einem Neustart)."""
+        with self._laufend_sperre:
+            if anfrage_id in self._laufend:
+                return "laeuft", None
+        with self.speicher.eine_transaktion():
+            if self.speicher.buchungen(anfrage_id):
+                return "fertig", self.buchung_ergebnis(anfrage_id)
+            ergebnis = self.speicher.anfrage_klaeren(anfrage_id, self.jetzt())
+        return ("fertig", ergebnis) if ergebnis is not None else ("unbekannt", None)
+
+    def auftrag_status(self, anfrage_id) -> tuple[HTTPStatus, dict]:
+        if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
+            return fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
+        if anfrage_id.startswith(automatik_modul.PRAEFIX):
+            return fehler(HTTPStatus.BAD_REQUEST, AUTO_KENNUNG)
+        status, ergebnis = self.auftrag_klaeren(anfrage_id)
+        return antwort(HTTPStatus.OK, {"status": status, **({"ergebnis": ergebnis} if status == "fertig" else {})})
+
+    def bestell_paare(self, eingabe, extra: set[str] = frozenset()) -> list[tuple[str, date]]:
+        """Kind-Tag-Paare aus einem Zeitraum (kinder, von, bis, wochentage) oder einer Auswahl (tage)."""
+        bekannt = [k["id"] for k in self.speicher.kinder()]
+        if not isinstance(eingabe, dict):
+            raise ValueError("Bitte Kinder und Tage angeben.")
+        felder = set(eingabe) - extra
+        if felder == {"tage"}:
+            tage = eingabe["tage"]
+            if not isinstance(tage, list) or not 1 <= len(tage) <= 200:
+                raise ValueError("Bitte mindestens einen Tag wählen.")
+            paare = []
+            for t in tage:
+                try:
+                    if not isinstance(t, dict) or set(t) != {"kind", "datum"} or t["kind"] not in bekannt or len(t["datum"]) != 10:
+                        raise ValueError
+                    tag = date.fromisoformat(t["datum"])
+                except (ValueError, TypeError):
+                    raise ValueError("Ungültige Auswahl.") from None
+                if not ERSTES_DATUM <= tag <= LETZTES_DATUM:
+                    raise ValueError("Datum liegt außerhalb des erlaubten Bereichs.")
+                paare.append((t["kind"], tag))
+            return list(dict.fromkeys(paare))
+        if felder != {"kinder", "von", "bis", "wochentage"}:
+            raise ValueError("Bitte Kinder, Zeitraum und Wochentage angeben.")
+        kinder, wochentage = eingabe["kinder"], eingabe["wochentage"]
+        if not isinstance(kinder, list) or not kinder or any(k not in bekannt for k in kinder) or len(set(kinder)) != len(kinder):
+            raise ValueError("Bitte mindestens ein Kind wählen.")
+        if not isinstance(wochentage, list) or not wochentage or any(t not in regeln.WOCHENTAGE for t in wochentage):
+            raise ValueError("Bitte mindestens einen Wochentag wählen.")
+        try:
+            von, bis = (date.fromisoformat(w) if isinstance(w, str) and len(w) == 10 else None for w in (eingabe["von"], eingabe["bis"]))
+        except ValueError:
+            von = bis = None
+        if von is None or bis is None or not ERSTES_DATUM <= von <= bis <= LETZTES_DATUM:
+            raise ValueError("Bitte einen gültigen Zeitraum angeben (Ende nicht vor Beginn).")
+        if (bis - von).days >= ansicht.MAX_BESTELLTAGE:
+            raise ValueError(f"Der Zeitraum darf höchstens {ansicht.MAX_BESTELLTAGE} Tage lang sein.")
+        return ansicht.zeitraum_paare([k for k in bekannt if k in kinder], von, bis, wochentage)
+
+    def vorschau(self, eingabe) -> tuple[HTTPStatus, dict]:
+        """Nur Vorschau: Kinder, Tage, Preise und Summe; sendet nichts. Die bestätigte Vorschau bindet Einzelpreise und Konto."""
+        try:
+            aktion = bestell_aktion(eingabe)
+            paare = self.bestell_paare(eingabe, extra={"aktion"})
+        except ValueError as problem:
+            return fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        vorschau = ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
+        vorschau["konto_stand"] = buchen_modul.konto_stand(self.speicher.mensamax_kennzeichen(), [k["kind"] for k in vorschau["kinder"]])
+        if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
+            return fehler(HTTPStatus.BAD_REQUEST, f"{vorschau['anzahl']} Essen auf einmal sind zu viel für MensaMax (höchstens "
+                          f"{buchen_modul.MAX_ESSEN} je Auftrag). Bitte den Zeitraum oder die Auswahl verkleinern.")
+        pause = automatik_modul.pause_grund(self.speicher)
+        vorschau["pause"] = pause
+        return antwort(HTTPStatus.OK, vorschau)
+
+    def bestellen(self, eingabe) -> tuple[HTTPStatus, dict]:
+        """Bestellt oder bestellt ab: nur, was die bestätigte Vorschau zeigte, einzeln je Tag geprüft und nachgelesen. Dieselbe
+        Kennung liefert das gespeicherte Ergebnis und sendet nie ein zweites Mal."""
+        try:
+            anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
+            if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
+                raise ValueError("Anfrage-Kennung fehlt.")
+            if anfrage_id.startswith(automatik_modul.PRAEFIX):
+                raise ValueError(AUTO_KENNUNG)
+            aktion = bestell_aktion(eingabe)
+            bestaetigt = bestaetigung_eingabe(eingabe)
+            preise = bestaetigte_preise(eingabe)
+            konto = eingabe["bestaetigt"].get("konto_stand")
+            if preise is None or konto is None:
+                raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
+            paare = self.bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt"})
+        except ValueError as problem:
+            return fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
+        try:
+            with self.auftrag_laufend(anfrage_id, betroffen):
+                return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto)
+        except AuftragVerworfen:
+            return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. Es wurde "
+                          "nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+
+    def _frueherer_auftrag(self, anfrage_id) -> tuple[HTTPStatus, dict] | None:
+        """Antwort auf eine schon bekannte Kennung (sendet nie ein zweites Mal), sonst None."""
+        if self.speicher.anfrage_verworfen(anfrage_id):
+            raise AuftragVerworfen(anfrage_id)
+        if self.auftrag_versuche(anfrage_id) > 1:
+            return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
+        if self.speicher.buchungen(anfrage_id) or self.speicher.bestellanfrage_laden(anfrage_id) is not None:
+            return antwort(HTTPStatus.OK, {**self.buchung_ergebnis(anfrage_id), "wiederholt": True})
+        return None
+
+    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto) -> tuple[HTTPStatus, dict]:
+        with self.schreib_sperre:
+            beantwortet = self._frueherer_auftrag(anfrage_id)
+        if beantwortet:
+            return beantwortet
+        try:
+            abruf_modul.playwright_pruefen()
+            geheim = self.geheim()
+            with self.browser_belegen():
+                with self.schreib_sperre:
+                    beantwortet = self._frueherer_auftrag(anfrage_id)
+                    if beantwortet:
+                        return beantwortet
+                    pause = automatik_modul.pause_grund(self.speicher)
+                    if pause and aktion == "bestellen":
+                        return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
+                    vorschau = ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
+                    aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
+                                       if t["art"] == aktion}
+                    konten = self.speicher.mensamax_kennzeichen()
+                    if (ansicht.bestell_auswahl(vorschau) != bestaetigt or aktuelle_preise != preise
+                            or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
+                        return fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet. "
+                                      "Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+                    if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
+                        return fehler(HTTPStatus.BAD_REQUEST, f"Höchstens {buchen_modul.MAX_ESSEN} Essen je Auftrag.")
+                    with self.speicher.eine_transaktion():
+                        if self.speicher.anfrage_verworfen(anfrage_id):
+                            raise AuftragVerworfen(anfrage_id)
+                        ergebnis, senden = buchen_modul.planen(self.speicher, anfrage_id, aktion, vorschau, bestaetigt[0], self.jetzt(), konten)
+                if senden:  # ohne Schreibsperre: der Browserlauf dauert
+                    ergebnis = buchen_modul.ausfuehren(
+                        self.speicher, geheim, anfrage_id, aktion, ergebnis, senden, self.jetzt, self.kanal,
+                        self.buchen_fn or mensamax.buchen,
+                        lambda kind, tag: buchen_modul.frist_grund(self.einstellungen, aktion, tag, self.jetzt()),
+                        anbieter=self.anbieter.als_parameter())
+        except buchen_modul.BuchungAbgelehnt as problem:
+            return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
+        except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as problem:
+            return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
+        except Belegt:
+            return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
+        return antwort(HTTPStatus.CREATED, {**ergebnis, "wiederholt": False})
+
+    @contextmanager
+    def browser_belegen(self):
+        """Ein Browserlauf gleichzeitig: Läuft schon einer, gibt es sofort eine Meldung statt einer Wartezeit."""
+        if not self.browser_sperre.acquire(blocking=False):
+            raise Belegt()
+        try:
+            yield
+        finally:
+            self.browser_sperre.release()
+
+    # --- Abruf im Hintergrund -------------------------------------------------------------------------------------
+    def abruf_starten(self, datum, anzahl=1, kind=None) -> tuple[HTTPStatus, dict]:
+        """Liest `anzahl` Wochen ab der Woche von `datum` im Hintergrund (alle Kinder oder nur `kind`) und antwortet sofort."""
+        try:
+            wochen = abruf_modul.mensamax_wochen(datum, regeln.lokal(self.jetzt()).date(), anzahl)
+        except ValueError as problem:
+            return fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        if kind is not None and (not isinstance(kind, str) or not kind):
+            return fehler(HTTPStatus.BAD_REQUEST, "Bitte ein Kind angeben.")
+        with self._abruf_sperre:
+            if self._abruf.get("zustand") == "laeuft":
+                return antwort(HTTPStatus.CONFLICT, {"fehler": "Ein MensaMax-Abruf läuft gerade. Bitte kurz warten.", "abruf": dict(self._abruf)})
+            jetzt_zeit = zeit.monotonic()
+            if self._letzter_abruf is not None and jetzt_zeit - self._letzter_abruf < self.abruf_pause:
+                rest = int(self.abruf_pause - (jetzt_zeit - self._letzter_abruf)) + 1
+                return fehler(HTTPStatus.TOO_MANY_REQUESTS, f"MensaMax wurde gerade erst abgerufen. Bitte in {rest} Sekunden erneut versuchen.")
+            konten = self.speicher.mensamax_stand()[0]
+            if not konten:
+                return fehler(HTTPStatus.CONFLICT, "Es ist noch kein Kind mit MensaMax-Konto angelegt.")
+            if kind is not None and kind not in {k.kind for k in konten}:
+                return fehler(HTTPStatus.BAD_REQUEST, "Für dieses Kind ist kein MensaMax-Konto zugeordnet.")
+            try:
+                abruf_modul.playwright_pruefen()
+            except abruf_modul.AbrufFehler as problem:
+                return fehler(HTTPStatus.CONFLICT, str(problem))
+            if not self.browser_sperre.acquire(blocking=False):
+                return fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung oder ein anderer Abruf. Bitte kurz warten.")
+            jetzt = self.jetzt()
+            self._letzter_abruf = jetzt_zeit
+            self._abruf_nr += 1
+            status = {"nr": self._abruf_nr, "zustand": "laeuft", "woche": wochen[0].isoformat(), "wochen": [w.isoformat() for w in wochen],
+                      "kind": kind, "fortschritt": None, "abbruch": False, "gestartet": jetzt.isoformat(timespec="seconds"),
+                      "beendet": None, "ok": None, "text": None, "meldungen": []}
+            self._abruf = status
+            self._abruf_abbruch = threading.Event()
+            try:
+                threading.Thread(target=self._abruf_lauf, args=(status, jetzt, wochen, kind, self._abruf_abbruch, len(konten)), daemon=True).start()
+            except BaseException:
+                self.browser_sperre.release()
+                self._abruf = {"zustand": "leer"}
+                raise
+            return antwort(HTTPStatus.ACCEPTED, dict(status))
+
+    def _abruf_lauf(self, status: dict, jetzt: datetime, wochen: list, kind: str | None, abbruch: threading.Event, kinder_gesamt: int) -> None:
+        meldungen: list[str] = []
+
+        def fortschritt(kind_nr: int, kinder: int, woche_nr: int, anzahl: int) -> None:
+            with self._abruf_sperre:
+                status["fortschritt"] = {"kind_nr": kind_nr, "kinder": kinder, "woche_nr": woche_nr, "wochen": anzahl}
+
+        try:
+            try:
+                meldungen = abruf_modul.mensamax_abrufen(self.speicher, self.geheim(), jetzt, self.kanal, wochen, kind=kind,
+                                                         fortschritt=fortschritt, abbruch=abbruch.is_set,
+                                                         anbieter=self.anbieter.als_parameter())
+            finally:
+                self.browser_sperre.release()
+            probleme = [m for m in meldungen if "Stand unbekannt" in m]
+            kinder = 1 if kind else kinder_gesamt
+            wann = f"{regeln.lokal(self.jetzt()):%H:%M}"
+            raum = f"die Woche ab {wochen[0]:%d.%m.%Y}" if len(wochen) == 1 else f"{len(wochen)} Wochen ab {wochen[0]:%d.%m.%Y}"
+            gesamt = kinder * len(wochen)
+            if abbruch.is_set():
+                ergebnis = ("abgebrochen", False, f"Abruf um {wann} Uhr abgebrochen: {len(meldungen)} von {gesamt} Kind-Wochen gelesen"
+                            f"{f', davon {len(probleme)} mit Stand unbekannt' if probleme else ''}. Nicht gelesene Wochen bleiben auf ihrem bisherigen Stand.")
+            elif probleme:
+                ergebnis = ("fehler", False, f"Abruf um {wann} Uhr für {raum} mit Problemen: {len(probleme)} von {gesamt} Kind-Wochen unvollständig (Stand unbekannt).")
+            else:
+                ergebnis = ("fertig", True, f"MensaMax um {wann} Uhr abgerufen für {raum} (Kinder: {kinder}).")
+        except Exception as problem:  # noqa: BLE001 - nie als Erfolg melden; Details nur als Art des Fehlers
+            ergebnis = ("fehler", False, f"Der Abruf ist unerwartet fehlgeschlagen ({type(problem).__name__}). Stand unbekannt.")
+        with self._abruf_sperre:
+            status.update(zustand=ergebnis[0], ok=ergebnis[1], text=ergebnis[2], meldungen=meldungen,
+                          beendet=self.jetzt().isoformat(timespec="seconds"))
+
+    def abruf_abbrechen(self, nr) -> tuple[HTTPStatus, dict]:
+        """Bittet den laufenden Abruf mit der Nummer `nr`, nach dem aktuellen Schritt zu enden (nie einen neueren Lauf)."""
+        if isinstance(nr, bool) or not isinstance(nr, int) or nr < 1:
+            return fehler(HTTPStatus.BAD_REQUEST, "Bitte die Nummer des angezeigten Abrufs angeben.")
+        with self._abruf_sperre:
+            if self._abruf.get("zustand") != "laeuft":
+                return fehler(HTTPStatus.CONFLICT, "Es läuft gerade kein MensaMax-Abruf.")
+            if self._abruf.get("nr") != nr:
+                return antwort(HTTPStatus.CONFLICT, {"fehler": "Dieser Abruf ist schon beendet; es läuft ein anderer. Bitte aktualisieren.",
+                                                     "abruf": dict(self._abruf)})
+            self._abruf_abbruch.set()
+            self._abruf["abbruch"] = True
+            return antwort(HTTPStatus.OK, dict(self._abruf))
+
+    def abruf_status(self) -> tuple[HTTPStatus, dict]:
+        with self._abruf_sperre:
+            return antwort(HTTPStatus.OK, dict(self._abruf))
+
+    # --- Offene Aufträge klären -------------------------------------------------------------------------------------
+    def buchungen_klaeren(self) -> None:
+        """Klärt offene Buchungen aus den neuesten Abrufen und lässt sie, solange welche offen sind, alle fünf Minuten nachlesen.
+        Eine Buchung wird dabei nie erneut gesendet."""
+        if self.speicher.buchungen(nur_offen=True):
+            buchen_modul.klaeren(self.speicher, self.speicher.daten(), self.laufende_auftraege, self.jetzt())
+        laufend = self.laufende_auftraege()
+        offen = [b for b in self.speicher.buchungen(nur_offen=True) if b["anfrage_id"] not in laufend]
+        if offen and (self._nachlesen_zeit is None or zeit.monotonic() - self._nachlesen_zeit > 300):
+            self.buchungen_nachlesen()
+
+    def buchungen_nachlesen(self) -> tuple[HTTPStatus, dict]:
+        wochen = buchen_modul.offene_wochen(self.speicher, regeln.lokal(self.jetzt()).date())
+        if not wochen:
+            return antwort(HTTPStatus.OK, {"offen": False, "text": "Es gibt nichts nachzulesen."})
+        self._nachlesen_zeit = zeit.monotonic()
+        return self.abruf_starten(wochen[0].isoformat(), (wochen[-1] - wochen[0]).days // 7 + 1)
+
+    # --- Automatisch bestellen (automatik.py) ---------------------------------------------------------------------
+    def automatik_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
+        try:
+            neu = automatik_modul.pruefen(self.automatik, eingabe)
+        except ValueError as problem:
+            return fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        with self.schreib_sperre:
+            self.speicher.automatik_speichern(automatik_modul.als_json(neu))
+        return antwort(HTTPStatus.OK, self.automatik_als_json())
+
+    def automatik_ziel(self, ziel: date) -> str | None:
+        """Kennung für den nächsten Versuch der Zielwoche, oder None, wenn sie erledigt ist (siehe homebase server.py)."""
+        for versuch in range(1, automatik_modul.KENNUNGEN + 1):
+            kennung = automatik_modul.anfrage_id(ziel, versuch)
+            ergebnis = self.speicher.bestellanfrage_laden(kennung)
+            zeilen = self.speicher.buchungen(kennung)
+            if ergebnis is None and not zeilen:
+                return kennung
+            if ergebnis is not None and ergebnis.get("wiederholen"):
+                continue
+            if (zeilen and not any(b["gesendet"] for b in zeilen) and not any(b["zustand"] in speicher_modul.BUCHUNG_OFFEN for b in zeilen)
+                    and not (ergebnis or {}).get("lauf_fertig")):
+                continue
+            return None
+        return None
+
+    def _automatik_wartet_laden(self) -> None:
+        wert = self.speicher.automatik_wartet()
+        if not wert:
+            return
+        versuche = {}
+        for ziel, anzahl in (wert.get("versuche") or {}).items() if isinstance(wert.get("versuche"), dict) else ():
+            try:
+                versuche[date.fromisoformat(ziel)] = max(0, int(anzahl))
+            except (TypeError, ValueError):
+                continue
+        try:
+            naechster = datetime.fromisoformat(wert["naechster"]) if wert.get("naechster") else None
+            if naechster is not None and naechster.tzinfo is None:
+                naechster = None
+        except (TypeError, ValueError):
+            naechster = None
+        meldung = wert.get("meldung")
+        self._auto.update(versuche=versuche, naechster_versuch=naechster, meldung=meldung if isinstance(meldung, str) else None)
+
+    def _automatik_wartet_speichern(self) -> None:
+        naechster = self._auto["naechster_versuch"]
+        stand = {"versuche": {z.isoformat(): n for z, n in self._auto["versuche"].items()},
+                 "naechster": naechster.isoformat() if naechster else None, "meldung": self._auto["meldung"]}
+        self.speicher.automatik_wartet_setzen(stand if stand["versuche"] or naechster else None)
+
+    def automatik_woche_gelaufen(self, jetzt: datetime) -> bool:
+        marke = self.speicher.automatik_woche()
+        if marke is None or marke["woche"] != mensamax.montag(regeln.lokal(jetzt).date()).isoformat():
+            return False
+        return bool(marke.get("abgeschlossen")) or any(b["gesendet"] for b in self.speicher.buchungen(marke.get("kennung")))
+
+    def automatik_pruefen(self) -> str | None:
+        """Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah ("fertig", "spaeter",
+        "aus", "pause") oder None, wenn nichts zu tun war."""
+        self.automatik_nachholen()
+        einst = self.automatik
+        jetzt = self.jetzt()
+        if not einst.ein or einst.preis_max_cent is None or not automatik_modul.faellig(jetzt) or self.automatik_woche_gelaufen(jetzt):
+            return None
+        if automatik_modul.pause_grund(self.speicher):
+            return "pause"
+        ziel = automatik_modul.zielwoche(jetzt, einst.wochen_voraus)
+        kennung = self.automatik_ziel(ziel)
+        if kennung is None:
+            return None
+        with self._auto_sperre:
+            naechster = self._auto["naechster_versuch"]
+            if self._auto["laeuft"] or (naechster is not None and jetzt < naechster):
+                return None
+            self._auto.update(laeuft=True, ziel=ziel)
+        try:
+            return self._automatik_lauf(ziel, kennung, jetzt)
+        finally:
+            with self._auto_sperre:
+                self._auto.update(laeuft=False, ziel=None)
+
+    def automatik_nachholen(self) -> None:
+        """Holt die Nachbereitung eines Laufs nach, der nach dem Senden abbrach (z. B. Neustart). Nichts wird erneut gesendet."""
+        with self._auto_sperre:
+            if self._auto["laeuft"]:
+                return
+            self._auto["laeuft"] = True
+        try:
+            for kennung, ergebnis, _erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4 * automatik_modul.KENNUNGEN):
+                if ergebnis.get("lauf_fertig"):
+                    continue
+                zeilen = self.speicher.buchungen(kennung)
+                if (not any(b["gesendet"] for b in zeilen) or any(b["zustand"] == "geplant" for b in zeilen)
+                        or self.auftrag_laeuft(kennung)):
+                    continue
+                self._automatik_nachbereiten(kennung, letzter=True)
+        finally:
+            with self._auto_sperre:
+                self._auto["laeuft"] = False
+
+    def _automatik_lauf(self, ziel: date, kennung: str, jetzt: datetime) -> str:
+        versuch = self._auto["versuche"].get(ziel, 0) + 1
+        letzter = versuch >= automatik_modul.VERSUCHE or kennung == automatik_modul.anfrage_id(ziel, automatik_modul.KENNUNGEN)
+
+        def spaeter(text: str, pause: timedelta = automatik_modul.PAUSE, zaehlt: bool = True) -> str:
+            with self._auto_sperre:
+                if zaehlt:
+                    self._auto["versuche"][ziel] = versuch
+                self._auto["naechster_versuch"] = self.jetzt() + pause
+                self._auto["meldung"] = text
+                self._automatik_wartet_speichern()
+            return "spaeter"
+
+        woche = mensamax.montag(regeln.lokal(jetzt).date()).isoformat()
+
+        def abschliessen(abgeschlossen: bool = True) -> str:
+            if abgeschlossen:
+                self.speicher.automatik_woche_setzen({"woche": woche, "kennung": kennung, "abgeschlossen": True})
+            with self._auto_sperre:
+                self._auto["meldung"] = None
+                self._auto["naechster_versuch"] = None
+                self._auto["versuche"].pop(ziel, None)
+                self._automatik_wartet_speichern()
+            return "fertig"
+
+        def aufgeben(text: str) -> str:
+            leer = {"simulation": False, "aktion": "bestellen", "gebucht": [], "nicht_gebucht": [], "unklar": [], "summe_cent": 0,
+                    "schon_bestellt": 0, "ohne_essen": 0, "ohne_preis": 0, "fehler": f"{text} Es wurde nichts bestellt."}
+            self.speicher.bestellanfrage_speichern(kennung, leer, self.jetzt())
+            self.speicher.protokollieren("automatik", kennung, False, text, self.jetzt())
+            return abschliessen()
+
+        try:
+            abruf_modul.playwright_pruefen()
+            geheim = self.geheim()
+            konten_liste = self.speicher.mensamax_stand()[0]
+            if not konten_liste:
+                raise abruf_modul.AbrufFehler("Es ist kein Kind mit MensaMax-Konto angelegt.")
+        except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as problem:
+            return aufgeben(str(problem)) if letzter else spaeter(str(problem))
+        anbieter = self.anbieter.als_parameter()
+        try:
+            with self.browser_belegen():
+                meldungen = abruf_modul.mensamax_abrufen(self.speicher, geheim, self.jetzt(), self.kanal, [ziel], anbieter=anbieter)
+                if any("Stand unbekannt" in m for m in meldungen) and not letzter:
+                    return spaeter("MensaMax war beim Lesen der Zielwoche nicht vollständig lesbar.")
+                pause = automatik_modul.pause_grund(self.speicher)
+                if pause:  # die Seite hat sich geändert: nichts senden, ohne den Versuch zu verbrauchen
+                    return spaeter(pause, automatik_modul.PAUSE, zaehlt=False)
+                with self.schreib_sperre:
+                    if self.automatik_ziel(ziel) != kennung or self.automatik_woche_gelaufen(self.jetzt()):
+                        return "fertig"
+                    einst = self.automatik
+                    if not einst.ein or einst.preis_max_cent is None:
+                        with self._auto_sperre:
+                            self._auto["meldung"] = None
+                        return "aus"
+                    if automatik_modul.zielwoche(self.jetzt(), einst.wochen_voraus) != ziel:
+                        return "spaeter"
+                    jetzt = self.jetzt()
+                    konten = self.speicher.mensamax_kennzeichen()
+                    daten = self.speicher.daten()
+                    kinder = [k.kind for k in konten_liste]
+                    vorschau = ansicht.bestell_vorschau(daten, automatik_modul.paare(daten, kinder, ziel), jetzt, self.einstellungen,
+                                                        "bestellen", echt=True)
+                    offen = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)} | self.laufende_paare()
+                    automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen, daten, pause=pause)
+                    auswahl = ansicht.bestell_auswahl(vorschau)[0]
+                betroffen = sorted((kind, date.fromisoformat(tag)) for kind, tag in auswahl)
+                preise = {(z["kind"], z["datum"]): z["preis_cent"] for z in ansicht.bestell_ergebnis_start(vorschau, "bestellen", auswahl)[1]}
+
+                def vor_klick(kind: str, tag: date) -> str | None:
+                    """Unmittelbar vor jedem Klick: Frist, Einstellung, Pause und Wochentag gelten im Augenblick des Sendens."""
+                    grund = buchen_modul.frist_grund(self.einstellungen, "bestellen", tag, self.jetzt())
+                    if grund:
+                        return grund
+                    jetzt_einst = self.automatik
+                    if not jetzt_einst.ein:
+                        return "Automatisch bestellen wurde inzwischen ausgeschaltet – nichts gesendet."
+                    if automatik_modul.zielwoche(self.jetzt(), jetzt_einst.wochen_voraus) != ziel:
+                        return automatik_modul.VORLAUF_GEAENDERT
+                    preis = preise.get((kind, tag.isoformat()))
+                    if preis is None or jetzt_einst.preis_max_cent is None or preis > jetzt_einst.preis_max_cent:
+                        return "Die Preisgrenze wurde inzwischen gesenkt – nichts gesendet."
+                    if automatik_modul.pause_grund(self.speicher):
+                        return "Die Mensahaus-Seite hat sich geändert – nichts gesendet."
+                    wochentage = next((k["wochentage"] for k in self.speicher.kinder() if k["id"] == kind), [])
+                    if regeln.wochentag_kuerzel(tag) not in wochentage:
+                        return "Die Wochentage des Kindes wurden inzwischen geändert – nichts gesendet."
+                    return None
+
+                with self.auftrag_laufend(kennung, betroffen):
+                    with self.schreib_sperre, self.speicher.eine_transaktion():
+                        ergebnis, senden = buchen_modul.planen(self.speicher, kennung, "bestellen", vorschau, auswahl, jetzt, konten)
+                        ergebnis.update(automatik_modul.ergebnis_zusatz(vorschau, ergebnis))
+                        if senden:
+                            self.speicher.automatik_woche_setzen({"woche": woche, "kennung": kennung, "abgeschlossen": False})
+                        self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, jetzt)
+                    if senden:
+                        buchen_modul.ausfuehren(self.speicher, geheim, kennung, "bestellen", ergebnis, senden, self.jetzt, self.kanal,
+                                                self.buchen_fn or mensamax.buchen, vor_klick, sperre=self.schreib_sperre, anbieter=anbieter)
+                    folge = self._automatik_nachbereiten(kennung, letzter)
+        except Belegt:
+            return spaeter("Ein anderer MensaMax-Abruf lief gerade.", automatik_modul.PAUSE_BELEGT, zaehlt=False)
+        except buchen_modul.BuchungAbgelehnt as problem:
+            return aufgeben(str(problem)) if letzter else spaeter(str(problem))
+        if folge == "vorlauf":
+            return abschliessen(abgeschlossen=False)
+        if folge == "wiederholen":
+            return spaeter("MensaMax hat die Bestellung nicht angenommen (Seite nicht erreichbar oder nicht lesbar), es wurde nichts gesendet.")
+        return abschliessen()
+
+    def _automatik_nachbereiten(self, kennung: str, letzter: bool) -> str:
+        """Trennt im Ergebnis, was MensaMax zuletzt belastbar zeigte, davon, ob die Automatik gesendet hat. Rückgabe: "wiederholen",
+        "vorlauf" (Vorlauf geändert, nichts gesendet) oder "fertig"."""
+        with self.speicher.eine_transaktion():
+            zeilen = self.speicher.buchungen(kennung)
+            daten = self.speicher.daten()
+            ergebnis = self.speicher.bestellanfrage_laden(kennung) or {}
+            unbekannt, ueber = list(ergebnis.get("stand_unbekannt", [])), list(ergebnis.get("uebersprungen", []))
+            neu_unbekannt = False
+            for b in zeilen:
+                if b["zustand"] != "nicht_gebucht" or b["gesendet"]:
+                    continue
+                eintrag = regeln.essen_eintrag(daten, b["kind"], date.fromisoformat(b["datum"]))
+                zeile = buchen_modul._zeile(daten, b)
+                if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
+                    unbekannt.append({**zeile, "grund": f"{automatik_modul.UNLESBAR} – {b['grund'] or 'nicht gesendet'}"})
+                    neu_unbekannt = True
+                elif eintrag["status"] == regeln.BESTELLT:
+                    ueber.append({**zeile, "grund": "schon bestellt"})
+            gesendet = sum(1 for b in zeilen if b["gesendet"])
+            bestaetigt = sum(1 for b in zeilen if b["zustand"] == "bestaetigt")
+            wiederholen = bool(zeilen) and gesendet == 0 and neu_unbekannt and not letzter
+            vorlauf = bool(zeilen) and gesendet == 0 and any(b["grund"] == automatik_modul.VORLAUF_GEAENDERT for b in zeilen)
+            ergebnis.update(stand_unbekannt=unbekannt, uebersprungen=ueber, wiederholen=wiederholen or vorlauf, lauf_fertig=True)
+            self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, self.jetzt())
+            self.speicher.protokollieren("automatik", kennung, bool(zeilen) and bestaetigt == len(zeilen),
+                                         f"{len(zeilen)} geplant, {gesendet} gesendet, {bestaetigt} bestätigt"
+                                         + (" – neuer Versuch folgt" if wiederholen else ""), self.jetzt())
+        if wiederholen:
+            return "wiederholen"
+        return "vorlauf" if vorlauf else "fertig"
+
+    def automatik_termin(self, jetzt: datetime, einst) -> tuple[datetime, date] | None:
+        """Nächster Lauf: Montag 6:30 der ersten Woche, die noch nicht gelaufen ist und deren Zielwoche offen ist."""
+        montag = mensamax.montag(regeln.lokal(jetzt).date())
+        for woche in range(0, automatik_modul.WOCHEN_MAX + 2):
+            start = automatik_modul.startzeit(jetzt) + timedelta(weeks=woche)
+            if woche == 0 and self.automatik_woche_gelaufen(jetzt):
+                continue
+            ziel = montag + timedelta(weeks=woche + einst.wochen_voraus)
+            if self.automatik_ziel(ziel) is not None:
+                return start, ziel
+        return None
+
+    def automatik_als_json(self) -> dict:
+        """Einstellung, Pause, nächster Lauf und die letzten Ergebnisse der Automatik."""
+        einst = self.automatik
+        jetzt = self.jetzt()
+        with self._auto_sperre:
+            laufend = self._auto.get("ziel") if self._auto["laeuft"] else None
+            meldung, naechster = self._auto["meldung"], self._auto["naechster_versuch"]
+        ergebnis = {**automatik_modul.als_json(einst), "laeuft": laufend is not None, "laufende_zielwoche": laufend.isoformat() if laufend else None,
+                    "meldung": meldung, "naechster_lauf": None, "zielwoche": None, "pause": automatik_modul.pause_grund(self.speicher),
+                    "ergebnisse": []}
+        termin = self.automatik_termin(jetzt, einst) if einst.ein else None
+        if termin is not None:
+            lauf, ziel = termin
+            if lauf <= jetzt:
+                lauf = max(jetzt, naechster) if naechster is not None else jetzt
+            ergebnis.update(naechster_lauf=lauf.isoformat(timespec="minutes"), zielwoche=ziel.isoformat())
+        gesehen = set()
+        for kennung, erg, erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4 * automatik_modul.KENNUNGEN):
+            woche = automatik_modul.woche_aus(kennung)
+            if erg.get("wiederholen") or woche in gesehen or len(gesehen) == 4:
+                continue
+            gesehen.add(woche)
+            zeilen = self.speicher.buchungen(kennung)
+            daten = self.speicher.daten()
+            unbekannt = erg.get("unklar", []) + erg.get("stand_unbekannt", [])
+            genannt = {(z["kind"], z["datum"]) for liste in ("gebucht", "nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen")
+                       for z in erg.get(liste, [])}
+            unbekannt = unbekannt + [{**buchen_modul._zeile(daten, b), "grund": "Bestellung läuft oder ist noch nicht von MensaMax "
+                                      "bestätigt – LunchLoop liest nach."}
+                                     for b in zeilen if b["zustand"] in speicher_modul.BUCHUNG_OFFEN and (b["kind"], b["datum"]) not in genannt]
+            gesendet = {(b["kind"], b["datum"]): b for b in zeilen if b["gesendet"]}
+            nicht_gebucht = []
+            for z in erg.get("nicht_gebucht", []):
+                zeile = gesendet.get((z["kind"], z["datum"]))
+                if zeile is not None and zeile["manuell"]:  # Ausgang nur in MensaMax zu klären: nie „nicht bestellt“
+                    unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
+                else:
+                    nicht_gebucht.append(z)
+            ueber = erg.get("uebersprungen", [])
+            ergebnis["ergebnisse"].append({"woche": woche, "stand": erstellt, "fehler": erg.get("fehler"), "gebucht": erg.get("gebucht", []),
+                                           "nicht_gebucht": nicht_gebucht, "unklar": unbekannt, "summe_cent": erg.get("summe_cent", 0),
+                                           "uebersprungen": ueber})
+        return ergebnis
+
+    # --- Hintergrund ----------------------------------------------------------------------------------------------
+    def hintergrund_starten(self, intervall: float = 60.0) -> None:
+        """Alle `intervall` Sekunden: offene Buchungen klären und die Automatik prüfen. Fehler beenden die Schleife nie."""
+        if self._hintergrund is not None:
+            return
+        self._beenden.clear()
+
+        def lauf() -> None:
+            while not self._beenden.wait(intervall):
+                for schritt in (self.buchungen_klaeren, self.automatik_pruefen):
+                    try:
+                        schritt()
+                    except Exception:  # noqa: BLE001 - der nächste Durchgang versucht es erneut
+                        continue
+
+        self._hintergrund = threading.Thread(target=lauf, daemon=True, name="lunchloop-hintergrund")
+        self._hintergrund.start()
+
+    def hintergrund_beenden(self) -> None:
+        self._beenden.set()
+        if self._hintergrund is not None:
+            self._hintergrund.join(timeout=5)
+            self._hintergrund = None
