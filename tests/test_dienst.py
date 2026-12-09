@@ -1,0 +1,134 @@
+# Neu für LunchLoop (Etappe 4a): Bestellen und Abbestellen über den Dienst gegen den simulierten Anbieter (tests/test_buchen.py).
+"""Dienst: Vorschau, bestätigtes Bestellen für zwei Kinder, Wiederholung, Änderung seit der Vorschau, Pause bei geänderter Seite.
+Mensahaus wird simuliert, nie angesprochen. Erfundene Daten."""
+
+import tempfile
+import unittest
+from datetime import date
+from http import HTTPStatus
+from unittest.mock import patch
+
+from lunchloop import abruf, geheim, mensamax
+from lunchloop.dienst import Dienst
+
+from .hilfen import JETZT
+from .test_buchen import Anbieter, MONTAG, DIENSTAG
+
+
+class DienstBasis(unittest.TestCase):
+    def setUp(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.anbieter = Anbieter()
+        self.dienst = Dienst(ordner.name, geheim=geheim.Speicherintern(), jetzt_fn=lambda: JETZT, buchen_fn=self.anbieter)
+        for kind, name in (("anna", "Anna"), ("ben", "Ben")):
+            status, _ = self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                                    "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+            self.assertEqual(status, HTTPStatus.OK)
+        patcher = patch.object(mensamax, "lesen", self.anbieter.lesen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.nummer = 0
+
+    def abrufen(self):
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 12, 4)), MONTAG])
+
+    def bestellen(self, *paare, aktion="bestellen", kennung=None):
+        """Der Weg der Oberfläche: Vorschau anzeigen, bestätigen, senden. Zurück: (Status, Antwort)."""
+        self.nummer += 1
+        tage = [{"kind": k, "datum": t.isoformat()} for k, t in paare]
+        status, vorschau = self.dienst.vorschau({"aktion": aktion, "tage": tage})
+        self.assertEqual(status, HTTPStatus.OK, vorschau)
+        gewaehlt = [(k["kind"], t) for k in vorschau["kinder"] for t in k["tage"] if t["art"] == aktion]
+        bestaetigt = {"tage": [{"kind": k, "datum": t["datum"]} for k, t in gewaehlt], "summe_cent": vorschau["summe_cent"],
+                      "preise": [{"kind": k, "datum": t["datum"], "preis_cent": t["preis_cent"]} for k, t in gewaehlt],
+                      "konto_stand": vorschau["konto_stand"]}
+        return self.dienst.bestellen({"anfrage_id": kennung or f"auftrag-{self.nummer:04d}", "aktion": aktion, "tage": tage,
+                                      "bestaetigt": bestaetigt})
+
+
+class Bestellen(DienstBasis):
+    def test_zwei_kinder_je_ein_tag_nur_diese_werden_bestellt(self):
+        self.abrufen()
+        status, antwort = self.bestellen(("anna", MONTAG), ("ben", DIENSTAG))
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual({(g["kind"], g["datum"]) for g in antwort["gebucht"]}, {("anna", "2026-12-07"), ("ben", "2026-12-08")})
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("ben", DIENSTAG)})
+        self.assertEqual(antwort["unklar"], [])
+
+    def test_wiederholte_kennung_sendet_nie_ein_zweites_mal(self):
+        self.abrufen()
+        self.bestellen(("anna", MONTAG), kennung="auftrag-fest-1")
+        gesendet = list(self.anbieter.gesendet)
+        status, antwort = self.bestellen(("anna", MONTAG), kennung="auftrag-fest-1")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertTrue(antwort["wiederholt"])
+        self.assertEqual(self.anbieter.gesendet, gesendet)
+
+    def test_abbestellen_nur_das_gewaehlte_kind(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.abrufen()
+        status, _ = self.bestellen(("anna", MONTAG), aktion="abbestellen")
+        self.assertEqual(status, HTTPStatus.CREATED)
+        self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
+
+    def test_aenderung_seit_der_vorschau_sendet_nichts(self):
+        self.abrufen()
+        status, vorschau = self.dienst.vorschau({"aktion": "bestellen", "tage": [{"kind": "anna", "datum": "2026-12-07"}]})
+        bestaetigt = {"tage": [{"kind": "anna", "datum": "2026-12-07"}], "summe_cent": vorschau["summe_cent"],
+                      "preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": 999}], "konto_stand": vorschau["konto_stand"]}
+        status, antwort = self.dienst.bestellen({"anfrage_id": "auftrag-preis-1", "aktion": "bestellen",
+                                                 "tage": [{"kind": "anna", "datum": "2026-12-07"}], "bestaetigt": bestaetigt})
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_ohne_bestaetigte_vorschau_wird_nichts_gesendet(self):
+        self.abrufen()
+        status, _ = self.dienst.bestellen({"anfrage_id": "auftrag-ohne-1", "aktion": "bestellen",
+                                           "tage": [{"kind": "anna", "datum": "2026-12-07"}]})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_geaenderte_seite_pausiert_bestellen_ohne_klick(self):
+        self.abrufen()
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", JETZT)
+        status, antwort = self.bestellen(("anna", MONTAG))
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertIn("Seite geändert", antwort["fehler"])
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_automatik_ist_standardmaessig_aus_und_bestellt_nichts(self):
+        self.abrufen()
+        self.assertIsNone(self.dienst.automatik_pruefen())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+
+class Automatik(DienstBasis):
+    def test_automatik_bestellt_am_montag_die_zielwoche_nur_bestellen_und_wiederholt_nichts(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        status, _ = self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        self.assertEqual(status, HTTPStatus.OK)
+        ziel = date(2026, 12, 14)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertTrue(self.anbieter.gesendet)
+        self.assertTrue(all(aktion == "bestellen" for _, _, aktion in self.anbieter.gesendet))
+        self.assertTrue(all(ziel <= tag < date(2026, 12, 19) for _, tag, _ in self.anbieter.gesendet))
+        self.assertEqual({k for k, _, _ in self.anbieter.gesendet}, {"anna", "ben"})
+        zahl = len(self.anbieter.gesendet)
+        self.dienst.automatik_pruefen()
+        self.assertEqual(len(self.anbieter.gesendet), zahl)  # zweiter Lauf sendet nichts erneut
+
+    def test_automatik_mit_geaenderter_seite_klickt_nicht(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [date(2026, 12, 14)])
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", montag)
+        self.assertEqual(self.dienst.automatik_pruefen(), "pause")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
