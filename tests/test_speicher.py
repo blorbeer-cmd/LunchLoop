@@ -1,0 +1,162 @@
+"""Speicher: Kinder und Konten, Zuordnung, gelesener Stand und Aktionsprotokoll (erfundene Daten für zwei Kinder)."""
+
+import tempfile
+import unittest
+from datetime import date, timedelta
+
+from lunchloop import abruf, mensamax, regeln
+from lunchloop.konto import MensaMaxKonto
+from lunchloop.speicher import DatenFehler, Speicher
+
+from .hilfen import ANNA, BEN, JETZT, speicher_mit_zwei_kindern
+
+MONTAG = date(2026, 12, 7)
+
+
+def tage(status="nicht_bestellt"):
+    return [{"datum": MONTAG + timedelta(days=i), "status": status, "gericht": "Nudeln", "preis_cent": 380, "hinweis": None} for i in range(5)]
+
+
+class Kinder(unittest.TestCase):
+    def test_kinder_in_reihenfolge_mit_wochentagen(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        self.assertEqual([k["id"] for k in speicher.kinder()], ["anna", "ben"])
+        self.assertEqual(speicher.kinder()[0]["wochentage"], ["mo", "di", "mi", "do", "fr"])
+        speicher.kind_speichern("anna", "Anna", ANNA, ("mo", "mi"))
+        self.assertEqual(speicher.kinder()[0]["wochentage"], ["mo", "mi"])
+        self.assertEqual([k["id"] for k in speicher.kinder()], ["anna", "ben"])  # Reihenfolge bleibt
+
+    def test_ungueltige_eingaben_werden_nicht_gespeichert(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        for name, wochentage in (("", ("mo",)), ("x" * 41, ("mo",)), ("Anna", ()), ("Anna", ("montag",)), ("Anna", ("mo", "mo"))):
+            with self.subTest(name=name, wochentage=wochentage), self.assertRaises(ValueError):
+                speicher.kind_speichern("anna", name, ANNA, wochentage)
+        with self.assertRaises(ValueError):
+            speicher.kind_speichern("ben", "Ben", ANNA)  # Konto eines anderen Kindes
+        self.assertEqual(speicher.kinder()[0]["name"], "Anna")
+
+    def test_neue_zuordnung_nur_bei_geaendertem_konto(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        alt = speicher.mensamax_kennzeichen()
+        speicher.kind_speichern("anna", "Anna S.", ANNA, ("mo",))  # nur Name und Wochentage
+        self.assertEqual(speicher.mensamax_kennzeichen(), alt)
+        speicher.kind_speichern("anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-neu"))
+        neu = speicher.mensamax_kennzeichen()
+        self.assertNotEqual(neu["anna"], alt["anna"])
+        self.assertEqual(neu["ben"], alt["ben"])
+        speicher.kind_speichern("anna", "Anna", ANNA)  # zurück zum alten Konto: trotzdem eine neue Zuordnung
+        self.assertNotIn(speicher.mensamax_kennzeichen()["anna"], (alt["anna"], neu["anna"]))
+
+    def test_unbekannte_version_wird_nicht_ueberschrieben(self):
+        with tempfile.TemporaryDirectory() as ordner:
+            speicher = Speicher(ordner)
+            with speicher._verbindung() as db:
+                db.execute("UPDATE meta SET wert = '99' WHERE schluessel = 'schema'")
+            with self.assertRaisesRegex(DatenFehler, "unbekannte Version"):
+                Speicher(ordner)
+
+
+class Stand(unittest.TestCase):
+    def test_stand_gehoert_zum_aktuellen_konto(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        kennzeichen = speicher.mensamax_kennzeichen()
+        self.assertTrue(speicher.essen_speichern("anna", tage(), 2350, JETZT, kennzeichen["anna"]))
+        daten = speicher.daten()
+        self.assertEqual(regeln.essen_eintrag(daten, "anna", MONTAG)["status"], regeln.NICHT_BESTELLT)
+        self.assertIsNone(regeln.essen_eintrag(daten, "ben", MONTAG))  # nie der Stand des anderen Kindes
+        self.assertEqual(daten["essen"]["guthaben"][0]["betrag_cent"], 2350)
+        # Kontowechsel: der Stand des alten Kontos ist sofort weg, ein verspätetes Ergebnis wird nicht gespeichert.
+        speicher.kind_speichern("anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-neu"))
+        self.assertIsNone(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG))
+        self.assertFalse(speicher.essen_speichern("anna", tage(), None, JETZT, kennzeichen["anna"]))
+        self.assertIsNone(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG))
+
+    def test_menuewechsel_entwertet_stand_und_geplante_auftraege(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        alt = speicher.mensamax_kennzeichen()
+        speicher.essen_speichern("anna", tage(), None, JETZT, alt["anna"])
+        self.assertIsNone(speicher.buchung_planen("m-1", "bestellen", [("anna", "2026-12-07", 380)], JETZT, alt))
+        speicher.einstellungen_speichern({"menue": "Anderes Menü"})  # gleicher Preis, anderes Menü
+        neu = speicher.mensamax_kennzeichen()
+        self.assertNotEqual(neu["anna"], alt["anna"])
+        self.assertIsNone(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG))  # alter Abruf zählt nicht mehr
+        self.assertFalse(speicher.essen_speichern("anna", tage(), None, JETZT, alt["anna"]))  # verspätetes Ergebnis wird verworfen
+        geplant = {(b["kind"], b["datum"]): b["konto"] for b in speicher.buchungen("m-1")}
+        self.assertNotEqual(geplant[("anna", "2026-12-07")], neu["anna"])  # vor_senden lehnt den Klick ab (buchen.py)
+
+    def test_abruffehler_ist_im_stand_kein_nicht_bestellt(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        speicher.essen_speichern("anna", [{"datum": MONTAG, "status": None, "hinweis": "Anmeldung fehlgeschlagen"}], None, JETZT,
+                                 speicher.mensamax_kennzeichen()["anna"])
+        eintrag = regeln.essen_eintrag(speicher.daten(), "anna", MONTAG)
+        self.assertTrue(eintrag["abruf_fehler"])
+        self.assertEqual(regeln.essensstatus(eintrag, JETZT, regeln.Einstellungen()), regeln.UNBEKANNT)
+
+    def test_neuester_abruf_zaehlt_auch_ueber_die_zeitumstellung(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        konto = speicher.mensamax_kennzeichen()["anna"]
+        from datetime import datetime, timezone
+        frueh = datetime(2026, 10, 25, 2, 5, tzinfo=timezone(timedelta(hours=1)))  # 01:05 UTC
+        spaet = datetime(2026, 10, 25, 2, 55, tzinfo=timezone(timedelta(hours=2)))  # 00:55 UTC, also älter
+        speicher.essen_speichern("anna", [{"datum": date(2026, 10, 26), "status": "bestellt"}], None, frueh, konto)
+        speicher.essen_speichern("anna", [{"datum": date(2026, 10, 26), "status": "nicht_bestellt"}], None, spaet, konto)
+        self.assertEqual(regeln.essen_eintrag(speicher.daten(), "anna", date(2026, 10, 26))["status"], "bestellt")
+
+    def test_kein_angebot_mit_grund(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        speicher.essen_speichern("anna", [{"datum": MONTAG, "status": "kein_angebot", "hinweis": "Keine Ausgabe (Betriebsferien)"}], None, JETZT,
+                                 speicher.mensamax_kennzeichen()["anna"])
+        self.assertEqual(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG)["keine_ausgabe"], "Keine Ausgabe (Betriebsferien)")
+
+    def test_gespeichertes_ergebnis_eines_abrufs_mit_fehler_wird_unbekannt_gespeichert(self):
+        speicher, geheim = speicher_mit_zwei_kindern(self)
+        konten, kennzeichen = speicher.mensamax_stand()
+        meldungen = abruf.mensamax_speichern(speicher, konten, {"anna": {"wochen": {MONTAG: "Anmeldung fehlgeschlagen"}}}, [MONTAG], JETZT,
+                                             kennzeichen)
+        self.assertTrue(any("Stand unbekannt" in m for m in meldungen))
+        self.assertTrue(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG)["abruf_fehler"])
+        self.assertIn("Anmeldung", speicher.protokoll()[0]["meldung"] + speicher.protokoll()[1]["meldung"])
+
+
+class Aktionsprotokoll(unittest.TestCase):
+    def test_zustaende_geplant_gesendet_beendet(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        konto = speicher.mensamax_kennzeichen()
+        self.assertIsNone(speicher.buchung_planen("a-1", "bestellen", [("anna", "2026-12-07", 380)], JETZT, konto))
+        self.assertIn("schon verwendet", speicher.buchung_planen("a-1", "bestellen", [("ben", "2026-12-07", 380)], JETZT, konto))
+        self.assertIn("offen", speicher.buchung_planen("a-2", "bestellen", [("anna", "2026-12-07", 380)], JETZT, konto))
+        self.assertIsNone(speicher.buchung_planen("a-3", "bestellen", [("ben", "2026-12-07", 380)], JETZT, konto))  # anderes Kind
+        with self.assertRaises(RuntimeError):  # „gesendet“ nur aus „geplant“, nie zweimal
+            speicher.buchung_senden("a-1", "ben", "2026-12-07", JETZT)
+        speicher.buchung_senden("a-1", "anna", "2026-12-07", JETZT)
+        with self.assertRaises(RuntimeError):
+            speicher.buchung_senden("a-1", "anna", "2026-12-07", JETZT)
+        self.assertTrue(speicher.buchung_setzen("a-1", "anna", "2026-12-07", "bestaetigt", None, JETZT))
+        self.assertFalse(speicher.buchung_setzen("a-1", "anna", "2026-12-07", "nicht_gebucht", "x", JETZT))  # erledigt bleibt erledigt
+        self.assertEqual([b["zustand"] for b in speicher.buchungen("a-1")], ["bestaetigt"])
+        with self.assertRaises(ValueError):
+            speicher.buchung_setzen("a-3", "ben", "2026-12-07", "erfunden", None, JETZT)
+
+    def test_automatik_zustand_ueberdauert_den_neustart(self):
+        with tempfile.TemporaryDirectory() as ordner:
+            speicher = Speicher(ordner)
+            speicher.automatik_speichern({"ein": True, "preis_max_cent": 450})
+            speicher.automatik_woche_setzen({"woche": "2026-12-07", "kennung": "auto-2027-01-04", "abgeschlossen": False})
+            speicher.automatik_wartet_setzen({"versuche": {"2027-01-04": 2}, "naechster": None, "meldung": "später"})
+            neu = Speicher(ordner)
+            self.assertEqual(neu.automatik_laden(), {"ein": True, "preis_max_cent": 450})
+            self.assertEqual(neu.automatik_woche()["kennung"], "auto-2027-01-04")
+            self.assertEqual(neu.automatik_wartet()["versuche"], {"2027-01-04": 2})
+            neu.automatik_wartet_setzen(None)
+            self.assertIsNone(neu.automatik_wartet())
+
+    def test_beschaedigte_automatik_einstellung_verhindert_den_start_nicht(self):
+        with tempfile.TemporaryDirectory() as ordner:
+            speicher = Speicher(ordner)
+            with speicher._verbindung() as db:
+                db.execute("INSERT INTO meta VALUES ('automatik', 'kein json')")
+            self.assertIsNone(speicher.automatik_laden())
+
+
+if __name__ == "__main__":
+    unittest.main()

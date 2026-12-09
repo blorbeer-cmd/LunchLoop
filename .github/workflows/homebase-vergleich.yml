@@ -1,0 +1,34 @@
+name: Vergleich mit homebase
+
+# Der MensaMax-Kern stammt aus homebase und soll nicht weit davon abweichen (KONZEPT.md, Abschnitt 5). Jede übernommene Datei trägt einen
+# Herkunftsvermerk mit dem homebase-Commit, mit dem sie abgeglichen wurde. Dieser Ablauf meldet, wenn sich eine Quelldatei in homebase
+# main seitdem geändert hat (zum Beispiel wegen einer geänderten Mensahaus-Seite), und zeigt die Änderung.
+# - Bei PRs nur als Warnung: Eine Änderung in homebase soll fremde PRs nicht blockieren (ein ungültiger Vermerk schon).
+# - Wöchentlich (Montag früh) und auf Knopfdruck schlägt er bei einer Abweichung fehl: Das meldet GitHub dem Betreuer.
+on:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vergleich:
+    name: Vergleich mit homebase main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Bei PRs nur melden
+        if: github.event_name == 'pull_request'
+        run: python scripts/homebase_vergleich.py --nur-melden
+      - name: Abweichung meldet als Fehler
+        if: github.event_name != 'pull_request'
+        run: python scripts/homebase_vergleich.py

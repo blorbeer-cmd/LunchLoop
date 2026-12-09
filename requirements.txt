@@ -1,0 +1,6 @@
+# Feste Versionen, gleich wie in homebase (dort geprüft: Lizenz, Wartung, Sicherheitslage).
+# Playwright steuert das installierte Microsoft Edge (channel=msedge); pywin32 liefert den Windows-Anmeldespeicher.
+greenlet==3.5.6
+playwright==1.65.2
+pywin32==312; sys_platform == "win32"
+tzdata==2026.6

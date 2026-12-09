@@ -1,0 +1,370 @@
+# Herkunft: homebase tests/test_buchen.py @ db3d6a5ace599602f6f680738840e3ea269cd370: Funktion auswertung und Klasse Anbieter (simulierter MensaMax-Dienst)
+# Neu für LunchLoop: Tests von Planen, Ausführen und Klären ohne Server, mit zwei erfundenen Kindern gegen den Simulator.
+"""Buchungsweg: Vorschau, Planen, Senden, erneut Lesen und Klären. Mensamax wird simuliert (Anbieter), nie angesprochen."""
+
+import contextlib
+import unittest
+from datetime import date, timedelta
+from unittest.mock import patch
+
+from lunchloop import abruf, ansicht, buchen, einstellungen, mensamax, regeln, speicher as speicher_modul
+
+from .hilfen import JETZT, speicher_mit_zwei_kindern, woche, zelle
+
+FREITAG, MONTAG, DIENSTAG = date(2026, 12, 4), date(2026, 12, 7), date(2026, 12, 8)
+EINST = regeln.Einstellungen()
+
+
+def auswertung(start: date, bestellt: set, preise: dict | None = None, kind: str = "anna") -> dict:
+    """Wochenseite eines Kindes als Auswertung: Montag bis Freitag mit Menü, bestellte Tage markiert."""
+    zellen = []
+    for i in range(5):
+        tag = start + timedelta(days=i)
+        klassen = ("speiseplan-menue", "tdselected") if (kind, tag) in bestellt else ("speiseplan-menue",)
+        preis = (preise or {}).get(tag, 380)
+        zellen.append(zelle(tag, i + 1, klassen=klassen, preis=f"{preis // 100},{preis % 100:02d} €"))
+    return mensamax.woche_auswerten(woche(*zellen), start)
+
+
+class Anbieter:
+    """Simulierter MensaMax-Dienst: ersetzt `mensamax.buchen` (Bestellen) und `mensamax.lesen` (Nachlesen).
+
+    Kennt je Kind und Tag, ob bestellt ist. Verhalten wie der Portalcode: prüft Ausgangszustand und Preis, ruft vor dem Senden
+    `vor_senden` auf und liest danach die Woche erneut."""
+
+    def __init__(self):
+        self.bestellt: set[tuple[str, date]] = set()
+        self.preise: dict[date, int] = {}
+        self.ablehnen: set[tuple[str, date]] = set()  # MensaMax führt den Klick nicht aus (z. B. Frist, Guthaben)
+        self.seitenfehler: str | None = None  # unbekannter Seitenaufbau vor dem Senden
+        self.seitenfehler_kinder: set[str] = set()  # dasselbe nur für diese Kinder
+        self.nach_senden_defekt: set[tuple[str, date]] = set()  # Wochenseite danach nicht lesbar (Tag des Kindes)
+        self.absturz_nach_senden: bool = False  # Prozess/Verbindung bricht nach "gesendet" ab
+        self.aufrufe: list[dict] = []
+        self.gesendet: list[tuple[str, date, str]] = []
+        self.lesen_aufrufe: list[list[date]] = []
+        self.lesen_fehler: str | None = None
+        self.nebenwirkung: set[tuple[str, date]] = set()  # Klick ändert auch andere Tage: Ergebnis "unklar" mit Warnung (manuell)
+        self.vor_hook = None  # optional: wird unmittelbar vor dem Speichern von "gesendet" gerufen (Kind, Tag)
+        self.beim_klick = None  # optional: nach dem Speichern von "gesendet", unmittelbar vor dem Klick (Kind, Tag)
+
+    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, start_url=None, menue=None):
+        self.aufrufe.append({"aktion": aktion, "auftraege": auftraege, "start_url": start_url, "menue": menue})
+        ergebnis = {}
+        for konto in konten:
+            je_woche = {}
+            ergebnis[konto.kind] = {"wochen": je_woche}
+            for montag, tage in auftraege[konto.kind].items():
+                if self.seitenfehler or konto.kind in self.seitenfehler_kinder:
+                    je_woche[montag] = f"{self.seitenfehler or 'Unbekannter Seitenaufbau.'} Nichts gesendet."
+                    continue
+                ziel_bestellt = aktion == "bestellen"
+                ergebnis_tage, gesendet = {}, []
+                for tag, preis in sorted(tage.items()):
+                    schluessel = (konto.kind, tag)
+                    bestellt = schluessel in self.bestellt
+                    aktuell_preis = self.preise.get(tag, 380)
+                    if bestellt == ziel_bestellt:
+                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
+                    elif aktuell_preis != preis:
+                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
+                                              "grund": "Der Preis hat sich seit der Vorschau geändert – nichts gesendet."}
+                    else:
+                        if self.vor_hook:
+                            self.vor_hook(konto.kind, tag)
+                        # wie Portal.buchen_woche: klick_sperre umschließt Prüfung, Speichern von „gesendet“ und den Klick
+                        with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
+                            try:  # Scheitert das Speichern des Zustands, wird nicht gesendet
+                                vor_senden(konto.kind, tag)
+                            except mensamax.NichtSenden as grund:
+                                ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": str(grund)}
+                                continue
+                            except Exception:  # noqa: BLE001
+                                ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
+                                                      "grund": "Der Auftrag konnte nicht gespeichert werden – nichts gesendet."}
+                                continue
+                            if self.beim_klick:
+                                self.beim_klick(konto.kind, tag)
+                            self.gesendet.append((konto.kind, tag, aktion))
+                            gesendet.append(tag)
+                            if self.absturz_nach_senden:
+                                raise ConnectionResetError("Verbindung abgebrochen")
+                            if schluessel not in self.ablehnen:
+                                (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
+                        ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
+                woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind)
+                for tag in gesendet:
+                    if (konto.kind, tag) in self.nach_senden_defekt:
+                        woche_ = "MensaMax nach dem Senden nicht lesbar."
+                        ergebnis_tage[tag]["grund"] = "Nach dem Senden war die Seite nicht lesbar – bitte in MensaMax prüfen."
+                    else:
+                        gebucht = ((konto.kind, tag) in self.bestellt) == ziel_bestellt
+                        ergebnis_tage[tag].update(ergebnis="bestaetigt" if gebucht else "nicht_gebucht",
+                                                  grund=None if gebucht else "MensaMax zeigt nach dem Senden keine Änderung.")
+                        if (konto.kind, tag) in self.nebenwirkung:
+                            ergebnis_tage[tag].update(ergebnis="unklar", manuell=True,
+                                                      grund="In MensaMax haben sich auch nicht gesendete Tage geändert (08.12.) – bitte dort prüfen.")
+                je_woche[montag] = {"woche": woche_, "tage": ergebnis_tage}
+        return ergebnis
+
+    def lesen(self, konten, geheim_, wochen, kanal=None, fortschritt=None, abbruch=None, start_url=None, menue=None):
+        """Ersatz für mensamax.lesen: liest den Stand dieses Anbieters."""
+        self.lesen_aufrufe.append(list(wochen))
+        return {k.kind: {"wochen": {w: (self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind)) for w in wochen}}
+                for k in konten}
+
+
+class BuchenBasis(unittest.TestCase):
+    def setUp(self):
+        self.speicher, self.geheim = speicher_mit_zwei_kindern(self)
+        self.anbieter = Anbieter()
+        self.jetzt = JETZT
+        patcher = patch.object(mensamax, "lesen", self.anbieter.lesen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.nummer = 0
+
+    def jetzt_fn(self):
+        return self.jetzt
+
+    def abrufen(self, wochen=None):
+        meldungen = abruf.mensamax_abrufen(self.speicher, self.geheim, self.jetzt, None, wochen or [mensamax.montag(FREITAG), MONTAG])
+        return meldungen
+
+    def vorschau(self, paare, aktion="bestellen", einst=EINST):
+        return ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt, einst, aktion)
+
+    def senden(self, *paare, aktion="bestellen", frist_fn=None, nur=None):
+        """Der Weg der Oberfläche: Vorschau, Planen (Aktionsprotokoll), Senden, Nachlesen. Zurück: (Kennung, Ergebnis)."""
+        self.nummer += 1
+        kennung = f"auftrag-{self.nummer:04d}"
+        vorschau = self.vorschau(list(paare), aktion)
+        auswahl = ansicht.bestell_auswahl(vorschau)[0] if nur is None else nur
+        ergebnis, senden = buchen.planen(self.speicher, kennung, aktion, vorschau, auswahl, self.jetzt, self.speicher.mensamax_kennzeichen())
+        if senden:
+            ergebnis = buchen.ausfuehren(self.speicher, self.geheim, kennung, aktion, ergebnis, senden, self.jetzt_fn, None,
+                                         self.anbieter, frist_fn)
+        return kennung, ergebnis
+
+    def zustaende(self):
+        return {(b["kind"], b["datum"]): b["zustand"] for b in self.speicher.buchungen()}
+
+
+class Normalfall(BuchenBasis):
+    def test_bestellt_nur_das_gewaehlte_kind_und_den_gewaehlten_tag(self):
+        self.abrufen()
+        _, ergebnis = self.senden(("anna", MONTAG))
+        self.assertEqual([(g["kind"], g["datum"]) for g in ergebnis["gebucht"]], [("anna", "2026-12-07")])
+        self.assertEqual((ergebnis["summe_cent"], ergebnis["unklar"], ergebnis["nicht_gebucht"]), (380, [], []))
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})  # Ben und der Dienstag bleiben unberührt
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "bestaetigt"})
+
+    def test_zwei_kinder_mehrere_tage_in_einem_auftrag(self):
+        self.abrufen()
+        _, ergebnis = self.senden(("anna", MONTAG), ("anna", DIENSTAG), ("ben", MONTAG))
+        self.assertEqual(len(ergebnis["gebucht"]), 3)
+        self.assertEqual(ergebnis["summe_cent"], 3 * 380)
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("anna", DIENSTAG), ("ben", MONTAG)})
+        self.assertEqual(set(self.zustaende().values()), {"bestaetigt"})
+
+    def test_abbestellen_nur_das_gewaehlte_kind(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.abrufen()
+        _, ergebnis = self.senden(("anna", MONTAG), aktion="abbestellen")
+        self.assertEqual([g["kind"] for g in ergebnis["gebucht"]], ["anna"])
+        self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
+
+    def test_adresse_und_menue_aus_den_einstellungen_gehen_an_den_dienst(self):
+        self.abrufen()
+        anbieter = einstellungen.Anbieter(menue="Mittag Kita")
+        kennung = "auftrag-menue"
+        vorschau = self.vorschau([("anna", MONTAG)])
+        ergebnis, senden = buchen.planen(self.speicher, kennung, "bestellen", vorschau, ansicht.bestell_auswahl(vorschau)[0], self.jetzt,
+                                         self.speicher.mensamax_kennzeichen())
+        buchen.ausfuehren(self.speicher, self.geheim, kennung, "bestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter,
+                          anbieter=anbieter.als_parameter())
+        self.assertEqual((self.anbieter.aufrufe[-1]["start_url"], self.anbieter.aufrufe[-1]["menue"]),
+                         ("https://mensahaus.de/Login.aspx", "Mittag Kita"))
+
+    def test_nicht_gewaehlter_wochentag_wird_nie_bestellt(self):
+        self.speicher.kind_speichern("anna", "Anna", speicher_modul.MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-test"),
+                                     ("mo", "mi"))
+        self.abrufen()
+        vorschau = self.vorschau([("anna", MONTAG), ("anna", DIENSTAG)])
+        tage = {t["datum"]: t for t in vorschau["kinder"][0]["tage"]}
+        self.assertEqual((tage["2026-12-07"]["art"], tage["2026-12-08"]["art"]), ("bestellen", "ausgelassen"))
+        self.assertEqual(vorschau["anzahl"], 1)
+
+
+class Wiederholung(BuchenBasis):
+    def test_dieselbe_kennung_sendet_nie_ein_zweites_mal(self):
+        self.abrufen()
+        vorschau = self.vorschau([("anna", MONTAG)])  # vor dem ersten Senden aufgenommen
+        auswahl = ansicht.bestell_auswahl(vorschau)[0]
+        konten = self.speicher.mensamax_kennzeichen()
+        ergebnis, senden = buchen.planen(self.speicher, "einmal-0001", "bestellen", vorschau, auswahl, self.jetzt, konten)
+        buchen.ausfuehren(self.speicher, self.geheim, "einmal-0001", "bestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter)
+        with self.assertRaisesRegex(buchen.BuchungAbgelehnt, "schon verwendet"):  # z. B. doppelter Klick auf „Bestellen“
+            buchen.planen(self.speicher, "einmal-0001", "bestellen", vorschau, auswahl, self.jetzt, konten)
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "bestellen")])
+
+    def test_zweiter_auftrag_fuer_denselben_bestellten_tag_sendet_nichts(self):
+        self.abrufen()
+        self.senden(("anna", MONTAG))
+        self.abrufen()  # frischer Stand: der Tag ist bestellt
+        _, ergebnis = self.senden(("anna", MONTAG), ("anna", DIENSTAG))
+        self.assertEqual(ergebnis["schon_bestellt"], 1)
+        self.assertEqual([g["datum"] for g in ergebnis["gebucht"]], ["2026-12-08"])
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "bestellen"), ("anna", DIENSTAG, "bestellen")])
+
+    def test_zweiter_auftrag_waehrend_ein_erster_offen_ist_wird_abgelehnt(self):
+        self.abrufen()
+        self.speicher.buchung_planen("offen-0001", "bestellen", [("anna", "2026-12-07", 380)], self.jetzt, self.speicher.mensamax_kennzeichen())
+        vorschau = self.vorschau([("anna", MONTAG)])
+        with self.assertRaisesRegex(buchen.BuchungAbgelehnt, "noch eine Bestellung oder Abbestellung offen"):
+            buchen.planen(self.speicher, "zweiter-0002", "bestellen", vorschau, frozenset({("anna", "2026-12-07")}), self.jetzt,
+                          self.speicher.mensamax_kennzeichen())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+
+class Fehlerfaelle(BuchenBasis):
+    def test_unbekannte_seite_sendet_nichts(self):
+        self.abrufen()
+        self.anbieter.seitenfehler = "Die Bestellmarkierung hat sich geändert."
+        _, ergebnis = self.senden(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual((ergebnis["gebucht"], len(ergebnis["nicht_gebucht"])), ([], 2))
+        self.assertEqual((self.anbieter.gesendet, self.anbieter.bestellt), ([], set()))
+        self.assertEqual(set(self.zustaende().values()), {"nicht_gebucht"})
+
+    def test_seitenfehler_eines_kindes_trifft_das_andere_nicht(self):
+        self.abrufen()
+        self.anbieter.seitenfehler_kinder = {"ben"}
+        _, ergebnis = self.senden(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual([g["kind"] for g in ergebnis["gebucht"]], ["anna"])
+        self.assertEqual([g["kind"] for g in ergebnis["nicht_gebucht"]], ["ben"])
+
+    def test_ablehnung_durch_mensamax_ist_nie_gebucht(self):
+        self.abrufen()
+        self.anbieter.ablehnen = {("anna", MONTAG)}
+        _, ergebnis = self.senden(("anna", MONTAG), ("anna", DIENSTAG))
+        self.assertEqual([g["datum"] for g in ergebnis["gebucht"]], ["2026-12-08"])
+        self.assertEqual([g["datum"] for g in ergebnis["nicht_gebucht"]], ["2026-12-07"])
+        self.assertEqual(self.zustaende()[("anna", "2026-12-07")], "nicht_gebucht")
+
+    def test_seite_nach_dem_senden_nicht_lesbar_ist_unklar_nie_gebucht(self):
+        self.abrufen()
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        _, ergebnis = self.senden(("anna", MONTAG))
+        self.assertEqual((ergebnis["gebucht"], [u["datum"] for u in ergebnis["unklar"]]), ([], ["2026-12-07"]))
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "unklar"})
+
+    def test_abbruch_nach_dem_senden_heisst_unklar_und_wird_nie_wiederholt(self):
+        self.abrufen()
+        self.anbieter.absturz_nach_senden = True
+        _, ergebnis = self.senden(("anna", MONTAG))
+        self.assertEqual((ergebnis["gebucht"], len(ergebnis["unklar"])), ([], 1))
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "unklar"})
+        # Eine neue Vorschau zeigt den Tag als „Stand unbekannt“ und sendet nichts, bis ein Abruf ihn geklärt hat.
+        self.anbieter.absturz_nach_senden = False
+        _, ergebnis = self.senden(("anna", MONTAG))
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+
+    def test_abgelaufene_frist_unmittelbar_vor_dem_senden_stoppt_den_tag(self):
+        self.abrufen()
+        _, ergebnis = self.senden(("anna", MONTAG), ("anna", DIENSTAG),
+                                  frist_fn=lambda kind, tag: "Die Bestellfrist ist inzwischen abgelaufen – nichts gesendet." if tag == MONTAG else None)
+        self.assertEqual([g["datum"] for g in ergebnis["gebucht"]], ["2026-12-08"])
+        self.assertIn("Bestellfrist", ergebnis["nicht_gebucht"][0]["grund"])
+        self.assertEqual(self.anbieter.gesendet, [("anna", DIENSTAG, "bestellen")])
+
+    def test_preisaenderung_nach_der_vorschau_sendet_nichts(self):
+        self.abrufen()
+        self.anbieter.preise[MONTAG] = 420
+        vorschau = self.vorschau([("anna", MONTAG)])  # Preis 380 laut gelesenem Stand
+        self.anbieter.preise[MONTAG] = 420  # MensaMax erhöht nach der Vorschau
+        ergebnis, senden = buchen.planen(self.speicher, "preis-0001", "bestellen", vorschau, ansicht.bestell_auswahl(vorschau)[0], self.jetzt,
+                                         self.speicher.mensamax_kennzeichen())
+        ergebnis = buchen.ausfuehren(self.speicher, self.geheim, "preis-0001", "bestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter)
+        self.assertEqual((ergebnis["gebucht"], self.anbieter.gesendet), ([], []))
+        self.assertIn("Preis", ergebnis["nicht_gebucht"][0]["grund"])
+
+    def test_kontowechsel_nach_der_vorschau_sendet_nichts(self):
+        self.abrufen()
+        vorschau = self.vorschau([("anna", MONTAG)])
+        ergebnis, senden = buchen.planen(self.speicher, "konto-0001", "bestellen", vorschau, ansicht.bestell_auswahl(vorschau)[0], self.jetzt,
+                                         self.speicher.mensamax_kennzeichen())
+        self.speicher.kind_speichern("anna", "Anna", speicher_modul.MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-neu"))
+        ergebnis = buchen.ausfuehren(self.speicher, self.geheim, "konto-0001", "bestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter)
+        self.assertEqual((ergebnis["gebucht"], self.anbieter.gesendet), ([], []))
+        self.assertIn("Konto", ergebnis["nicht_gebucht"][0]["grund"])
+
+    def test_nicht_lesbarer_abruf_ist_stand_unbekannt_nie_nicht_bestellt(self):
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+        self.abrufen()
+        vorschau = self.vorschau([("anna", MONTAG)])
+        tag = vorschau["kinder"][0]["tage"][0]
+        self.assertEqual((tag["art"], vorschau["anzahl"]), ("pruefen", 0))
+        self.assertIn("Stand unbekannt", tag["text"])
+        buchen_stand = regeln.essensstatus(regeln.essen_eintrag(self.speicher.daten(), "anna", MONTAG), self.jetzt, EINST)
+        self.assertEqual(buchen_stand, regeln.UNBEKANNT)
+
+    def test_zu_alter_stand_ist_unbekannt_aber_genau_die_grenze_noch_nicht(self):
+        self.abrufen()
+        eintrag = regeln.essen_eintrag(self.speicher.daten(), "anna", MONTAG)
+        grenze = self.jetzt + timedelta(hours=30)
+        self.assertEqual(regeln.essensstatus(eintrag, grenze, EINST), regeln.NICHT_BESTELLT)
+        self.assertEqual(regeln.essensstatus(eintrag, grenze + timedelta(minutes=1), EINST), regeln.UNBEKANNT)
+        vorschau = ansicht.bestell_vorschau(self.speicher.daten(), [("anna", MONTAG)], grenze + timedelta(minutes=1), EINST)
+        self.assertEqual((vorschau["kinder"][0]["tage"][0]["art"], vorschau["anzahl"]), ("pruefen", 0))
+
+
+class Klaeren(BuchenBasis):
+    def offen_machen(self):
+        self.abrufen()
+        self.anbieter.nach_senden_defekt = {("anna", FREITAG)}
+        self.senden(("anna", FREITAG))
+        self.anbieter.nach_senden_defekt = set()
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "unklar"})
+
+    def test_ohne_neuen_abruf_bleibt_der_eintrag_offen(self):
+        self.offen_machen()
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 0)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "unklar"})
+
+    def test_lesbarer_abruf_nach_dem_senden_bestaetigt(self):
+        self.offen_machen()
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt"})
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 0)  # wiederholt: nichts mehr offen
+
+    def test_zeigt_mensamax_den_zielzustand_nicht_ist_es_nicht_gebucht(self):
+        self.offen_machen()
+        self.anbieter.bestellt.discard(("anna", FREITAG))
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
+        buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "nicht_gebucht"})
+
+    def test_fehlgeschlagener_abruf_klaert_nichts(self):
+        self.offen_machen()
+        self.jetzt += timedelta(minutes=5)
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+        self.abrufen()
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 0)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "unklar"})
+
+    def test_geplant_ohne_laufenden_auftrag_wurde_nie_gesendet(self):
+        self.speicher.buchung_planen("beginnt-0001", "bestellen", [("ben", "2026-12-07", 380)], self.jetzt, self.speicher.mensamax_kennzeichen())
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), lambda: {"beginnt-0001"}, self.jetzt), 0)
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
+        self.assertEqual(self.zustaende(), {("ben", "2026-12-07"): "nicht_gebucht"})
+
+    def test_offene_wochen(self):
+        self.offen_machen()
+        self.assertEqual(buchen.offene_wochen(self.speicher, date(2026, 12, 3)), [date(2026, 11, 30)])
+
+
+if __name__ == "__main__":
+    unittest.main()
