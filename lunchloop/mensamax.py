@@ -574,13 +574,17 @@ class Portal:
             return {"woche": vorher, "tage": ergebnis}
         try:
             self.neu_laden(start)
-            _, nachher = self._schnappschuss(start)
+            nachher_seite, nachher = self._schnappschuss(start)
+            fehlt_nachher = seitencheck.aktionen(nachher_seite, self.menue)
         except Exception as fehler:  # noqa: BLE001 - nach dem Senden nie als Erfolg melden
             for tag in gesendet:
                 ergebnis[tag]["grund"] = "Nach dem Senden war die Seite nicht lesbar – bitte in MensaMax prüfen."
             # Eine geänderte Seite bleibt als solche erkennbar (Pause der Automatik); die gesendeten Tage bleiben unklar.
             woche = str(fehler) if isinstance(fehler, SeitenFehler) else "MensaMax nach dem Senden nicht lesbar."
             return {"woche": woche, "tage": ergebnis}
+        # Verschwinden die Aktionen erst durch die Klicks, bleibt das als Seitenänderung erkennbar (Pause der Automatik); der Stand
+        # der Woche gilt dann als unbekannt, die gesendeten Tage werden unten wie sonst geprüft.
+        woche_wert = nachher if not fehlt_nachher else str(SeitenFehler(fehlt_nachher))
         je_tag = {t["datum"]: t for t in nachher["tage"]}
         # Sicherung gegen Seiten, die mehr ändern als gewählt (z. B. ein Sammeldialog): Ändert sich ein nicht gewählter Tag, ist
         # nichts mehr "bestätigt", sondern alles unklar und in MensaMax zu prüfen.
@@ -597,7 +601,7 @@ class Portal:
                 if tag in tage:  # gewählt, aber nicht gesendet: nicht still als "nichts gesendet" stehen lassen
                     ergebnis[tag] = {"gesendet": False, "ergebnis": "unklar", "manuell": True,
                                      "grund": f"Dieser Tag wurde nicht gesendet, hat sich in MensaMax aber geändert – bitte dort prüfen. {ergebnis[tag]['grund']}"}
-            return {"woche": nachher, "tage": ergebnis}
+            return {"woche": woche_wert, "tage": ergebnis}
         for tag in gesendet:
             stand = je_tag[tag]["status"]
             if stand == ziel:
@@ -609,7 +613,7 @@ class Portal:
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")
-        return {"woche": nachher, "tage": ergebnis}
+        return {"woche": woche_wert, "tage": ergebnis}
 
 
 def _schliessen(objekt) -> None:
