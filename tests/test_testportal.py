@@ -439,6 +439,42 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertTrue(seitencheck.ist_seitenfehler(wert["woche"]), wert["woche"])
         self.assertEqual(self.portal.bestellt["anna-test"], {tage[0]})
 
+    def test_seitenfehler_im_wochenergebnis_stoppt_weitere_kinder(self):
+        from .hilfen import JETZT  # noqa: F401
+        dienstag = MO + timedelta(days=1)
+        gesendet = []
+
+        def vor_senden(kind, tag):
+            gesendet.append(kind)
+            self.portal.aenderung = {"ohne_markierung"}  # nach dem Klick von Anna ist die Seite anders
+
+        with patch.object(mensamax, "ZEITLIMIT_MS", 1500):
+            ergebnis = mensamax.buchen([ANNA, BEN], self.geheim,
+                                       {"anna": {MO: {dienstag: PREIS}}, "ben": {MO: {dienstag: PREIS}}}, "bestellen", vor_senden,
+                                       browser_kanal(), start_url=self.start_url)
+        self.assertEqual(gesendet, ["anna"])  # für Ben wird nichts mehr gesendet
+        self.assertTrue(seitencheck.ist_seitenfehler(ergebnis["anna"]["wochen"][MO]["woche"]))
+        self.assertTrue(seitencheck.ist_seitenfehler(ergebnis["ben"]["wochen"][MO]))
+        self.assertEqual(self.portal.bestellt["ben-test"], set())
+
+    def test_seitenfehler_zwischen_den_klicks_bleibt_bei_timeout_im_schlussabruf_erhalten(self):
+        tage = [MO + timedelta(days=i) for i in (1, 2)]
+        original = mensamax.Portal._schnappschuss
+        aufrufe = []
+
+        def schnappschuss(portal, start):
+            aufrufe.append(start)
+            if len(aufrufe) == 2:
+                raise mensamax.SeitenFehler([seitencheck.MARKIERUNG])  # zwischen den Klicks
+            if len(aufrufe) == 3:
+                raise TimeoutError("Schlussabruf")  # gewöhnlicher Fehler beim Nachlesen
+            return original(portal, start)
+
+        with patch.object(mensamax.Portal, "_schnappschuss", schnappschuss):
+            ergebnis = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {t: PREIS for t in tage}}}, "bestellen",
+                                       lambda kind, tag: None, browser_kanal(), start_url=self.start_url)
+        self.assertTrue(seitencheck.ist_seitenfehler(ergebnis["anna"]["wochen"][MO]["woche"]), ergebnis["anna"]["wochen"][MO]["woche"])
+
     def test_pause_endet_mit_der_naechsten_lesbaren_seite(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern
         speicher, _ = speicher_mit_zwei_kindern(self)

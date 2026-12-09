@@ -586,7 +586,8 @@ class Portal:
             for tag in gesendet:
                 ergebnis[tag]["grund"] = "Nach dem Senden war die Seite nicht lesbar – bitte in MensaMax prüfen."
             # Eine geänderte Seite bleibt als solche erkennbar (Pause der Automatik); die gesendeten Tage bleiben unklar.
-            woche = str(fehler) if isinstance(fehler, SeitenFehler) else "MensaMax nach dem Senden nicht lesbar."
+            woche = (str(fehler) if isinstance(fehler, SeitenFehler) else str(seite_geaendert) if seite_geaendert
+                     else "MensaMax nach dem Senden nicht lesbar.")  # eine zwischen den Klicks erkannte Änderung bleibt erhalten
             return {"woche": woche, "tage": ergebnis}
         # Verschwinden die Aktionen erst durch die Klicks, bleibt das als Seitenänderung erkennbar (Pause der Automatik); der Stand
         # der Woche gilt dann als unbekannt, die gesendeten Tage werden unten wie sonst geprüft.
@@ -752,6 +753,8 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                         try:
                             je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
                                                                klick_sperre)
+                            if isinstance(je_woche[w], dict) and seitencheck.ist_seitenfehler(je_woche[w].get("woche")):
+                                seitenstopp = je_woche[w]["woche"]  # nach den Klicks erkannt: auch übrige Wochen und Kinder stoppen
                         except MensaMaxFehler as fehler:
                             je_woche[w] = f"{fehler} Nichts gesendet."
                             if isinstance(fehler, SeitenFehler):
