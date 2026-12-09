@@ -98,6 +98,12 @@ class BestandsvergleichTests(unittest.TestCase):
         self.lesen("anna", keine_ausgabe(), SPAETER + timedelta(hours=1))
         self.assertEqual(self.arten(), [("anna", bestandsvergleich.KEINE_AUSGABE_WOCHE)])
 
+    def test_unbekannter_vorbestand_loest_keine_wochenwarnung_aus(self):
+        self.lesen("anna", keine_ausgabe(), JETZT)
+        self.lesen("anna", woche(status=None), SPAETER)  # fehlgeschlagener Abruf: Stand unbekannt
+        self.lesen("anna", keine_ausgabe(), SPAETER + timedelta(hours=1))  # unverändert wieder gelesen
+        self.assertEqual(self.speicher.hinweise(), [])
+
     def test_preisaenderung_wird_gemeldet(self):
         self.lesen("ben", woche(preis=380), JETZT)
         self.lesen("ben", woche(preis=420), SPAETER)
