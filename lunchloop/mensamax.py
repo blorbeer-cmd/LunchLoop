@@ -478,6 +478,7 @@ class Portal:
         def nein(tag: date, grund: str) -> None:
             ergebnis[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": grund}
 
+        seite_geaendert: SeitenFehler | None = None  # nach einem Klick erkannte Seitenänderung: stoppt alle weiteren Klicks der Woche
         klick_tag: list[date | None] = [None]  # der Tag, dessen Klick gerade läuft
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
@@ -499,12 +500,17 @@ class Portal:
                 if self.unbekannte_frage or unbekannte_dialoge:
                     nein(tag, "MensaMax hat eine unbekannte Bestätigungsfrage gestellt – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen.")
                     continue
+                if seite_geaendert:
+                    nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
+                    continue
                 if gesendet:
                     # Nach einem Klick kann die Seite neu aufgebaut sein und Preise oder Zustände geändert haben: Jeder weitere
                     # Tag wird vor seinem Klick frisch gelesen und gegen die Bestätigung geprüft.
                     try:
                         schnappschuss, frisch = self._schnappschuss(start)
-                    except Exception:  # noqa: BLE001 - ohne lesbare Seite wird nichts mehr gesendet
+                    except Exception as fehler:  # noqa: BLE001 - ohne lesbare Seite wird nichts mehr gesendet
+                        if isinstance(fehler, SeitenFehler):
+                            seite_geaendert = fehler  # bleibt für den Rest der Woche und das Ergebnis erhalten
                         nein(tag, "Die Seite war nach dem vorigen Klick nicht lesbar – nichts gesendet.")
                         continue
                     je_tag = {t["datum"]: t for t in frisch["tage"]}
@@ -584,7 +590,7 @@ class Portal:
             return {"woche": woche, "tage": ergebnis}
         # Verschwinden die Aktionen erst durch die Klicks, bleibt das als Seitenänderung erkennbar (Pause der Automatik); der Stand
         # der Woche gilt dann als unbekannt, die gesendeten Tage werden unten wie sonst geprüft.
-        woche_wert = nachher if not fehlt_nachher else str(SeitenFehler(fehlt_nachher))
+        woche_wert = str(seite_geaendert) if seite_geaendert else nachher if not fehlt_nachher else str(SeitenFehler(fehlt_nachher))
         je_tag = {t["datum"]: t for t in nachher["tage"]}
         # Sicherung gegen Seiten, die mehr ändern als gewählt (z. B. ein Sammeldialog): Ändert sich ein nicht gewählter Tag, ist
         # nichts mehr "bestätigt", sondern alles unklar und in MensaMax zu prüfen.

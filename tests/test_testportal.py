@@ -419,6 +419,26 @@ class LesedienstGegenTestportal(unittest.TestCase):
         abruf.seite_pruefen(speicher, {"anna": {"wochen": {MO: wert["woche"]}}}, JETZT)
         self.assertIn(seitencheck.AKTIONEN, automatik.pause_grund(speicher))
 
+    def test_seitenfehler_zwischen_den_klicks_stoppt_die_restlichen_tage_und_bleibt_im_ergebnis(self):
+        tage = [MO + timedelta(days=i) for i in (1, 2, 3)]
+        original = mensamax.Portal._schnappschuss
+        aufrufe = []
+
+        def schnappschuss(portal, start):
+            aufrufe.append(start)
+            if len(aufrufe) == 2:  # erster Schnappschuss vor Tag 2 (nach dem ersten Klick): Seite geändert
+                raise mensamax.SeitenFehler([seitencheck.MARKIERUNG])
+            return original(portal, start)  # danach wieder lesbar
+
+        gesendet = []
+        with patch.object(mensamax.Portal, "_schnappschuss", schnappschuss):
+            ergebnis = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {t: PREIS for t in tage}}}, "bestellen",
+                                       lambda kind, tag: gesendet.append(tag), browser_kanal(), start_url=self.start_url)
+        wert = ergebnis["anna"]["wochen"][MO]
+        self.assertEqual(gesendet, [tage[0]])  # Tag 3 wird nicht mehr gesendet
+        self.assertTrue(seitencheck.ist_seitenfehler(wert["woche"]), wert["woche"])
+        self.assertEqual(self.portal.bestellt["anna-test"], {tage[0]})
+
     def test_pause_endet_mit_der_naechsten_lesbaren_seite(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern
         speicher, _ = speicher_mit_zwei_kindern(self)
