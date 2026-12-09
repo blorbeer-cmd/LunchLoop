@@ -43,7 +43,9 @@ def vergleichen(alt: dict[str, dict], neu: list[dict], eigene: set[str]) -> list
             hinweise.append({"datum": tag, "art": PREIS,
                              "text": f"Am {t['datum']:%d.%m.} hat sich der Preis geändert: {_euro(alt_preis)} → {_euro(neu_preis)}."})
     if len(werktage_neu) == 5 and all(_keine_ausgabe(t) for t in werktage_neu):
-        if not all(_keine_ausgabe(alt.get(t["datum"].isoformat())) for t in werktage_neu):
+        vorher = [alt.get(t["datum"].isoformat()) for t in werktage_neu]
+        bekannt = all(a is not None and a.get("status") is not None for a in vorher)  # unbekannter Vorbestand wird nicht verglichen
+        if bekannt and not all(_keine_ausgabe(a) for a in vorher):
             erster: date = werktage_neu[0]["datum"]
             hinweise.append({"datum": erster.isoformat(), "art": KEINE_AUSGABE_WOCHE,
                              "text": f"MensaMax zeigt für die Woche ab {erster:%d.%m.} „Keine Ausgabe“."})
