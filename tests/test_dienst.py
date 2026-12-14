@@ -9,7 +9,7 @@ from datetime import date
 from http import HTTPStatus
 from unittest.mock import patch
 
-from lunchloop import abruf, einstellungen, geheim, mensamax
+from lunchloop import abruf, buchen as buchen_modul, einstellungen, geheim, mensamax
 from lunchloop.dienst import Dienst
 
 from .hilfen import JETZT
@@ -187,6 +187,56 @@ class Dritte(DienstBasis):
                                       "konto_stand": vorschau["konto_stand"]}}
             self.assertEqual(self.dienst.bestellen(eingabe)[0], HTTPStatus.BAD_REQUEST, preise)
         self.assertEqual(self.anbieter.gesendet, [])
+
+
+class Vierte(DienstBasis):
+    def test_seitenpause_sperrt_auch_abbestellungen(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", JETZT)
+        status, _ = self.bestellen(("anna", MONTAG), aktion="abbestellen")
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
+
+    def test_pause_waehrend_des_abbestellens_stoppt_vor_dem_klick(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        self.anbieter.vor_hook = lambda kind, tag: self.dienst.speicher.seitencheck_setzen("Seite geändert: x.", JETZT)
+        self.bestellen(("anna", MONTAG), aktion="abbestellen")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_nur_der_erste_gleichzeitige_versuch_fuehrt_aus(self):
+        kennung = "auftrag-gleichzeitig-1"
+        with self.dienst.auftrag_laufend(kennung, []) as erster, self.dienst.auftrag_laufend(kennung, []) as zweiter:
+            self.assertIsNone(self.dienst._frueherer_auftrag(kennung, erster))
+            status, antwort = self.dienst._frueherer_auftrag(kennung, zweiter)
+            self.assertEqual((status, antwort["status"]), (HTTPStatus.ACCEPTED, "laeuft"))
+
+    def test_menuewechsel_vor_dem_ersten_klick_der_automatik_setzt_neu_an(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        alt = self.dienst.anbieter.als_parameter()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        self.dienst.einstellungen_speichern({"menue": "Mittag Kita"})  # Menü B ist schon abgerufen
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        self.dienst.einstellungen_speichern({"menue": alt["menue"]})
+        echt = buchen_modul.ausfuehren
+        gewechselt = {"menue": "Mittag Kita"}
+
+        def wechseln_und_ausfuehren(*args, **kwargs):
+            self.dienst.einstellungen_speichern(gewechselt)
+            return echt(*args, **kwargs)
+
+        with patch.object(buchen_modul, "ausfuehren", wechseln_und_ausfuehren):
+            self.assertEqual(self.dienst.automatik_pruefen(), "spaeter")
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.dienst.einstellungen_speichern({"menue": alt["menue"]})  # zurück auf das abgerufene Menü
+        self.dienst._auto["naechster_versuch"] = None
+        self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertTrue(self.anbieter.gesendet)
 
 
 class Kinder(DienstBasis):
