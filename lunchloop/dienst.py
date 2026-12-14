@@ -119,14 +119,20 @@ def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
     return frozenset(paare), b["summe_cent"]
 
 
+ANBIETER_GEAENDERT = "Adresse oder Menü wurden inzwischen geändert – nichts gesendet."
+
+
 def bestaetigte_preise(eingabe) -> dict | None:
     preise = eingabe["bestaetigt"].get("preise") if isinstance(eingabe.get("bestaetigt"), dict) else None
     if not isinstance(preise, list):
         return None
     ergebnis = {}
     for p in preise:
-        preis_ok = p.get("preis_cent") is None or (isinstance(p.get("preis_cent"), int) and not isinstance(p.get("preis_cent"), bool))
-        if not isinstance(p, dict) or set(p) != {"kind", "datum", "preis_cent"} or not preis_ok:  # null: MensaMax zeigt keinen Preis (Abbestellen)
+        if not isinstance(p, dict) or set(p) != {"kind", "datum", "preis_cent"}:
+            return None
+        preis = p["preis_cent"]
+        preis_ok = preis is None or (isinstance(preis, int) and not isinstance(preis, bool))  # null: MensaMax zeigt keinen Preis (Abbestellen)
+        if not preis_ok or not isinstance(p["kind"], str) or not isinstance(p["datum"], str):
             return None
         ergebnis[(p["kind"], p["datum"])] = p["preis_cent"]
     return ergebnis
@@ -458,6 +464,16 @@ class Dienst:
                 raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
             paare = self.bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt"})
         except ValueError as problem:
+            # Eine schon bekannte Kennung liefert ihr gespeichertes Ergebnis, auch wenn ein Kind inzwischen entfernt wurde.
+            if isinstance(anfrage_id, str) and 8 <= len(anfrage_id) <= 64 and not anfrage_id.startswith(automatik_modul.PRAEFIX):
+                try:
+                    with self.auftrag_laufend(anfrage_id, []), self.schreib_sperre:
+                        bekannt = self._frueherer_auftrag(anfrage_id)
+                except AuftragVerworfen:
+                    return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. "
+                                  "Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+                if bekannt:
+                    return bekannt
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
         try:
@@ -493,6 +509,7 @@ class Dienst:
                     pause = automatik_modul.pause_grund(self.speicher)
                     if pause and aktion == "bestellen":
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
+                    anbieter = self.anbieter.als_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
                     vorschau = ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
                     aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
                                        if t["art"] == aktion}
@@ -511,8 +528,8 @@ class Dienst:
                     ergebnis = buchen_modul.ausfuehren(
                         self.speicher, geheim, anfrage_id, aktion, ergebnis, senden, self.jetzt, self.kanal,
                         self.buchen_fn or mensamax.buchen,
-                        lambda kind, tag: self._vor_klick_manuell(aktion, kind, tag), sperre=self.schreib_sperre,
-                        anbieter=self.anbieter.als_parameter())
+                        lambda kind, tag: self._vor_klick_manuell(aktion, kind, tag, anbieter), sperre=self.schreib_sperre,
+                        anbieter=anbieter)
         except buchen_modul.BuchungAbgelehnt as problem:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as problem:
@@ -521,9 +538,11 @@ class Dienst:
             return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
         return antwort(HTTPStatus.CREATED, {**ergebnis, "wiederholt": False})
 
-    def _vor_klick_manuell(self, aktion: str, kind: str, tag: date) -> str | None:
+    def _vor_klick_manuell(self, aktion: str, kind: str, tag: date, anbieter: dict | None = None) -> str | None:
         """Unmittelbar vor jedem Klick: Frist, Pause und (nur beim Bestellen) der aktuelle Wochentag des Kindes. Läuft unter der
         Schreibsperre: Eine gleichzeitig gespeicherte Änderung der Wochentage wirkt entweder vor dem Klick oder danach."""
+        if anbieter is not None and self.anbieter.als_parameter() != anbieter:
+            return ANBIETER_GEAENDERT
         grund = buchen_modul.frist_grund(self.einstellungen, aktion, tag, self.jetzt())
         if grund or aktion != "bestellen":
             return grund
@@ -830,6 +849,8 @@ class Dienst:
                         return "aus"
                     if automatik_modul.zielwoche(self.jetzt(), einst.wochen_voraus) != ziel:
                         return "spaeter"
+                    if self.anbieter.als_parameter() != anbieter:  # Adresse oder Menü wurden nach dem Abruf geändert: neu lesen
+                        return spaeter(ANBIETER_GEAENDERT, automatik_modul.PAUSE, zaehlt=False)
                     jetzt = self.jetzt()
                     konten = self.speicher.mensamax_kennzeichen()
                     daten = self.speicher.daten()
@@ -844,6 +865,8 @@ class Dienst:
 
                 def vor_klick(kind: str, tag: date) -> str | None:
                     """Unmittelbar vor jedem Klick: Frist, Einstellung, Pause und Wochentag gelten im Augenblick des Sendens."""
+                    if self.anbieter.als_parameter() != anbieter:
+                        return ANBIETER_GEAENDERT
                     grund = buchen_modul.frist_grund(self.einstellungen, "bestellen", tag, self.jetzt())
                     if grund:
                         return grund
