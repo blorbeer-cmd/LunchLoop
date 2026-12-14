@@ -324,6 +324,56 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("ok").first.wait_for()
         self.assertEqual(json.loads(anfragen[0])["wochen"], 2)
 
+    def test_guthabenstand_gehoert_zum_betrag_nicht_zu_den_sichtbaren_wochen(self):
+        seite = self.seite("pc")
+        text = seite.evaluate("guthabenText({guthaben_cent: 1234, guthaben_abgerufen: '2026-12-03T07:00', tage: []})")
+        self.assertIn("12,34 €", text)
+        self.assertIn("Stand", text)
+        self.assertNotIn("noch nicht abgerufen", text)
+
+    def test_ladefehler_der_kinderliste_sieht_nicht_wie_die_einrichtung_aus(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.route("**/api/kinder", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_text("Die Kinder konnten nicht geladen werden").wait_for()
+        self.assertEqual(seite.get_by_text("Hier trägst du für jedes Kind").count(), 0)
+        self.assertEqual(seite.locator("#kinder-neu-laden").count(), 1)
+
+    def test_auswahl_verfaellt_beim_entfernen_des_kindes(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-zeile="anna|2026-12-07"] input[type=checkbox]').check()
+        seite.locator('[data-zeile="ben|2026-12-07"] input[type=checkbox]').check()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 2)
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Entfernen").first.click()
+        seite.locator("dialog button.gefahr").click()
+        seite.get_by_role("heading", name="Anna", exact=True).wait_for(state="detached")
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])
+
+    def test_abgelehnter_abruf_aktualisiert_die_zeilen_sofort(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
+        self.assertEqual(status.text_content(), "Nicht bestellt")
+        with patch.object(abruf, "playwright_pruefen", side_effect=abruf.AbrufFehler("Browser fehlt.")):
+            seite.locator("#abrufen").click()
+            seite.get_by_text("Stand unbekannt").first.wait_for()
+        self.assertEqual(status.text_content(), "Stand unbekannt")
+
+    def test_statusfehler_laesst_beim_ansichtswechsel_keine_alten_zeilen_aufleben(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-zeile="anna|2026-12-07"] .status').wait_for()
+        seite.route("**/api/status", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.evaluate("statusLaden()")
+        seite.get_by_text("kann den Stand gerade nicht laden").wait_for()
+        seite.get_by_role("link", name="Meldungen").click()
+        seite.get_by_role("link", name="Essen").click()
+        seite.locator('[data-zeile="anna|2026-12-07"] .status').wait_for()
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
+
     def test_unklarer_ausgang_wird_nachgelesen_nie_als_nichts_gesendet(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
