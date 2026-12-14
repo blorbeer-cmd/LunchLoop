@@ -281,8 +281,14 @@ class Dienst:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
 
-    def kind_entfernen(self, kind: str) -> tuple[HTTPStatus, dict]:
+    def kind_entfernen(self, kind: str, erwartet: dict | None = None) -> tuple[HTTPStatus, dict]:
+        """Entfernt ein Kind. Mit `erwartet` (Projekt, Einrichtung, Benutzer des bestätigten Kontos) nur, wenn es noch dasselbe Konto ist."""
         with self.schreib_sperre:
+            if erwartet is not None:
+                aktuell = {k.kind: k for k in self.speicher.mensamax_stand()[0]}.get(kind)
+                if aktuell is not None and (aktuell.projekt, aktuell.einrichtung, aktuell.benutzer) != (
+                        erwartet["projekt"], erwartet["einrichtung"], erwartet["benutzer"]):
+                    return fehler(HTTPStatus.CONFLICT, "Das Konto dieses Kindes wurde inzwischen geändert. Bitte die Kinderliste neu laden und erneut bestätigen.")
             if any(b["kind"] == kind for b in self.speicher.buchungen(nur_offen=True)):
                 return fehler(HTTPStatus.CONFLICT, "Für dieses Kind ist noch eine Bestellung offen. Bitte erst klären lassen.")
             konten = {k.kind: k for k in self.speicher.mensamax_stand()[0]}

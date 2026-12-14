@@ -102,10 +102,22 @@ class Server(unittest.TestCase):
         self.assertEqual(self.anfrage("GET", "/api/uebersicht?von=2100-12-20&wochen=2")[0], 400)  # reicht über den Zeitraum hinaus
 
     def test_kind_entfernen_loescht_kennwort(self):
+        konto = f"?projekt={KIND['projekt']}&einrichtung={KIND['einrichtung']}&benutzer={KIND['benutzer']}"
         self.anfrage("PUT", "/api/kinder", {**KIND, "kennwort": "a"})
-        self.assertEqual(self.anfrage("DELETE", "/api/kinder/anna")[0], 200)
+        self.assertEqual(self.anfrage("DELETE", "/api/kinder/anna")[0], 400)  # ohne das bestätigte Konto wird nichts gelöscht
+        self.assertEqual(self.anfrage("DELETE", "/api/kinder/anna" + konto)[0], 200)
         self.assertEqual(self.geheim.alle_loeschen(), 0)
-        self.assertEqual(self.anfrage("DELETE", "/api/kinder/anna")[0], 404)
+        self.assertEqual(self.anfrage("DELETE", "/api/kinder/anna" + konto)[0], 404)
+
+    def test_kind_entfernen_loescht_kein_inzwischen_geaendertes_konto(self):
+        konto = f"?projekt={KIND['projekt']}&einrichtung={KIND['einrichtung']}&benutzer={KIND['benutzer']}"
+        self.anfrage("PUT", "/api/kinder", {**KIND, "kennwort": "a"})
+        self.anfrage("PUT", "/api/kinder", {**KIND, "benutzer": "anna-ersatz", "kennwort": "b"})  # in einem anderen Fenster gewechselt
+        status, antwort = self.anfrage("DELETE", "/api/kinder/anna" + konto)
+        self.assertEqual(status, 409, antwort)
+        kinder = self.anfrage("GET", "/api/kinder")[1]["kinder"]
+        self.assertEqual([k["benutzer"] for k in kinder], ["anna-ersatz"])  # das Ersatzkonto bleibt erhalten
+        self.assertEqual(self.geheim.alle_loeschen(), 1)
 
     def test_automatik_ist_standardmaessig_aus_und_braucht_preisgrenze(self):
         self.assertFalse(self.anfrage("GET", "/api/automatik")[1]["ein"])
