@@ -31,6 +31,13 @@ class DienstBasis(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.nummer = 0
 
+    def konten(self):
+        """Die Kontokennzeichen so, wie die Oberfläche sie aus der öffentlichen Übersicht bezieht."""
+        return {k["id"]: k["konto"] for k in self.dienst.uebersicht(MONTAG)["kinder"]}
+
+    def vorschau_mit_konten(self, eingabe):
+        return self.dienst.vorschau({**eingabe, "konten": self.konten()})
+
     def abrufen(self):
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 12, 4)), MONTAG])
 
@@ -38,7 +45,7 @@ class DienstBasis(unittest.TestCase):
         """Der Weg der Oberfläche: Vorschau anzeigen, bestätigen, senden. Zurück: (Status, Antwort)."""
         self.nummer += 1
         tage = [{"kind": k, "datum": t.isoformat()} for k, t in paare]
-        status, vorschau = self.dienst.vorschau({"aktion": aktion, "tage": tage})
+        status, vorschau = self.vorschau_mit_konten({"aktion": aktion, "tage": tage})
         self.assertEqual(status, HTTPStatus.OK, vorschau)
         gewaehlt = [(k["kind"], t) for k in vorschau["kinder"] for t in k["tage"] if t["art"] == aktion]
         bestaetigt = {"aktion": vorschau["aktion"], "tage": [{"kind": k, "datum": t["datum"]} for k, t in gewaehlt], "summe_cent": vorschau["summe_cent"],
@@ -75,7 +82,7 @@ class Bestellen(DienstBasis):
 
     def test_aenderung_seit_der_vorschau_sendet_nichts(self):
         self.abrufen()
-        status, vorschau = self.dienst.vorschau({"aktion": "bestellen", "tage": [{"kind": "anna", "datum": "2026-12-07"}]})
+        status, vorschau = self.vorschau_mit_konten({"aktion": "bestellen", "tage": [{"kind": "anna", "datum": "2026-12-07"}]})
         bestaetigt = {"aktion": "bestellen", "tage": [{"kind": "anna", "datum": "2026-12-07"}], "summe_cent": vorschau["summe_cent"],
                       "preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": 999}], "konto_stand": vorschau["konto_stand"]}
         status, antwort = self.dienst.bestellen({"anfrage_id": "auftrag-preis-1", "aktion": "bestellen",
@@ -108,7 +115,7 @@ class Zweite(DienstBasis):
     def test_bestellvorschau_bestaetigt_nie_ein_abbestellen(self):
         self.abrufen()
         tage = [{"kind": "anna", "datum": "2026-12-07"}]
-        _, vorschau = self.dienst.vorschau({"aktion": "bestellen", "tage": tage})
+        _, vorschau = self.vorschau_mit_konten({"aktion": "bestellen", "tage": tage})
         self.anbieter.bestellt = {("anna", MONTAG)}  # inzwischen bestellt, gleicher Preis
         self.abrufen()
         bestaetigt = {"aktion": "bestellen", "tage": tage, "summe_cent": vorschau["summe_cent"],
@@ -159,7 +166,7 @@ class Dritte(DienstBasis):
     def test_wiederholung_nach_entfernen_des_kindes_liefert_das_gespeicherte_ergebnis(self):
         self.abrufen()
         tage = [{"kind": "anna", "datum": "2026-12-07"}]
-        status, vorschau = self.dienst.vorschau({"aktion": "bestellen", "tage": tage})
+        status, vorschau = self.vorschau_mit_konten({"aktion": "bestellen", "tage": tage})
         t = vorschau["kinder"][0]["tage"][0]
         eingabe = {"anfrage_id": "auftrag-entfernt-1", "aktion": "bestellen", "tage": tage,
                    "bestaetigt": {"aktion": "bestellen", "tage": tage, "summe_cent": vorschau["summe_cent"],
@@ -179,7 +186,7 @@ class Dritte(DienstBasis):
     def test_fehlerhafte_preiseintraege_sind_eingabefehler_kein_serverfehler(self):
         self.abrufen()
         tage = [{"kind": "anna", "datum": "2026-12-07"}]
-        _, vorschau = self.dienst.vorschau({"aktion": "bestellen", "tage": tage})
+        _, vorschau = self.vorschau_mit_konten({"aktion": "bestellen", "tage": tage})
         for preise in ([None], [{"kind": ["anna"], "datum": "2026-12-07", "preis_cent": 380}],
                        [{"kind": "anna", "datum": 5, "preis_cent": 380}], ["x"]):
             eingabe = {"anfrage_id": "auftrag-preise-1", "aktion": "bestellen", "tage": tage,
@@ -314,7 +321,7 @@ class Siebte(DienstBasis):
 class Achte(DienstBasis):
     def test_vorschau_prueft_die_gemerkte_kontozuordnung(self):
         self.abrufen()
-        gemerkt = {k: buchen_modul.konto_stand(self.dienst.speicher.mensamax_kennzeichen(), [k]) for k in ("anna", "ben")}
+        gemerkt = self.konten()  # beim Ankreuzen aus der öffentlichen Übersicht gemerkt
         tage = [{"kind": "anna", "datum": "2026-12-07"}, {"kind": "ben", "datum": "2026-12-07"}]
         self.assertEqual(self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": gemerkt})[0], HTTPStatus.OK)
         self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
@@ -323,6 +330,32 @@ class Achte(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT)
         self.assertEqual(antwort["verworfen"], ["anna"])
         self.assertEqual(self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": {"anna": 5}})[0], HTTPStatus.BAD_REQUEST)
+        self.assertEqual(self.dienst.vorschau({"aktion": "bestellen", "tage": tage})[0], HTTPStatus.BAD_REQUEST)  # ohne Zuordnung nie
+        self.assertEqual(self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": {"ben": gemerkt["ben"]}})[0],
+                         HTTPStatus.BAD_REQUEST)  # sie muss für jedes gewählte Kind da sein
+
+
+class Neunte(DienstBasis):
+    def test_ungeklaerte_manuelle_buchung_bleibt_auch_nach_kontowechsel_unklar(self):
+        self.abrufen()
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}  # Nachlesen schlägt fehl: Ausgang unklar
+        status, antwort = self.bestellen(("anna", MONTAG), kennung="auftrag-unklar-1")
+        self.assertEqual([z["kind"] for z in antwort["unklar"]], ["anna"])
+        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                    "benutzer": "anna-neu", "kennwort": "neues-kennwort"})
+        _, spaeter = self.dienst.auftrag_status("auftrag-unklar-1")
+        self.assertEqual([z["kind"] for z in spaeter["ergebnis"]["unklar"]], ["anna"])
+        self.assertEqual(spaeter["ergebnis"]["nicht_gebucht"], [])
+
+    def test_automatikpraefix_ist_unabhaengig_von_der_schreibweise_reserviert(self):
+        tage = [{"kind": "anna", "datum": "2026-12-07"}]
+        eingabe = {"anfrage_id": "AUTO-2026-12-07", "aktion": "bestellen", "tage": tage, "bestaetigt": {}}
+        self.assertEqual(self.dienst.bestellen(eingabe)[0], HTTPStatus.BAD_REQUEST)
+        self.assertEqual(self.dienst.auftrag_status("Auto-2026-12-07")[0], HTTPStatus.BAD_REQUEST)
+        self.dienst.speicher.bestellanfrage_speichern("AUTO-2026-12-07", {"gebucht": []}, JETZT)  # schon früher gespeichert
+        self.dienst.speicher.bestellanfrage_speichern("auto-2026-12-07", {"gebucht": []}, JETZT)
+        kennungen = [k for k, _, _ in self.dienst.speicher.bestellanfragen("auto-", 10)]
+        self.assertEqual(kennungen, ["auto-2026-12-07"])
 
 
 class Kinder(DienstBasis):
