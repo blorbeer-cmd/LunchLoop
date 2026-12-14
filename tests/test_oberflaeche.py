@@ -593,6 +593,63 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#bestellen").click()
         seite.get_by_role("button", name="1 Essen bestellen").wait_for()
 
+    def test_laufzeiten_erscheinen_in_berliner_zeit_in_jeder_browserzeitzone(self):
+        kontext = self.browser.new_context(viewport=BREITEN["pc"], timezone_id="America/New_York")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(self.app.startadresse())
+        self.assertIn("06:30", seite.evaluate("zeit('2026-12-07T06:30+01:00')"))
+
+    def test_kennwort_wird_bei_jedem_schliessen_des_fensters_geleert(self):
+        seite = self.seite("pc")
+        for schliessen in (lambda: seite.keyboard.press("Escape"), lambda: seite.get_by_role("button", name="Fenster schließen").click(),
+                           lambda: seite.get_by_role("button", name="Abbrechen").click()):
+            seite.get_by_role("link", name="Kinder").click()
+            seite.locator("#kind-neu").click()
+            seite.locator('input[name="kennwort"]').fill("erfundenes-kennwort")
+            schliessen()
+            seite.wait_for_function("() => !document.querySelector('#fenster').open && document.querySelector('#fenster input[name=kennwort]').value === ''")
+
+    def test_alte_antwort_ueberschreibt_nach_dem_neuladen_nichts(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
+        self.assertEqual(status.text_content(), "Nicht bestellt")
+        gehalten = []
+
+        def halten(route):
+            if not gehalten:
+                gehalten.append((route, route.fetch()))
+            else:
+                route.continue_()
+
+        seite.route("**/api/uebersicht*", halten)
+        seite.evaluate("(() => { window.erste = statusZeilenAktualisieren(); })()")
+        for _ in range(100):
+            if gehalten:
+                break
+            seite.wait_for_timeout(50)
+        self.assertTrue(gehalten)
+        self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)
+        seite.evaluate("neuLaden()")
+        seite.get_by_text("Stand unbekannt").first.wait_for()
+        route, antwort = gehalten[0]
+        route.fulfill(response=antwort)
+        seite.evaluate("window.erste")
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
+        seite.unroute_all(behavior="ignoreErrors")
+
+    def test_entfernen_loescht_kein_inzwischen_gewechseltes_konto(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Entfernen").first.click()
+        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                    "benutzer": "anna-ersatz", "kennwort": "ersatz"})  # in einem zweiten Fenster gewechselt
+        seite.get_by_role("dialog").get_by_role("button", name="Entfernen").click()
+        seite.get_by_text("inzwischen geändert").wait_for()
+        self.assertEqual([k["benutzer"] for k in self.dienst.kinder_json() if k["id"] == "anna"], ["anna-ersatz"])
+
     def test_ohne_kind_fuehrt_die_startseite_zur_einrichtung(self):
         seite = self.seite("handy")
         seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()
