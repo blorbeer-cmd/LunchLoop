@@ -534,3 +534,16 @@ class Elfte(DienstBasis):
         self.assertIn("anna", [k["id"] for k in self.dienst.kinder_json()])
         self.assertEqual(self.dienst.kind_entfernen("anna")[0], HTTPStatus.OK)
         self.assertEqual(self.dienst.geheim().werte.get("anna"), None)
+
+    def test_bearbeiten_mit_veralteter_zuordnung_wird_abgelehnt_und_aendert_nichts(self):
+        alt = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]["zuordnung"]
+        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                    "benutzer": "anna-ersatz", "kennwort": "neu"})  # in einem anderen Fenster gewechselt
+        status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna B.", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                                "benutzer": "anna-test", "zuordnung": alt})
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
+        self.assertEqual((anna["name"], anna["benutzer"]), ("Anna", "anna-ersatz"))
+        status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna B.", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                                "benutzer": "anna-ersatz", "zuordnung": anna["zuordnung"]})
+        self.assertEqual(status, HTTPStatus.OK)
