@@ -251,6 +251,79 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("nur 3 von 4 angezeigten Wochen").first.wait_for()
         self.assertTrue(anfragen and json.loads(anfragen[0])["wochen"] == 3)
 
+    def test_zum_inhalt_springen_behaelt_die_ansicht(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Automatik").click()
+        seite.locator("#auto-speichern").wait_for()
+        seite.locator(".skip").focus()
+        seite.keyboard.press("Enter")
+        self.assertEqual(seite.evaluate("location.hash"), "#/automatik")
+        self.assertTrue(seite.evaluate("document.activeElement.id === 'inhalt'"))
+        self.assertEqual(seite.locator("#auto-speichern").count(), 1)
+
+    def test_ladefehler_der_uebersicht_macht_zeilen_unbekannt_und_haelt_den_fokus(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#zr-von").focus()
+        status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
+        self.assertEqual(status.text_content(), "Nicht bestellt")
+        seite.route("**/api/uebersicht*", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.evaluate("statusZeilenAktualisieren()")
+        seite.get_by_text("Stand unbekannt").first.wait_for()
+        self.assertEqual(status.text_content(), "Stand unbekannt")
+        self.assertTrue(seite.evaluate("document.activeElement.id === 'zr-von'"))
+
+    def test_aktualisierung_ersetzt_auch_den_preis(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        zeile = seite.locator('[data-zeile="anna|2026-12-07"]')
+        self.assertIn("€", zeile.locator(".preis").text_content())
+
+        def anderer_preis(route):
+            daten = route.fetch().json()
+            for kind in daten["kinder"]:
+                for t in kind["tage"]:
+                    if t["datum"] == "2026-12-07":
+                        t["gericht"], t["preis_cent"] = "Neues Gericht", 460
+            route.fulfill(status=200, body=json.dumps(daten), content_type="application/json")
+
+        seite.route("**/api/uebersicht*", anderer_preis)
+        seite.evaluate("statusZeilenAktualisieren()")
+        seite.get_by_text("4,60 €").first.wait_for()
+        self.assertEqual(zeile.locator(".gericht").text_content(), "Neues Gericht")
+        self.assertEqual(zeile.locator(".preis").text_content(), " · 4,60 €")
+
+    def test_ladefehler_in_den_meldungen_wird_nicht_als_leer_angezeigt(self):
+        seite = self.seite("handy")
+        seite.route("**/api/protokoll", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.get_by_role("link", name="Meldungen").click()
+        seite.get_by_text("Die letzten Abrufe konnten nicht geladen werden").wait_for()
+        self.assertEqual(seite.get_by_text("Noch keine Abrufe").count(), 0)
+        seite.unroute("**/api/protokoll")
+        seite.route("**/api/status", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.get_by_role("button", name="Erneut laden").click()
+        seite.get_by_text("Die Meldungen konnten nicht geladen werden").wait_for()
+        self.assertEqual(seite.get_by_text("Keine offenen Meldungen").count(), 0)
+
+    def test_abrufbare_wochen_zaehlen_kalendertage_beim_sommerzeitwechsel(self):
+        self.kinder_anlegen()
+        kontext = self.browser.new_context(viewport=BREITEN["pc"], timezone_id="Europe/Berlin")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.set_default_timeout(8000)
+        anfragen = []
+        seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
+        seite.route("**/api/abruf", lambda route: route.fulfill(status=200, body=json.dumps({"zustand": "fertig", "text": "ok"}),
+                                                                content_type="application/json"))
+        seite.goto(self.app.startadresse())
+        seite.locator("#abrufen").wait_for()
+        seite.evaluate("zustand.status.abrufbar_bis = '2026-03-30'; zustand.von = '2026-03-23'; zustand.wochen = 2")
+        seite.evaluate("abrufen()")
+        seite.get_by_text("ok").first.wait_for()
+        self.assertEqual(json.loads(anfragen[0])["wochen"], 2)
+
     def test_unklarer_ausgang_wird_nachgelesen_nie_als_nichts_gesendet(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
