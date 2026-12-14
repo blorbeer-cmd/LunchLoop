@@ -266,6 +266,12 @@ class Dienst:
                 if kennwort:
                     self.geheim().schreiben(konto.geheimnis, kennwort)
                 self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage)
+                if alt is not None and alt.geheimnis != konto.geheimnis \
+                        and not any(k.geheimnis == alt.geheimnis for k in self.speicher.mensamax_stand()[0]):
+                    try:  # Kontowechsel: das Kennwort des nicht mehr verwendeten Kontos bleibt nicht im Anmeldespeicher
+                        self.geheim().loeschen(alt.geheimnis)
+                    except geheim_modul.GeheimFehler:
+                        pass
         except (ValueError, KontoFehler, geheim_modul.GeheimFehler) as problem:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
@@ -342,7 +348,7 @@ class Dienst:
         finally:
             with self._laufend_sperre:
                 versuche = self._laufend[anfrage_id]
-                versuche.remove(versuch)
+                versuche[:] = [v for v in versuche if v is not versuch]  # nach Identität, nie den ersten wertgleichen Eintrag
                 if not versuche:
                     del self._laufend[anfrage_id]
 
@@ -837,6 +843,7 @@ class Dienst:
             if not konten_liste:
                 raise abruf_modul.AbrufFehler("Es ist kein Kind mit MensaMax-Konto angelegt.")
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as problem:
+            self._abruf_fehler_eintragen([ziel], None, self.jetzt(), str(problem))  # der alte Stand der Zielwoche gilt nicht mehr
             return aufgeben(str(problem)) if letzter else spaeter(str(problem))
         anbieter = self.anbieter.als_parameter()
         try:
