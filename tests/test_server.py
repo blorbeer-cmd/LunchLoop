@@ -108,6 +108,13 @@ class Server(unittest.TestCase):
         self.assertEqual(self.anfrage("GET", "/../server.py")[0], 404)
         self.assertEqual(self.anfrage("PUT", "/api/kinder", {"x": "a" * 70000})[0], 413)
 
+    def test_darstellung_wird_im_dienst_gespeichert_und_geprueft(self):
+        self.assertEqual(self.anfrage("GET", "/api/status")[1]["darstellung"], "system")
+        self.assertEqual(self.anfrage("PUT", "/api/darstellung", {"wert": "dunkel"})[0], 200)
+        self.assertEqual(self.anfrage("GET", "/api/status")[1]["darstellung"], "dunkel")
+        self.assertEqual(self.anfrage("PUT", "/api/darstellung", {"wert": "bunt"})[0], 400)
+        self.assertEqual(self.anfrage("PUT", "/api/darstellung", {})[0], 400)
+
     def test_startmeldung_enthaelt_kein_token(self):
         from lunchloop.__main__ import startmeldung
         self.assertNotIn(self.app.token, startmeldung(self.app.port))

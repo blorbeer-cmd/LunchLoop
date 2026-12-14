@@ -301,7 +301,17 @@ class Dienst:
         pause = self.speicher.seitencheck_laden()
         return {"kinder": self.kinder_json(), "seitencheck": pause, "hinweise": self.speicher.hinweise(),
                 "abruf": self.abruf_status()[1], "automatik": self.automatik_als_json(), "einstellungen": self.einstellungen_json(),
-                "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds")}
+                "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds"),
+                "darstellung": self.speicher.darstellung_laden(),
+                "abrufbar_bis": (mensamax.montag(regeln.lokal(self.jetzt()).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)).isoformat()}
+
+    def darstellung_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
+        wert = eingabe.get("wert") if isinstance(eingabe, dict) and set(eingabe) == {"wert"} else None
+        try:
+            self.speicher.darstellung_speichern(wert)
+        except ValueError as problem:
+            return fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        return antwort(HTTPStatus.OK, {"darstellung": wert})
 
     def protokoll(self) -> list[dict]:
         return self.speicher.protokoll(50)
