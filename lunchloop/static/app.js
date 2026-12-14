@@ -105,7 +105,11 @@ function fensterOeffnen(titel, ...inhalt) {
 /* --- Essen: Wochenübersicht und Bestellen ------------------------------------------------------------------------- */
 async function ansichtWoche(ziel) {
   const r = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
-  if (!r.ok) { ziel.replaceChildren(el("p", {klasse: "meldung schlecht"}, r.daten.fehler)); return; }
+  if (!r.ok) {
+    if (r.status === 400) { zustand.von = null; zustand.zrBis = null; }  // ein abgelehnter Start bleibt nicht gespeichert
+    ziel.replaceChildren(el("p", {klasse: "meldung schlecht"}, r.daten.fehler), el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden"));
+    return;
+  }
   const u = r.daten;
   zustand.von = u.von;
   const kopf = el("section", {klasse: "karte"},
@@ -221,6 +225,7 @@ function zeitraumKarte(kinder) {
     const abgelehnt = (text) => { meldung.hidden = false; meldung.textContent = text; };  // Eingaben bleiben zur Korrektur stehen
     meldung.hidden = true;
     if (!von.value || !bis.value || bis.value < von.value) { abgelehnt("Bitte Beginn und Ende angeben (Ende nicht vor Beginn)."); return; }
+    if (von.value < "2020-01-01" || bis.value > "2100-12-20") { abgelehnt("Bitte einen Zeitraum zwischen dem 01.01.2020 und dem 20.12.2100 wählen."); return; }
     const montagVon = new Date(von.value + "T12:00:00"); montagVon.setDate(montagVon.getDate() - ((montagVon.getDay() + 6) % 7));
     const montagBis = new Date(bis.value + "T12:00:00"); montagBis.setDate(montagBis.getDate() - ((montagBis.getDay() + 6) % 7));
     const wochen = Math.round(kalendertage(montagVon, montagBis) / 7) + 1;
@@ -255,8 +260,8 @@ function kindKarte(kind) {
         if (e.target.checked) { zustand.auswahl.add(schluessel); auswahlMerken(kind); } else zustand.auswahl.delete(schluessel);
         auswahlAktualisieren();
       }});
-    return el("div", {klasse: "tag", "data-zeile": schluessel}, box,
-      el("div", {}, el("span", {klasse: "datum"}, datumKurz(t.datum)), " ", el("span", {klasse: "gericht"}, t.keine_ausgabe || t.gericht || ""), el("span", {klasse: "muted small preis"}, t.preis_cent != null ? " · " + euro(t.preis_cent) : "")),
+    return el("div", {klasse: "tag", "data-zeile": schluessel}, el("label", {klasse: "tag-wahl"}, box,
+      el("div", {}, el("span", {klasse: "datum"}, datumKurz(t.datum)), " ", el("span", {klasse: "gericht"}, t.keine_ausgabe || t.gericht || ""), el("span", {klasse: "muted small preis"}, t.preis_cent != null ? " · " + euro(t.preis_cent) : ""))),
       el("span", {klasse: "status " + t.status}, STATUS_TEXT[t.status] || t.status));
   });
   return el("section", {klasse: "karte", "aria-label": kind.name},
@@ -265,9 +270,8 @@ function kindKarte(kind) {
 }
 
 function woche(tage) {
-  const d = new Date(zustand.von + "T12:00:00");
-  d.setDate(d.getDate() + tage);
-  zustand.von = d.toISOString().slice(0, 10);
+  const [j, m, t] = zustand.von.split("-").map(Number);  // Kalenderdaten durchgängig in UTC, unabhängig von der Zeitzone des Browsers
+  zustand.von = new Date(Date.UTC(j, m - 1, t + tage)).toISOString().slice(0, 10);
   neuLaden();
 }
 
@@ -280,7 +284,7 @@ function abrufText(a) {
 async function abrufen() {
   const knopf = $("#abrufen");
   knopf.disabled = true;
-  const datum = zustand.von || new Date().toISOString().slice(0, 10);
+  const datum = zustand.von || (zustand.status && zustand.status.jetzt || "").slice(0, 10);
   const grenze = zustand.status && zustand.status.abrufbar_bis;  // letzter abrufbarer Montag
   let wochen = zustand.wochen;
   if (grenze) {
@@ -326,7 +330,14 @@ async function vorschau(aktion) {
   }
   const tage = auswahlTage();
   if (!tage.length) { fensterOeffnen("Nichts gewählt", el("p", {}, "Bitte zuerst Tage ankreuzen.")); return; }
-  const r = await api("POST", "vorschau", {aktion, tage});
+  const konten = Object.fromEntries(Object.entries(zustand.auswahlKonto).filter(([id]) => tage.some((t) => t.kind === id)));
+  const r = await api("POST", "vorschau", {aktion, tage, konten});  // der Dienst prüft die beim Ankreuzen gemerkte Zuordnung
+  if (r.status === 409 && r.daten.verworfen) {
+    for (const id of r.daten.verworfen) auswahlVerwerfen(id);
+    fensterOeffnen("Auswahl verworfen", el("p", {}, r.daten.fehler));
+    neuLaden();
+    return;
+  }
   if (!r.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)); return; }
   const v = r.daten;
   const verb = aktion === "bestellen" ? "bestellen" : "abbestellen";
@@ -571,6 +582,13 @@ async function neuLadenEinmal() {
 }
 
 window.addEventListener("hashchange", neuLaden);
+// Beim Schließen eines Fensters (Vorschau, Ergebnis …) den Essensstand sofort abgleichen: Der Timer überspringt offene Fenster.
+$("#fenster").addEventListener("close", async () => {
+  const inWoche = (location.hash || "#/woche").startsWith("#/woche");
+  if (!inWoche || !document.querySelector("[data-zeile]")) return;
+  if (!await statusLaden()) { zeilenUnbekannt(); return; }
+  if (!await statusZeilenAktualisieren() && !document.activeElement.closest("details[open]")) neuLaden();
+});
 // „Zum Inhalt“ fokussiert nur den Inhalt und ändert die Adresse nicht (sonst deutete der Router „#inhalt“ als Ansicht).
 document.querySelector(".skip").addEventListener("click", (e) => { e.preventDefault(); $("#inhalt").focus(); });
 (async () => {
