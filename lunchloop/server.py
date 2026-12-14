@@ -9,14 +9,14 @@ import json
 import mimetypes
 import secrets
 import threading
-from datetime import date
+from datetime import date, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import regeln
-from .dienst import Dienst, antwort, fehler
+from .dienst import ERSTES_DATUM, LETZTES_DATUM, Dienst, antwort, fehler
 
 STATISCH = Path(__file__).parent / "static"
 MAX_KOERPER = 64 * 1024
@@ -176,10 +176,16 @@ def handler_bauen(app: Anwendung):
                 if muster == ("GET", "status"):
                     return antwort(HTTPStatus.OK, dienst.status())
                 if muster == ("GET", "uebersicht"):
-                    von = _datum(abfrage.get("von", [None])[0]) or regeln.lokal(dienst.jetzt()).date()
                     wochen = _ganzzahl(abfrage.get("wochen", ["1"])[0], 1, 8)
                     if wochen is None:
                         return fehler(HTTPStatus.BAD_REQUEST, "Bitte 1 bis 8 Wochen angeben.")
+                    angegeben = abfrage.get("von", [None])[0]
+                    if angegeben is None:
+                        von = regeln.lokal(dienst.jetzt()).date()
+                    else:  # ein angegebenes Datum wird geprüft, nie stillschweigend durch heute ersetzt
+                        von = _datum(angegeben)
+                        if von is None or not ERSTES_DATUM <= von <= LETZTES_DATUM - timedelta(days=7 * (wochen + 1)):
+                            return fehler(HTTPStatus.BAD_REQUEST, "Bitte ein gültiges Datum im Format JJJJ-MM-TT angeben.")
                     return antwort(HTTPStatus.OK, dienst.uebersicht(von, wochen))
                 if muster == ("PUT", "darstellung"):
                     return dienst.darstellung_speichern(eingabe)

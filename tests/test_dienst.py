@@ -272,6 +272,24 @@ class Fuenfte(DienstBasis):
         self.assertEqual(self.dienst.geheim().werte, {})
 
 
+class Sechste(DienstBasis):
+    def test_uebersicht_liest_offene_auftraege_vor_den_essensdaten(self):
+        self.abrufen()
+        laufend = self.dienst.auftrag_laufend("auftrag-rennen-1", [("anna", MONTAG)])
+        laufend.__enter__()
+        original = self.dienst.speicher.daten
+
+        def daten_dann_auftrag_beendet():
+            stand = original()  # alter Stand ...
+            laufend.__exit__(None, None, None)  # ... und der Auftrag endet danach
+            return stand
+
+        with patch.object(self.dienst.speicher, "daten", daten_dann_auftrag_beendet):
+            uebersicht = self.dienst.uebersicht(MONTAG)
+        anna = next(k for k in uebersicht["kinder"] if k["id"] == "anna")
+        self.assertEqual(next(t["status"] for t in anna["tage"] if t["datum"] == MONTAG.isoformat()), "unbekannt")
+
+
 class Kinder(DienstBasis):
     def kind(self, **felder):
         eingabe = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}
