@@ -243,6 +243,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator("#wochenzahl").select_option("4")
+        seite.evaluate("neuLaden()")  # wartet, bis der Neuaufbau der Ansicht durch ist (sonst setzt er „von“ danach zurück)
         anfragen = []
         seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
         self.assertEqual(seite.evaluate("zustand.status.abrufbar_bis"), "2027-01-25")  # letzte abrufbare Woche laut Dienst
@@ -373,6 +374,43 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("link", name="Essen").click()
         seite.locator('[data-zeile="anna|2026-12-07"] .status').wait_for()
         self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
+
+    def test_zeitraum_laesst_eingaben_bei_einem_fehler_zur_korrektur_stehen(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#zr-von").fill("2026-12-10")
+        seite.locator("#zr-bis").fill("2026-12-08")
+        seite.locator("#zeitraum input[type=checkbox]").first.uncheck()
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("Ende nicht vor Beginn").wait_for()
+        self.assertEqual(seite.locator("#zr-von").input_value(), "2026-12-10")
+        self.assertEqual(seite.locator("#zr-bis").input_value(), "2026-12-08")
+        self.assertFalse(seite.locator("#zeitraum input[type=checkbox]").first.is_checked())
+
+    def test_auswahl_verfaellt_bei_geaendertem_konto_auch_aus_einem_anderen_fenster(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-zeile="anna|2026-12-07"] input[type=checkbox]').check()
+        status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                                "benutzer": "anna-neu", "kennwort": "neues-kennwort"})  # Konto im zweiten Fenster gewechselt
+        self.assertEqual(status, 200)
+        seite.locator("#bestellen").click()
+        seite.get_by_text("Auswahl verworfen").wait_for()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_abgelehnter_abruf_mit_statusfehler_zeigt_unbekannt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
+        self.assertEqual(status.text_content(), "Nicht bestellt")
+        seite.route("**/api/abruf", lambda route: route.fulfill(status=409, body=json.dumps({"fehler": "Nein."}), content_type="application/json"))
+        seite.route("**/api/status", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.locator("#abrufen").click()
+        seite.get_by_text("Stand unbekannt").first.wait_for()
+        self.assertEqual(status.text_content(), "Stand unbekannt")
+        self.assertEqual(seite.evaluate("getComputedStyle(document.querySelector('.tag .status')).opacity"), "1")
 
     def test_unklarer_ausgang_wird_nachgelesen_nie_als_nichts_gesendet(self):
         self.kinder_anlegen()

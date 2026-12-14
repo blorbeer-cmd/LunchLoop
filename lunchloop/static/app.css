@@ -90,7 +90,7 @@ dialog .kopf { display: flex; justify-content: space-between; align-items: start
 
 .darstellung { margin-left: auto; }
 .darstellung select, #wochenzahl { min-height: var(--touch); padding: 0 var(--space-2); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); }
-.ohneverbindung .tag .status { opacity: 0.5; }
+.ohneverbindung .tag .status { font-style: italic; }  /* volle Deckkraft: der Text braucht 4,5:1 */
 details.karte summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; }
 .auswahlliste ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); }
 .auswahlliste summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; }
