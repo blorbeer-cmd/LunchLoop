@@ -892,7 +892,8 @@ class Dienst:
                     kinder = [k.kind for k in konten_liste]
                     vorschau = ansicht.bestell_vorschau(daten, automatik_modul.paare(daten, kinder, ziel), jetzt, self.einstellungen,
                                                         "bestellen", echt=True)
-                    offen = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)} | self.laufende_paare()
+                    # Nur gespeicherte offene Buchungen: eine manuelle Bestellung, die noch auf die Browsersperre wartet, verdrängt keinen Tag
+                    offen = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)}
                     automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen, daten, pause=pause)
                     auswahl = ansicht.bestell_auswahl(vorschau)[0]
                 betroffen = sorted((kind, date.fromisoformat(tag)) for kind, tag in auswahl)
@@ -963,6 +964,9 @@ class Dienst:
                     neu_unbekannt = True
                 elif eintrag["status"] == regeln.BESTELLT:
                     ueber.append({**zeile, "grund": "schon bestellt"})
+            if neu_unbekannt:  # ein Tag steht nie zugleich unter „Stand unbekannt“ und „nicht gebucht“
+                paare = {(z["kind"], z["datum"]) for z in unbekannt}
+                ergebnis["nicht_gebucht"] = [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) not in paare]
             gesendet = sum(1 for b in zeilen if b["gesendet"])
             bestaetigt = sum(1 for b in zeilen if b["zustand"] == "bestaetigt")
             wiederholen = bool(zeilen) and gesendet == 0 and (neu_unbekannt or konfig_geaendert) and not letzter
