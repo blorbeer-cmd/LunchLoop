@@ -250,7 +250,7 @@ class Dienst:
                 andere = tuple(k for k in self.speicher.mensamax_stand()[0] if k.kind != kind)
                 konto = konto_pruefen(kind, eingabe["projekt"], eingabe["einrichtung"], eingabe["benutzer"], andere)
                 vorhanden = {k["id"]: k for k in self.speicher.kinder()}.get(kind)
-                if vorhanden is not None and "zuordnung" not in eingabe:  # Bearbeiten braucht die Kennung des geöffneten Stands
+                if vorhanden is not None and "zuordnung" not in eingabe and eingabe.get("neu") is not True:  # Bearbeiten braucht die Kennung des geöffneten Stands
                     return fehler(HTTPStatus.BAD_REQUEST, "Bitte die Kennung des bearbeiteten Kontos angeben (Kinderliste neu laden).")
                 if "zuordnung" in eingabe and (not isinstance(eingabe["zuordnung"], str) or vorhanden is None
                                                or self.speicher.mensamax_zuordnungen().get(kind) != eingabe["zuordnung"]):
