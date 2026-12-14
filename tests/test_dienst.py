@@ -465,6 +465,14 @@ class Automatik(DienstBasis):
         self.assertEqual([z["kind"] for z in ergebnis["unklar"]], ["ben"])
         self.assertEqual([z["kind"] for z in ergebnis["nicht_gebucht"]], ["anna"])
 
+    def test_ausgabe_nennt_einen_schon_bestellten_tag_nur_einmal(self):
+        anna = {"kind": "anna", "name": "Anna", "datum": MONTAG.isoformat(), "titel": "Montag", "grund": "nicht gesendet"}
+        self.dienst.speicher.bestellanfrage_ersetzen("auto-2026-12-07", {"uebersprungen": [{**anna, "grund": "schon bestellt"}],
+                                                                         "nicht_gebucht": [anna], "gebucht": [], "lauf_fertig": True}, JETZT)
+        ergebnis = self.dienst.automatik_als_json()["ergebnisse"][0]
+        self.assertEqual([z["kind"] for z in ergebnis["uebersprungen"]], ["anna"])
+        self.assertEqual(ergebnis["nicht_gebucht"], [])
+
     def test_wartende_manuelle_bestellung_verdraengt_keinen_tag_aus_der_automatik(self):
         montag = JETZT.replace(day=7, hour=7)
         self.dienst.jetzt_fest = montag
@@ -503,3 +511,26 @@ class Automatik(DienstBasis):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Elfte(DienstBasis):
+    def test_manuelle_bestellung_nennt_einen_ungelesenen_tag_als_unbekannt_nicht_als_nicht_gebucht(self):
+        self.abrufen()
+        self.anbieter.bestellt = {("anna", MONTAG)}  # inzwischen anderweitig bestellt
+        self.anbieter.seitenfehler_kinder = {"anna"}  # die Wochenseite ist beim Ausführen nicht lesbar
+        status, ergebnis = self.bestellen(("anna", MONTAG))
+        self.assertEqual(status, HTTPStatus.CREATED)
+        self.assertEqual(ergebnis["nicht_gebucht"], [])
+        self.assertEqual([z["kind"] for z in ergebnis["unklar"]], ["anna"])
+        spaeter = self.dienst.auftrag_status("auftrag-0001")[1]["ergebnis"]  # auch die spätere Auftragsabfrage
+        self.assertEqual(spaeter["nicht_gebucht"], [])
+        self.assertEqual([z["kind"] for z in spaeter["unklar"]], ["anna"])
+
+    def test_scheitert_das_loeschen_des_kennworts_bleibt_das_kind_und_es_laesst_sich_wiederholen(self):
+        with patch.object(self.dienst.geheim(), "loeschen", side_effect=geheim.GeheimFehler("Anmeldespeicher nicht änderbar.")):
+            status, antwort = self.dienst.kind_entfernen("anna")
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertIn("nicht entfernt", antwort["fehler"])
+        self.assertIn("anna", [k["id"] for k in self.dienst.kinder_json()])
+        self.assertEqual(self.dienst.kind_entfernen("anna")[0], HTTPStatus.OK)
+        self.assertEqual(self.dienst.geheim().werte.get("anna"), None)
