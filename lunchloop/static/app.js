@@ -3,7 +3,7 @@
 
 const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt"};
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
-const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2};
+const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0};
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, eigenschaften = {}, ...kinder) {
@@ -96,6 +96,7 @@ async function statusLaden() {
 /* --- Fenster ------------------------------------------------------------------------------------------------------ */
 function fensterOeffnen(titel, ...inhalt) {
   const f = $("#fenster");
+  zustand.dialogNr += 1;
   f.replaceChildren(el("div", {klasse: "kopf"}, el("h2", {id: "fenster-titel"}, titel),
     el("button", {klasse: "schliessen", type: "button", "aria-label": "Fenster schließen", onclick: () => f.close()}, "×")), ...inhalt);
   if (!f.open) f.showModal();
@@ -147,15 +148,18 @@ function zeilenUnbekannt() {
 
 /* Statuszeilen an Ort und Stelle aktualisieren (Eingaben, Fokus und offene Formulare bleiben unberührt). */
 async function statusZeilenAktualisieren() {
+  const nr = ++zustand.zeilenNr;
   const r = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
+  if (nr !== zustand.zeilenNr) return true;  // eine neuere Abfrage läuft oder ist fertig: diese späte Antwort wird verworfen
   if (!r.ok) { zeilenUnbekannt(); return false; }
   let abweichung = auswahlPruefen(r.daten.kinder).length > 0;  // geändertes oder entferntes Konto: Ansicht neu aufbauen
   const bekannt = new Set(r.daten.kinder.map((k) => k.id));
   if ([...document.querySelectorAll("[data-guthaben]")].some((e) => !bekannt.has(e.dataset.guthaben))) abweichung = true;
+  if (document.querySelector("[data-zeile]") && r.daten.kinder.some((k) => !document.querySelector(`[data-guthaben="${CSS.escape(k.id)}"]`))) abweichung = true;  // neues Kind
   for (const kind of r.daten.kinder) {
     for (const t of kind.tage) {
       const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
-      if (!zeile) { if (t.status === "bestellt") abweichung = true; continue; }
+      if (!zeile) { if (t.status === "bestellt" || (t.gewaehlt && t.datum >= (zustand.status && zustand.status.jetzt || "").slice(0, 10))) abweichung = true; continue; }
       const status = zeile.querySelector(".status");
       status.className = "status " + t.status;
       status.textContent = STATUS_TEXT[t.status] || t.status;
@@ -357,35 +361,50 @@ async function vorschau(aktion) {
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
 }
 
-async function auftragNachlesen(id, versuch = 0) {
+async function auftragNachlesen(id, ctx, versuch = 0) {
   const s = await api("GET", "auftrag/" + encodeURIComponent(id));
-  if (s.ok && s.daten.status === "fertig") { ergebnisZeigen(s.daten.ergebnis); return true; }
-  if (versuch < 10) { await new Promise((fertig) => setTimeout(fertig, 2000)); return auftragNachlesen(id, versuch + 1); }
+  if (s.ok && s.daten.status === "fertig") { ergebnisAnzeigen(ctx, () => ergebnisZeigen(s.daten.ergebnis)); return true; }
+  if (versuch < 10) { await new Promise((fertig) => setTimeout(fertig, 2000)); return auftragNachlesen(id, ctx, versuch + 1); }
   return false;
+}
+
+/* Ergebnisfenster nur zeigen, wenn das Fenster der Bestellung noch offen ist; sonst bleibt ein Hinweis (offene Formulare nie überschreiben). */
+function ergebnisAnzeigen(ctx, bauen) {
+  const f = $("#fenster");
+  if (f.open && zustand.dialogNr === ctx.marke) { bauen(); ctx.marke = zustand.dialogNr; return; }
+  let h = $("#ergebnis-hinweis");
+  if (!h) {
+    h = el("div", {id: "ergebnis-hinweis", klasse: "banner", role: "status"});
+    $("#banner").after(h);
+  }
+  h.replaceChildren(el("span", {}, "Eine Bestellung ist fertig. "),
+    el("button", {klasse: "knopf", type: "button", onclick: () => { h.remove(); if ($("#fenster").open) $("#fenster").close(); bauen(); }}, "Ansehen"));
+  h.hidden = false;
 }
 
 async function senden(v, aktion, tage, gewaehlt, knopf) {
   knopf.disabled = true;
   knopf.textContent = "Wird gesendet …";
+  const ctx = {marke: zustand.dialogNr};
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const r = await api("POST", "bestellen", {anfrage_id: id, aktion, tage,
     bestaetigt: {aktion: v.aktion, tage: gewaehlt.map(({kind, datum}) => ({kind, datum})), summe_cent: v.summe_cent, preise: gewaehlt, konto_stand: v.konto_stand}});
   const sicherNichtGesendet = !r.ok && r.status >= 400 && r.status < 500 && !r.daten.gebucht;
   if (!r.ok && !sicherNichtGesendet) {
-    fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "LunchLoop hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen."));
-    const fertig = await auftragNachlesen(id);
-    if (!fertig) fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder LunchLoop später unter „Meldungen“ ansehen. Nicht erneut bestellen."),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
+    ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "LunchLoop hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.")));
+    const fertig = await auftragNachlesen(id, ctx);
+    if (!fertig) ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder LunchLoop später unter „Meldungen“ ansehen. Nicht erneut bestellen."),
+      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")));
     zustand.auswahl.clear();
     await statusLaden();
     neuLaden();
     return;
   }
   if (sicherNichtGesendet) {
-    fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, r.daten.fehler));
+    ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)));
     return;
   }
-  ergebnisZeigen(r.daten);
+  ergebnisAnzeigen(ctx, () => ergebnisZeigen(r.daten));
   zustand.auswahl.clear();
   await statusLaden();
   neuLaden();
