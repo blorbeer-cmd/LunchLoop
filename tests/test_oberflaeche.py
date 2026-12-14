@@ -412,6 +412,73 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(status.text_content(), "Stand unbekannt")
         self.assertEqual(seite.evaluate("getComputedStyle(document.querySelector('.tag .status')).opacity"), "1")
 
+    def test_essensstand_wird_beim_schliessen_der_vorschau_aktualisiert(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator("#bestellen").click()
+        seite.get_by_role("button", name="1 Essen bestellen").wait_for()
+        self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)  # der Abrufstand läuft ab, während der Dialog offen ist
+        seite.get_by_role("button", name="Abbrechen").click()
+        seite.get_by_text("Stand unbekannt").first.wait_for()
+        self.assertEqual(status.text_content(), "Stand unbekannt")
+
+    def test_zeitraum_ausserhalb_der_grenzen_bleibt_korrigierbar(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#zr-von").fill("2019-12-03")
+        seite.locator("#zr-bis").fill("2019-12-05")
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("zwischen dem 01.01.2020").wait_for()
+        self.assertEqual(seite.locator("#zr-von").input_value(), "2019-12-03")
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"]').count(), 1)  # Ansicht unverändert
+
+    def test_essenswahl_hat_eine_antippflaeche_von_mindestens_44_px(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        box = seite.locator('[data-zeile="anna|2026-12-07"] .tag-wahl').bounding_box()
+        self.assertGreaterEqual(box["height"], 44)
+        seite.locator('[data-zeile="anna|2026-12-07"] .datum').click()  # ein Tipp auf das Datum wählt den Tag
+        self.assertTrue(seite.locator('[id="w-anna|2026-12-07"]').is_checked())
+
+    def test_wochenwechsel_rechnet_mit_kalenderdaten_in_jeder_zeitzone(self):
+        self.kinder_anlegen()
+        kontext = self.browser.new_context(viewport=BREITEN["pc"], timezone_id="Pacific/Auckland")
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.set_default_timeout(8000)
+        seite.goto(self.app.startadresse())
+        seite.locator("#abrufen").wait_for()
+        seite.evaluate("zustand.von = '2026-11-30'")
+        seite.evaluate("woche(7)")
+        seite.evaluate("neuLaden()")  # den Neuaufbau abwarten, sonst überschreibt er das nächste Datum
+        self.assertEqual(seite.evaluate("zustand.von"), "2026-12-07")
+        seite.evaluate("woche(-7)")
+        seite.evaluate("neuLaden()")
+        self.assertEqual(seite.evaluate("zustand.von"), "2026-11-30")
+
+    def test_konto_wechsel_zwischen_uebersicht_und_vorschau_wird_vom_dienst_abgelehnt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        wechsel = []
+
+        def alte_uebersicht_dann_wechsel(route):
+            antwort = route.fetch()  # die Übersicht kennt noch das alte Konto ...
+            if not wechsel:
+                wechsel.append(self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt",
+                                                           "einrichtung": "KitaSonne", "benutzer": "anna-neu", "kennwort": "neues-kennwort"}))
+            route.fulfill(response=antwort)  # ... danach wechselt das Konto in einem anderen Fenster
+
+        seite.route("**/api/uebersicht*", alte_uebersicht_dann_wechsel)
+        seite.locator("#bestellen").click()
+        seite.get_by_text("Konto eines gewählten Kindes wurde geändert").wait_for()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        self.assertEqual(self.anbieter.gesendet, [])
+        seite.unroute_all(behavior="ignoreErrors")
+
     def test_unklarer_ausgang_wird_nachgelesen_nie_als_nichts_gesendet(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
