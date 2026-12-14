@@ -290,6 +290,27 @@ class Sechste(DienstBasis):
         self.assertEqual(next(t["status"] for t in anna["tage"] if t["datum"] == MONTAG.isoformat()), "unbekannt")
 
 
+class Siebte(DienstBasis):
+    def test_kind_zwischen_kontenabfrage_und_abruf_setzt_die_automatik_neu_an(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        echt = abruf.mensamax_abrufen
+        neu = {"kind": "carla", "name": "Carla", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "carla-test",
+               "kennwort": "kennwort-carla"}
+
+        def kind_anlegen_dann_abrufen(*args, **kwargs):
+            self.dienst.kind_speichern(neu)  # direkt vor dem Abruf
+            return echt(*args, **kwargs)
+
+        with patch.object(abruf, "mensamax_abrufen", kind_anlegen_dann_abrufen):
+            self.assertEqual(self.dienst.automatik_pruefen(), "spaeter")
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.dienst._auto["naechster_versuch"] = None
+        self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertEqual({k for k, _, _ in self.anbieter.gesendet}, {"anna", "ben", "carla"})
+
+
 class Kinder(DienstBasis):
     def kind(self, **felder):
         eingabe = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}

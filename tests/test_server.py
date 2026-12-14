@@ -96,6 +96,10 @@ class Server(unittest.TestCase):
         for von in ("2026-02-30", "abc", "9999-12-31", "2019-12-31"):
             self.assertEqual(self.anfrage("GET", f"/api/uebersicht?von={von}&wochen=8")[0], 400, von)
         self.assertEqual(self.anfrage("GET", "/api/uebersicht?wochen=2")[0], 200)  # ohne von: die aktuelle Woche
+        for von in ("", "20261203", "2026-1-3"):  # leer oder nicht im Format JJJJ-MM-TT
+            self.assertEqual(self.anfrage("GET", f"/api/uebersicht?von={von}")[0], 400, von)
+        self.assertEqual(self.anfrage("GET", "/api/uebersicht?von=2100-12-20&wochen=1")[0], 200)  # letzte Woche des Zeitraums
+        self.assertEqual(self.anfrage("GET", "/api/uebersicht?von=2100-12-20&wochen=2")[0], 400)  # reicht über den Zeitraum hinaus
 
     def test_kind_entfernen_loescht_kennwort(self):
         self.anfrage("PUT", "/api/kinder", {**KIND, "kennwort": "a"})

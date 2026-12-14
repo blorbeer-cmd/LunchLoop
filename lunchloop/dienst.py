@@ -851,6 +851,7 @@ class Dienst:
         anbieter = self.anbieter.als_parameter()
         try:
             with self.browser_belegen():
+                konten_vorher = self.speicher.mensamax_stand()[0]  # die Zuordnungen, die der Abruf liest
                 meldungen = abruf_modul.mensamax_abrufen(self.speicher, geheim, self.jetzt(), self.kanal, [ziel], anbieter=anbieter)
                 if any("Stand unbekannt" in m for m in meldungen) and not letzter:
                     return spaeter("MensaMax war beim Lesen der Zielwoche nicht vollständig lesbar.")
@@ -869,6 +870,10 @@ class Dienst:
                         return "spaeter"
                     if self.anbieter.als_parameter() != anbieter:  # Adresse oder Menü wurden nach dem Abruf geändert: neu lesen
                         return spaeter(ANBIETER_GEAENDERT, automatik_modul.PAUSE, zaehlt=False)
+                    konten_liste = self.speicher.mensamax_stand()[0]
+                    if konten_liste != konten_vorher:  # Kinder oder Konten änderten sich um den Abruf: erst mit denselben Zuordnungen neu lesen
+                        return spaeter("Kinder oder MensaMax-Konten wurden geändert – es wird neu gelesen, nichts gesendet.",
+                                       automatik_modul.PAUSE, zaehlt=False)
                     jetzt = self.jetzt()
                     konten = self.speicher.mensamax_kennzeichen()
                     daten = self.speicher.daten()
