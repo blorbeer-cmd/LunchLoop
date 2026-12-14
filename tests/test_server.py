@@ -108,6 +108,10 @@ class Server(unittest.TestCase):
         self.assertEqual(self.anfrage("GET", "/../server.py")[0], 404)
         self.assertEqual(self.anfrage("PUT", "/api/kinder", {"x": "a" * 70000})[0], 413)
 
+    def test_startmeldung_enthaelt_kein_token(self):
+        from lunchloop.__main__ import startmeldung
+        self.assertNotIn(self.app.token, startmeldung(self.app.port))
+
     def test_nur_loopback(self):
         self.assertEqual(self.http.server_address[0], "127.0.0.1")
 

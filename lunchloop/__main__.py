@@ -17,11 +17,16 @@ def datenordner() -> Path:
     return ordner
 
 
+def startmeldung(port: int) -> str:
+    """Text für die Konsole. Enthält nie das Sitzungstoken (Konsolen und Logs werden kopiert)."""
+    return f"LunchLoop läuft nur auf diesem PC (Port {port}). Es öffnet sich ein Browserfenster; Strg+C beendet LunchLoop."
+
+
 def main() -> None:
     dienst = Dienst(datenordner(), geheim=geheim.standard())
     dienst.hintergrund_starten()
     http, app, _ = server.starten(dienst, port=int(os.environ.get("LUNCHLOOP_PORT", "0")))
-    print(f"LunchLoop läuft nur auf diesem PC: {app.startadresse()}")
+    print(startmeldung(app.port))
     webbrowser.open(app.startadresse())
     try:
         threading.Event().wait()
