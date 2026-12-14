@@ -28,7 +28,7 @@ function kalendertage(von, bis) {
   // Ganze Kalendertage zwischen zwei Datumsangaben, unabhängig von der Länge der lokalen Tage (Sommerzeitwechsel).
   return Math.round((Date.UTC(bis.getFullYear(), bis.getMonth(), bis.getDate()) - Date.UTC(von.getFullYear(), von.getMonth(), von.getDate())) / 86400000);
 }
-function zeit(iso) { return iso ? new Date(iso).toLocaleString("de-DE", {dateStyle: "short", timeStyle: "short"}) : "–"; }
+function zeit(iso) { return iso ? new Date(iso).toLocaleString("de-DE", {dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin"}) : "–"; }
 
 async function api(methode, pfad, inhalt) {
   let antwort;
@@ -105,7 +105,9 @@ function fensterOeffnen(titel, ...inhalt) {
 
 /* --- Essen: Wochenübersicht und Bestellen ------------------------------------------------------------------------- */
 async function ansichtWoche(ziel) {
+  const nr = ++zustand.zeilenNr;  // gemeinsame Nummerierung mit statusZeilenAktualisieren: nur die jüngste Antwort zählt
   const r = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
+  if (nr !== zustand.zeilenNr) return ansichtWoche(ziel);  // eine jüngere Abfrage hat begonnen: neu lesen statt Älteres zu zeigen
   if (!r.ok) {
     if (r.status === 400) { zustand.von = null; zustand.zrBis = null; }  // ein abgelehnter Start bleibt nicht gespeichert
     ziel.replaceChildren(el("p", {klasse: "meldung schlecht"}, r.daten.fehler), el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden"));
@@ -516,7 +518,8 @@ function kindEntfernen(kind) {
   fensterOeffnen(`${kind.name} entfernen?`, el("p", {}, "Das Konto und das gespeicherte Kennwort werden von diesem PC gelöscht. Bestellungen bei MensaMax bleiben bestehen."), meldung,
     el("div", {klasse: "zeile"},
       el("button", {klasse: "knopf gefahr", type: "button", onclick: async () => {
-        const r = await api("DELETE", "kinder/" + encodeURIComponent(kind.id));
+        const bestaetigt = ["projekt", "einrichtung", "benutzer"].map((n) => `${n}=${encodeURIComponent(kind[n])}`).join("&");  // das bestätigte Konto
+        const r = await api("DELETE", "kinder/" + encodeURIComponent(kind.id) + "?" + bestaetigt);
         if (!r.ok) { meldung.hidden = false; meldung.textContent = r.daten.fehler; return; }
         auswahlVerwerfen(kind.id);
         $("#fenster").close(); await statusLaden(); neuLaden();
@@ -603,6 +606,7 @@ async function neuLadenEinmal() {
 window.addEventListener("hashchange", neuLaden);
 // Beim Schließen eines Fensters (Vorschau, Ergebnis …) den Essensstand sofort abgleichen: Der Timer überspringt offene Fenster.
 $("#fenster").addEventListener("close", async () => {
+  for (const feld of $("#fenster").querySelectorAll('input[type="password"]')) feld.value = "";  // Kennwörter bleiben nie im geschlossenen Fenster
   const inWoche = (location.hash || "#/woche").startsWith("#/woche");
   if (!inWoche || !document.querySelector("[data-zeile]")) return;
   if (!await statusLaden()) { zeilenUnbekannt(); return; }
