@@ -275,14 +275,21 @@ class Dienst:
                 alt = {k.kind: k for k in self.speicher.mensamax_stand()[0]}.get(kind)
                 if not kennwort and (alt is None or alt.geheimnis != konto.geheimnis) and not self.geheim().lesen(konto.geheimnis):
                     raise ValueError("Bitte das Kennwort des MensaMax-Kontos angeben.")
+                neu_geschrieben = False
+                if kennwort:
+                    neu_geschrieben = not self.geheim().lesen(konto.geheimnis)
+                    self.geheim().schreiben(konto.geheimnis, kennwort)
                 if alt is not None and alt.geheimnis != konto.geheimnis \
                         and not any(k.geheimnis == alt.geheimnis for k in self.speicher.mensamax_stand()[0] if k.kind != kind):
-                    try:  # Kontowechsel: erst das alte Kennwort entfernen. Scheitert das, bleibt alles unverändert und lässt sich wiederholen.
+                    try:  # Kontowechsel: das alte Kennwort wird entfernt. Scheitert das, wird alles zurückgenommen und lässt sich wiederholen.
                         self.geheim().loeschen(alt.geheimnis)
                     except geheim_modul.GeheimFehler as problem:
+                        if neu_geschrieben:
+                            try:
+                                self.geheim().loeschen(konto.geheimnis)
+                            except geheim_modul.GeheimFehler:
+                                pass
                         return fehler(HTTPStatus.CONFLICT, f"{problem} Das Konto wurde nicht geändert. Bitte später noch einmal versuchen.")
-                if kennwort:
-                    self.geheim().schreiben(konto.geheimnis, kennwort)
                 self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage)
         except (ValueError, KontoFehler, geheim_modul.GeheimFehler) as problem:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
@@ -401,6 +408,19 @@ class Dienst:
             ergebnis = buchen_modul.ergebnis_erneuern(self.speicher, self.speicher.daten(), anfrage_id, ergebnis, self.jetzt())
         return self._einordnen(anfrage_id, ergebnis)
 
+    @staticmethod
+    def _eindeutig(ergebnis: dict) -> dict:
+        """Ein Kind-Tag steht in genau einer Liste: gebucht vor unklar/Stand unbekannt vor „schon bestellt“ vor „nicht gebucht“."""
+        def paare(*namen):
+            return {(z["kind"], z["datum"]) for name in namen for z in ergebnis.get(name, [])}
+        belegt = paare("gebucht")
+        ergebnis = {**ergebnis, "unklar": [z for z in ergebnis.get("unklar", []) if (z["kind"], z["datum"]) not in belegt]}
+        if "stand_unbekannt" in ergebnis:
+            ergebnis["stand_unbekannt"] = [z for z in ergebnis["stand_unbekannt"] if (z["kind"], z["datum"]) not in belegt]
+        belegt |= paare("unklar", "stand_unbekannt", "uebersprungen")
+        ergebnis["nicht_gebucht"] = [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) not in belegt]
+        return ergebnis
+
     def _einordnen(self, anfrage_id: str, ergebnis: dict) -> dict:
         """Ein Tag, dessen Stand nur in MensaMax zu klären oder nicht lesbar ist, ist nie „nicht gebucht“, sondern „Stand unbekannt“."""
         zeilen = self.speicher.buchungen(anfrage_id)
@@ -416,7 +436,7 @@ class Dienst:
         if verschoben:
             ergebnis = {**ergebnis, "nicht_gebucht": [z for z in ergebnis["nicht_gebucht"] if z not in verschoben],
                         "unklar": list(ergebnis.get("unklar", [])) + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"} for z in verschoben]}
-        return ergebnis
+        return self._eindeutig(ergebnis)
 
     def auftrag_klaeren(self, anfrage_id: str) -> tuple[str, dict | None]:
         """Stand eines Auftrags: ("laeuft", None), ("fertig", Ergebnis) oder ("unbekannt", None). „unbekannt“ ist endgültig: Die
@@ -1062,10 +1082,9 @@ class Dienst:
                     unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
                 else:
                     nicht_gebucht.append(z)
-            ungelesen = {(z["kind"], z["datum"]) for z in unbekannt}
             ueber = erg.get("uebersprungen", [])
-            schon = {(z["kind"], z["datum"]) for z in ueber}  # „schon bestellt“ steht nur einmal im Ergebnis
-            nicht_gebucht = [z for z in nicht_gebucht if (z["kind"], z["datum"]) not in ungelesen | schon]  # nie zugleich „unklar“ und „nicht gebucht“
+            eindeutig = self._eindeutig({"gebucht": erg.get("gebucht", []), "unklar": unbekannt, "nicht_gebucht": nicht_gebucht, "uebersprungen": ueber})
+            unbekannt, nicht_gebucht = eindeutig["unklar"], eindeutig["nicht_gebucht"]  # jeder Kind-Tag steht nur in einer Liste
             ergebnis["ergebnisse"].append({"woche": woche, "stand": erstellt, "fehler": erg.get("fehler"), "gebucht": erg.get("gebucht", []),
                                            "nicht_gebucht": nicht_gebucht, "unklar": unbekannt, "summe_cent": erg.get("summe_cent", 0),
                                            "uebersprungen": ueber})
