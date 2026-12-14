@@ -3,12 +3,13 @@
 Mensahaus wird simuliert, nie angesprochen. Erfundene Daten."""
 
 import tempfile
+import threading
 import unittest
 from datetime import date
 from http import HTTPStatus
 from unittest.mock import patch
 
-from lunchloop import abruf, geheim, mensamax
+from lunchloop import abruf, einstellungen, geheim, mensamax
 from lunchloop.dienst import Dienst
 
 from .hilfen import JETZT
@@ -101,6 +102,62 @@ class Bestellen(DienstBasis):
         self.abrufen()
         self.assertIsNone(self.dienst.automatik_pruefen())
         self.assertEqual(self.anbieter.gesendet, [])
+
+
+class Kinder(DienstBasis):
+    def kind(self, **felder):
+        eingabe = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}
+        return self.dienst.kind_speichern({**eingabe, **felder})
+
+    def test_wochentage_bleiben_beim_aendern_ohne_angabe(self):
+        self.kind(wochentage=["mo"])
+        status, _ = self.kind(kennwort="neues-kennwort")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(next(k for k in self.dienst.speicher.kinder() if k["id"] == "anna")["wochentage"], ["mo"])
+
+    def test_leere_wochentage_werden_abgelehnt_nicht_ersetzt(self):
+        self.kind(wochentage=["mo"])
+        status, antwort = self.kind(wochentage=[])
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertEqual(next(k for k in self.dienst.speicher.kinder() if k["id"] == "anna")["wochentage"], ["mo"])
+
+    def test_abgelehnte_aenderung_laesst_das_kennwort_unberuehrt(self):
+        geheimnis = next(k for k in self.dienst.speicher.mensamax_stand()[0] if k.kind == "anna").geheimnis
+        status, _ = self.kind(name="", kennwort="ueberschrieben")
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertEqual(self.dienst.geheim().lesen(geheimnis), "kennwort-anna")
+
+    def test_anlegen_ueberschreibt_kein_vorhandenes_kind(self):
+        status, _ = self.kind(neu=True, benutzer="anderer", kennwort="x")
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(next(k for k in self.dienst.kinder_json() if k["id"] == "anna")["benutzer"], "anna-test")
+
+    def test_automatik_aenderungen_ueberschreiben_sich_nicht(self):
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450})
+        self.dienst.automatik_speichern({"preis_max_cent": 400})
+        self.dienst.automatik_speichern({"ein": False})
+        self.dienst.automatik_speichern({"wochen_voraus": 3})
+        a = self.dienst.automatik
+        self.assertEqual((a.ein, a.preis_max_cent, a.wochen_voraus), (False, 400, 3))
+
+
+class Staende(DienstBasis):
+    def test_menuewechsel_waehrend_des_abrufs_speichert_nichts(self):
+        alt = self.dienst.anbieter.als_parameter()
+        self.dienst.einstellungen_speichern({"menue": "Mittag Kita"})
+        meldungen = abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG], anbieter=alt)
+        self.assertTrue(all("Stand unbekannt" in m for m in meldungen))
+        self.assertEqual(self.anbieter.lesen_aufrufe, [])
+
+    def test_fehlgeschlagener_abruf_macht_den_alten_stand_unbekannt(self):
+        self.abrufen()
+        vorher = self.dienst.uebersicht(MONTAG)
+        self.assertIn("nicht_bestellt", {t["status"] for k in vorher["kinder"] for t in k["tage"]})
+        with patch.object(self.dienst, "geheim", side_effect=RuntimeError("kaputt")):
+            self.dienst.browser_sperre.acquire()
+            self.dienst._abruf_lauf({"zustand": "laeuft"}, JETZT, [mensamax.montag(date(2026, 11, 30)), MONTAG], None, threading.Event(), 2)
+        nachher = self.dienst.uebersicht(MONTAG)
+        self.assertNotIn("nicht_bestellt", {t["status"] for k in nachher["kinder"] for t in k["tage"] if t["gewaehlt"]})
 
 
 class Automatik(DienstBasis):

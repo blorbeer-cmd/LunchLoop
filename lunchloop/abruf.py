@@ -9,7 +9,7 @@ import importlib.util
 import re
 from datetime import date, datetime, timedelta
 
-from . import mensamax, regeln, seitencheck
+from . import einstellungen as einstellungen_modul, mensamax, regeln, seitencheck
 
 MENSAMAX_WOCHEN = 2  # laufende und nächste Woche (geplanter Abruf)
 MENSAMAX_MAX_WOCHEN_VORAUS = 8
@@ -119,7 +119,13 @@ def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
         start = mensamax.montag(regeln.lokal(jetzt).date())
         wochen = [start + timedelta(days=7 * i) for i in range(MENSAMAX_WOCHEN)]
     # Konten und Zuordnung aus demselben Stand, vor dem Lesen: Eine spätere Änderung verwirft dieses Ergebnis.
-    konten, kennzeichen = speicher.mensamax_stand()
+    with speicher.eine_transaktion():  # Konten, Kennzeichen und Menü aus demselben Stand
+        konten, kennzeichen = speicher.mensamax_stand()
+        aktuell = einstellungen_modul.laden(speicher.einstellungen_laden()).als_parameter()
+    if anbieter is not None and anbieter != aktuell:
+        # Adresse oder Menü wurden geändert, nachdem der Lauf sie gelesen hat: nichts lesen, nichts speichern (nie das alte Menü
+        # mit der Kennung des neuen).
+        return [f"{kind or 'MensaMax'}: Stand unbekannt – Adresse oder Menü wurden geändert. Bitte erneut abrufen."]
     if kind is not None:
         konten = [k for k in konten if k.kind == kind]
     if not konten:
