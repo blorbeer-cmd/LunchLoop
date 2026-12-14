@@ -197,10 +197,10 @@ def handler_bauen(app: Anwendung):
                 if muster == ("PUT", "kinder"):
                     return dienst.kind_speichern(eingabe)
                 if methode == "DELETE" and teile[0] == "kinder" and len(teile) == 2:
-                    erwartet = {n: abfrage.get(n, [None])[0] for n in ("projekt", "einrichtung", "benutzer")}
-                    if not all(erwartet.values()):  # das bestätigte Konto gehört zur Anfrage: nie ein anderes löschen
-                        return fehler(HTTPStatus.BAD_REQUEST, "Bitte Projekt, Einrichtung und Benutzer des bestätigten Kontos angeben.")
-                    return dienst.kind_entfernen(teile[1], erwartet)
+                    zuordnung = abfrage.get("zuordnung", [None])[0]
+                    if not zuordnung:  # die bestätigte Zuordnung gehört zur Anfrage: nie ein anderes Konto löschen
+                        return fehler(HTTPStatus.BAD_REQUEST, "Bitte die Kennung des bestätigten Kontos angeben.")
+                    return dienst.kind_entfernen(teile[1], zuordnung)
                 if muster == ("GET", "einstellungen"):
                     return antwort(HTTPStatus.OK, dienst.einstellungen_json())
                 if muster == ("PUT", "einstellungen"):
