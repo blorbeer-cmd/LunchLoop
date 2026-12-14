@@ -295,9 +295,10 @@ class Dienst:
     def uebersicht(self, von: date, wochen: int = 1) -> dict:
         """Wochenansicht aller Kinder: je Tag Status (bestellt, nicht bestellt, kein Angebot, Stand unbekannt), Gericht, Preis und
         Abrufzeit. Ein Tag mit offenem Auftrag gilt als „Stand unbekannt“, nie als „nicht bestellt“."""
-        daten = self.speicher.daten()
-        jetzt, einst = self.jetzt(), self.einstellungen
-        offen = self.laufende_paare()
+        with self.speicher.eine_transaktion():  # ein Stand: erst die offenen Aufträge, dann Essensdaten und Einstellungen
+            offen = self.laufende_paare()  # ein Auftrag, der danach endet, hat seine Daten schon gespeichert und wird mitgelesen
+            daten = self.speicher.daten()
+            jetzt, einst = self.jetzt(), self.einstellungen
         erster = mensamax.montag(von)
         tage = [erster + timedelta(days=i) for i in range(7 * wochen)]
         kinder = []
