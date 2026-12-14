@@ -242,7 +242,7 @@ class Dienst:
     def kind_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Legt ein Kind mit MensaMax-Konto an oder ändert es. Das Kennwort wird nur geschrieben (leer: unverändert)."""
         if not isinstance(eingabe, dict) or not {"kind", "name", "projekt", "einrichtung", "benutzer"} <= set(eingabe) \
-                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage", "neu"}:
+                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage", "neu", "zuordnung"}:
             return fehler(HTTPStatus.BAD_REQUEST, "Bitte Kürzel, Name, Projekt, Einrichtung und Benutzer angeben.")
         try:
             kind = eingabe["kind"]
@@ -250,6 +250,9 @@ class Dienst:
                 andere = tuple(k for k in self.speicher.mensamax_stand()[0] if k.kind != kind)
                 konto = konto_pruefen(kind, eingabe["projekt"], eingabe["einrichtung"], eingabe["benutzer"], andere)
                 vorhanden = {k["id"]: k for k in self.speicher.kinder()}.get(kind)
+                if "zuordnung" in eingabe and (not isinstance(eingabe["zuordnung"], str) or vorhanden is None
+                                               or self.speicher.mensamax_zuordnungen().get(kind) != eingabe["zuordnung"]):
+                    return fehler(HTTPStatus.CONFLICT, "Das Konto dieses Kindes wurde inzwischen geändert. Bitte die Kinderliste neu laden und erneut bearbeiten.")
                 if eingabe.get("neu") is True and kind in vorhandene_ids(self.speicher):
                     return fehler(HTTPStatus.CONFLICT, "Dieses Kürzel ist schon vergeben. Bitte ein anderes wählen oder das Kind ändern.")
                 if "wochentage" in eingabe:
