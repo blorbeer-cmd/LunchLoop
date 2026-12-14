@@ -128,6 +128,10 @@ def bestaetigte_preise(eingabe) -> dict | None:
     return ergebnis
 
 
+def vorhandene_ids(speicher) -> set[str]:
+    return {k["id"] for k in speicher.kinder()}
+
+
 class Dienst:
     def __init__(self, ordner, geheim: geheim_modul.Speicher | None = None, jetzt_fn=None, kanal="msedge", buchen_fn=None):
         self.ordner = ordner
@@ -217,14 +221,28 @@ class Dienst:
     def kind_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Legt ein Kind mit MensaMax-Konto an oder ändert es. Das Kennwort wird nur geschrieben (leer: unverändert)."""
         if not isinstance(eingabe, dict) or not {"kind", "name", "projekt", "einrichtung", "benutzer"} <= set(eingabe) \
-                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage"}:
+                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage", "neu"}:
             return fehler(HTTPStatus.BAD_REQUEST, "Bitte Kürzel, Name, Projekt, Einrichtung und Benutzer angeben.")
         try:
             kind = eingabe["kind"]
             with self.schreib_sperre:
                 andere = tuple(k for k in self.speicher.mensamax_stand()[0] if k.kind != kind)
                 konto = konto_pruefen(kind, eingabe["projekt"], eingabe["einrichtung"], eingabe["benutzer"], andere)
-                wochentage = tuple(eingabe.get("wochentage") or ("mo", "di", "mi", "do", "fr"))
+                vorhanden = {k["id"]: k for k in self.speicher.kinder()}.get(kind)
+                if eingabe.get("neu") is True and kind in vorhandene_ids(self.speicher):
+                    return fehler(HTTPStatus.CONFLICT, "Dieses Kürzel ist schon vergeben. Bitte ein anderes wählen oder das Kind ändern.")
+                if "wochentage" in eingabe:
+                    wochentage = eingabe["wochentage"]
+                    if not isinstance(wochentage, list) or not wochentage:
+                        raise ValueError("Bitte mindestens einen Wochentag wählen.")
+                    wochentage = tuple(wochentage)
+                else:  # nicht angegeben: Bestehendes bleibt, nur ein neues Kind bekommt Montag bis Freitag
+                    wochentage = tuple(vorhanden["wochentage"]) if vorhanden else ("mo", "di", "mi", "do", "fr")
+                name = eingabe["name"]
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40:
+                    raise ValueError("Name: 1 bis 40 Zeichen.")
+                if not all(isinstance(t, str) and t in regeln.WOCHENTAGE for t in wochentage) or len(set(wochentage)) != len(wochentage):
+                    raise ValueError("Wochentage: nur mo bis so, je einmal.")
                 kennwort = eingabe.get("kennwort")
                 if kennwort is not None and (not isinstance(kennwort, str) or len(kennwort) > 200):
                     raise ValueError("Kennwort: höchstens 200 Zeichen.")
@@ -394,8 +412,10 @@ class Dienst:
             paare = self.bestell_paare(eingabe, extra={"aktion"})
         except ValueError as problem:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
-        vorschau = ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
-        vorschau["konto_stand"] = buchen_modul.konto_stand(self.speicher.mensamax_kennzeichen(), [k["kind"] for k in vorschau["kinder"]])
+        with self.speicher.eine_transaktion():  # Essensdaten und Kontokennung aus demselben Datenbankstand
+            kennzeichen = self.speicher.mensamax_kennzeichen()
+            vorschau = ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
+        vorschau["konto_stand"] = buchen_modul.konto_stand(kennzeichen, [k["kind"] for k in vorschau["kinder"]])
         if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
             return fehler(HTTPStatus.BAD_REQUEST, f"{vorschau['anzahl']} Essen auf einmal sind zu viel für MensaMax (höchstens "
                           f"{buchen_modul.MAX_ESSEN} je Auftrag). Bitte den Zeitraum oder die Auswahl verkleinern.")
@@ -564,9 +584,23 @@ class Dienst:
                 ergebnis = ("fertig", True, f"MensaMax um {wann} Uhr abgerufen für {raum} (Kinder: {kinder}).")
         except Exception as problem:  # noqa: BLE001 - nie als Erfolg melden; Details nur als Art des Fehlers
             ergebnis = ("fehler", False, f"Der Abruf ist unerwartet fehlgeschlagen ({type(problem).__name__}). Stand unbekannt.")
+            self._abruf_fehler_eintragen(wochen, kind, jetzt, f"Der Abruf ist fehlgeschlagen ({type(problem).__name__}).")
         with self._abruf_sperre:
             status.update(zustand=ergebnis[0], ok=ergebnis[1], text=ergebnis[2], meldungen=meldungen,
                           beendet=self.jetzt().isoformat(timespec="seconds"))
+
+    def _abruf_fehler_eintragen(self, wochen: list, kind: str | None, jetzt: datetime, text: str) -> None:
+        """Ein Abruf, der gar nicht zum Lesen kam (z. B. Anmeldespeicher nicht lesbar): Die betroffenen Kind-Wochen gelten ab jetzt als
+        „Stand unbekannt“ und nie mehr als der alte, scheinbar frische Stand."""
+        try:
+            konten, kennzeichen = self.speicher.mensamax_stand()
+            if kind is not None:
+                konten = [k for k in konten if k.kind == kind]
+            if konten:
+                abruf_modul.mensamax_speichern(self.speicher, konten, {k.kind: {"wochen": {w: text for w in wochen}} for k in konten},
+                                               wochen, jetzt, kennzeichen)
+        except Exception:  # noqa: BLE001 - die Meldung „Abruf fehlgeschlagen“ steht ohnehin im Status
+            pass
 
     def abruf_abbrechen(self, nr) -> tuple[HTTPStatus, dict]:
         """Bittet den laufenden Abruf mit der Nummer `nr`, nach dem aktuellen Schritt zu enden (nie einen neueren Lauf)."""
@@ -606,11 +640,11 @@ class Dienst:
 
     # --- Automatisch bestellen (automatik.py) ---------------------------------------------------------------------
     def automatik_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
-        try:
-            neu = automatik_modul.pruefen(self.automatik, eingabe)
-        except ValueError as problem:
-            return fehler(HTTPStatus.BAD_REQUEST, str(problem))
-        with self.schreib_sperre:
+        with self.schreib_sperre:  # Lesen, Prüfen und Schreiben gehören zusammen (kein gleichzeitiges Ein/Aus überschreibt das andere)
+            try:
+                neu = automatik_modul.pruefen(self.automatik, eingabe)
+            except ValueError as problem:
+                return fehler(HTTPStatus.BAD_REQUEST, str(problem))
             self.speicher.automatik_speichern(automatik_modul.als_json(neu))
         return antwort(HTTPStatus.OK, self.automatik_als_json())
 
