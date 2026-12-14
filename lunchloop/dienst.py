@@ -436,11 +436,20 @@ class Dienst:
         """Nur Vorschau: Kinder, Tage, Preise und Summe; sendet nichts. Die bestätigte Vorschau bindet Einzelpreise und Konto."""
         try:
             aktion = bestell_aktion(eingabe)
-            paare = self.bestell_paare(eingabe, extra={"aktion"})
+            paare = self.bestell_paare(eingabe, extra={"aktion", "konten"})
+            erwartet = eingabe.get("konten", {})
+            if not isinstance(erwartet, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in erwartet.items()):
+                raise ValueError("Ungültige Kontozuordnung.")
         except ValueError as problem:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         with self.speicher.eine_transaktion():  # Essensdaten und Kontokennung aus demselben Datenbankstand
             kennzeichen = self.speicher.mensamax_kennzeichen()
+            # Die beim Ankreuzen gemerkte Zuordnung muss noch gelten, sonst gehörte die Auswahl zu einem anderen Konto.
+            geaendert = sorted(k for k, erwartet_stand in erwartet.items()
+                               if buchen_modul.konto_stand(kennzeichen, [k]) != erwartet_stand)
+            if geaendert:
+                return antwort(HTTPStatus.CONFLICT, {"fehler": "Das MensaMax-Konto eines gewählten Kindes wurde geändert. Die Auswahl dafür "
+                                                     "wurde verworfen. Bitte die Tage neu ankreuzen.", "verworfen": geaendert})
             vorschau = ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
         vorschau["konto_stand"] = buchen_modul.konto_stand(kennzeichen, [k["kind"] for k in vorschau["kinder"]])
         if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
