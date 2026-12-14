@@ -328,13 +328,19 @@ class Dienst:
             versuch = [(kind, tag.isoformat()) for kind, tag in paare]
             self._laufend.setdefault(anfrage_id, []).append(versuch)
         try:
-            yield
+            yield versuch
         finally:
             with self._laufend_sperre:
                 versuche = self._laufend[anfrage_id]
                 versuche.remove(versuch)
                 if not versuche:
                     del self._laufend[anfrage_id]
+
+    def ist_erster_versuch(self, anfrage_id: str, versuch) -> bool:
+        """Von mehreren gleichzeitigen Versuchen derselben Kennung führt nur der zuerst eingetragene aus."""
+        with self._laufend_sperre:
+            versuche = self._laufend.get(anfrage_id, [])
+            return bool(versuche) and versuche[0] is versuch
 
     def auftrag_laeuft(self, anfrage_id: str) -> bool:
         with self._laufend_sperre:
@@ -457,8 +463,8 @@ class Dienst:
             # Eine schon bekannte Kennung liefert ihr gespeichertes Ergebnis, auch wenn ein Kind inzwischen entfernt wurde.
             if isinstance(anfrage_id, str) and 8 <= len(anfrage_id) <= 64 and not anfrage_id.startswith(automatik_modul.PRAEFIX):
                 try:
-                    with self.auftrag_laufend(anfrage_id, []), self.schreib_sperre:
-                        bekannt = self._frueherer_auftrag(anfrage_id)
+                    with self.auftrag_laufend(anfrage_id, []) as versuch, self.schreib_sperre:
+                        bekannt = self._frueherer_auftrag(anfrage_id, versuch)
                 except AuftragVerworfen:
                     return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. "
                                   "Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
@@ -467,25 +473,25 @@ class Dienst:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
         try:
-            with self.auftrag_laufend(anfrage_id, betroffen):
-                return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto)
+            with self.auftrag_laufend(anfrage_id, betroffen) as versuch:
+                return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch)
         except AuftragVerworfen:
             return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. Es wurde "
                           "nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
 
-    def _frueherer_auftrag(self, anfrage_id) -> tuple[HTTPStatus, dict] | None:
+    def _frueherer_auftrag(self, anfrage_id, versuch=None) -> tuple[HTTPStatus, dict] | None:
         """Antwort auf eine schon bekannte Kennung (sendet nie ein zweites Mal), sonst None."""
         if self.speicher.anfrage_verworfen(anfrage_id):
             raise AuftragVerworfen(anfrage_id)
-        if self.auftrag_versuche(anfrage_id) > 1:
+        if (not self.ist_erster_versuch(anfrage_id, versuch)) if versuch is not None else self.auftrag_versuche(anfrage_id) > 1:
             return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
         if self.speicher.buchungen(anfrage_id) or self.speicher.bestellanfrage_laden(anfrage_id) is not None:
             return antwort(HTTPStatus.OK, {**self.buchung_ergebnis(anfrage_id), "wiederholt": True})
         return None
 
-    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto) -> tuple[HTTPStatus, dict]:
+    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch) -> tuple[HTTPStatus, dict]:
         with self.schreib_sperre:
-            beantwortet = self._frueherer_auftrag(anfrage_id)
+            beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
         if beantwortet:
             return beantwortet
         try:
@@ -493,11 +499,11 @@ class Dienst:
             geheim = self.geheim()
             with self.browser_belegen():
                 with self.schreib_sperre:
-                    beantwortet = self._frueherer_auftrag(anfrage_id)
+                    beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
                     if beantwortet:
                         return beantwortet
                     pause = automatik_modul.pause_grund(self.speicher)
-                    if pause and aktion == "bestellen":
+                    if pause:
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
                     anbieter = self.anbieter.als_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
                     vorschau = ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
@@ -534,10 +540,12 @@ class Dienst:
         if anbieter is not None and self.anbieter.als_parameter() != anbieter:
             return ANBIETER_GEAENDERT
         grund = buchen_modul.frist_grund(self.einstellungen, aktion, tag, self.jetzt())
-        if grund or aktion != "bestellen":
+        if grund:
             return grund
-        if automatik_modul.pause_grund(self.speicher):
+        if automatik_modul.pause_grund(self.speicher):  # der Seitencheck stoppt alle Klicks, auch Abbestellungen
             return "Die Mensahaus-Seite hat sich geändert – nichts gesendet."
+        if aktion != "bestellen":
+            return None
         wochentage = next((k["wochentage"] for k in self.speicher.kinder() if k["id"] == kind), [])
         if regeln.wochentag_kuerzel(tag) not in wochentage:
             return "Die Wochentage des Kindes wurden inzwischen geändert – nichts gesendet."
@@ -885,18 +893,21 @@ class Dienst:
                     if senden:
                         buchen_modul.ausfuehren(self.speicher, geheim, kennung, "bestellen", ergebnis, senden, self.jetzt, self.kanal,
                                                 self.buchen_fn or mensamax.buchen, vor_klick, sperre=self.schreib_sperre, anbieter=anbieter)
-                    folge = self._automatik_nachbereiten(kennung, letzter)
+                    konfig_geaendert = self.anbieter.als_parameter() != anbieter
+                    folge = self._automatik_nachbereiten(kennung, letzter, konfig_geaendert)
         except Belegt:
             return spaeter("Ein anderer MensaMax-Abruf lief gerade.", automatik_modul.PAUSE_BELEGT, zaehlt=False)
         except buchen_modul.BuchungAbgelehnt as problem:
             return aufgeben(str(problem)) if letzter else spaeter(str(problem))
         if folge == "vorlauf":
             return abschliessen(abgeschlossen=False)
+        if folge == "wiederholen" and konfig_geaendert:  # Adresse oder Menü wurden geändert: nichts gesendet, neu lesen
+            return spaeter(ANBIETER_GEAENDERT, automatik_modul.PAUSE, zaehlt=False)
         if folge == "wiederholen":
             return spaeter("MensaMax hat die Bestellung nicht angenommen (Seite nicht erreichbar oder nicht lesbar), es wurde nichts gesendet.")
         return abschliessen()
 
-    def _automatik_nachbereiten(self, kennung: str, letzter: bool) -> str:
+    def _automatik_nachbereiten(self, kennung: str, letzter: bool, konfig_geaendert: bool = False) -> str:
         """Trennt im Ergebnis, was MensaMax zuletzt belastbar zeigte, davon, ob die Automatik gesendet hat. Rückgabe: "wiederholen",
         "vorlauf" (Vorlauf geändert, nichts gesendet) oder "fertig"."""
         with self.speicher.eine_transaktion():
@@ -917,7 +928,7 @@ class Dienst:
                     ueber.append({**zeile, "grund": "schon bestellt"})
             gesendet = sum(1 for b in zeilen if b["gesendet"])
             bestaetigt = sum(1 for b in zeilen if b["zustand"] == "bestaetigt")
-            wiederholen = bool(zeilen) and gesendet == 0 and neu_unbekannt and not letzter
+            wiederholen = bool(zeilen) and gesendet == 0 and (neu_unbekannt or konfig_geaendert) and not letzter
             vorlauf = bool(zeilen) and gesendet == 0 and any(b["grund"] == automatik_modul.VORLAUF_GEAENDERT for b in zeilen)
             ergebnis.update(stand_unbekannt=unbekannt, uebersprungen=ueber, wiederholen=wiederholen or vorlauf, lauf_fertig=True)
             self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, self.jetzt())
