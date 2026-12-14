@@ -108,6 +108,9 @@ def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
     b = eingabe.get("bestaetigt") if isinstance(eingabe, dict) else None
     if not isinstance(b, dict) or not isinstance(b.get("tage"), list) or not isinstance(b.get("summe_cent"), int) or isinstance(b.get("summe_cent"), bool):
         raise ValueError("Bitte die Vorschau bestätigen.")
+    if b.get("aktion") != eingabe.get("aktion", "bestellen"):
+        # Die Bestätigung gilt nur für die Aktion der Vorschau: Eine Bestell-Vorschau bestätigt nie ein Abbestellen (und umgekehrt).
+        raise ValueError("Die Bestätigung gehört zu einer anderen Aktion. Bitte die Vorschau neu anzeigen und bestätigen.")
     paare = []
     for t in b["tage"]:
         if not isinstance(t, dict) or set(t) != {"kind", "datum"} or not all(isinstance(t[k], str) for k in t):
@@ -122,7 +125,8 @@ def bestaetigte_preise(eingabe) -> dict | None:
         return None
     ergebnis = {}
     for p in preise:
-        if not isinstance(p, dict) or set(p) != {"kind", "datum", "preis_cent"} or not isinstance(p["preis_cent"], int) or isinstance(p["preis_cent"], bool):
+        preis_ok = p.get("preis_cent") is None or (isinstance(p.get("preis_cent"), int) and not isinstance(p.get("preis_cent"), bool))
+        if not isinstance(p, dict) or set(p) != {"kind", "datum", "preis_cent"} or not preis_ok:  # null: MensaMax zeigt keinen Preis (Abbestellen)
             return None
         ergebnis[(p["kind"], p["datum"])] = p["preis_cent"]
     return ergebnis
@@ -206,10 +210,14 @@ class Dienst:
     # --- Kinder und Konten ----------------------------------------------------------------------------------------
     def kinder_json(self) -> list[dict]:
         """Kinder mit Konto und Angabe, ob ein Kennwort gespeichert ist. Das Kennwort selbst verlässt den Speicher nie."""
-        konten = {k.kind: k for k in self.speicher.mensamax_stand()[0]}
+        with self.speicher.eine_transaktion():  # Kinder und Konten aus demselben Datenbankstand; der Anmeldespeicher erst danach
+            konten = {k.kind: k for k in self.speicher.mensamax_stand()[0]}
+            kinder = self.speicher.kinder()
         ergebnis = []
-        for kind in self.speicher.kinder():
-            konto = konten[kind["id"]]
+        for kind in kinder:
+            konto = konten.get(kind["id"])
+            if konto is None:
+                continue
             try:
                 vorhanden = bool(self.geheim().lesen(konto.geheimnis))
             except geheim_modul.GeheimFehler:
@@ -493,7 +501,7 @@ class Dienst:
                     ergebnis = buchen_modul.ausfuehren(
                         self.speicher, geheim, anfrage_id, aktion, ergebnis, senden, self.jetzt, self.kanal,
                         self.buchen_fn or mensamax.buchen,
-                        lambda kind, tag: buchen_modul.frist_grund(self.einstellungen, aktion, tag, self.jetzt()),
+                        lambda kind, tag: self._vor_klick_manuell(aktion, kind, tag), sperre=self.schreib_sperre,
                         anbieter=self.anbieter.als_parameter())
         except buchen_modul.BuchungAbgelehnt as problem:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
@@ -502,6 +510,19 @@ class Dienst:
         except Belegt:
             return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
         return antwort(HTTPStatus.CREATED, {**ergebnis, "wiederholt": False})
+
+    def _vor_klick_manuell(self, aktion: str, kind: str, tag: date) -> str | None:
+        """Unmittelbar vor jedem Klick: Frist, Pause und (nur beim Bestellen) der aktuelle Wochentag des Kindes. Läuft unter der
+        Schreibsperre: Eine gleichzeitig gespeicherte Änderung der Wochentage wirkt entweder vor dem Klick oder danach."""
+        grund = buchen_modul.frist_grund(self.einstellungen, aktion, tag, self.jetzt())
+        if grund or aktion != "bestellen":
+            return grund
+        if automatik_modul.pause_grund(self.speicher):
+            return "Die Mensahaus-Seite hat sich geändert – nichts gesendet."
+        wochentage = next((k["wochentage"] for k in self.speicher.kinder() if k["id"] == kind), [])
+        if regeln.wochentag_kuerzel(tag) not in wochentage:
+            return "Die Wochentage des Kindes wurden inzwischen geändert – nichts gesendet."
+        return None
 
     @contextmanager
     def browser_belegen(self):
@@ -537,6 +558,7 @@ class Dienst:
             try:
                 abruf_modul.playwright_pruefen()
             except abruf_modul.AbrufFehler as problem:
+                self._abruf_fehler_eintragen(wochen, kind, self.jetzt(), str(problem))  # ohne Lesen ist der alte Stand nicht mehr belastbar
                 return fehler(HTTPStatus.CONFLICT, str(problem))
             if not self.browser_sperre.acquire(blocking=False):
                 return fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung oder ein anderer Abruf. Bitte kurz warten.")
