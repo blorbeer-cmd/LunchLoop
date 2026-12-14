@@ -3,7 +3,7 @@
 
 const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt"};
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
-const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), wochen: 2};
+const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2};
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, eigenschaften = {}, ...kinder) {
@@ -115,7 +115,7 @@ async function ansichtWoche(ziel) {
         el("button", {klasse: "knopf", type: "button", "aria-label": "Eine Woche weiter", onclick: () => woche(7)}, "›"))),
     el("div", {klasse: "zeile"},
       el("button", {klasse: "knopf", type: "button", id: "abrufen", onclick: abrufen}, "MensaMax abrufen"),
-      el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufText(zustand.status && zustand.status.abruf))));
+      el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufText(zustand.status && zustand.status.abruf) + (zustand.abrufTeil || ""))));
   zeitraumAnwenden(u);
   const karten = u.kinder.map((kind) => kindKarte(kind));
   const zeitraum = zeitraumKarte(u.kinder);
@@ -142,7 +142,7 @@ function zeilenUnbekannt() {
 async function statusZeilenAktualisieren() {
   const r = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
   if (!r.ok) { zeilenUnbekannt(); return false; }
-  let abweichung = false;
+  let abweichung = auswahlPruefen(r.daten.kinder).length > 0;  // geändertes Konto: Ansicht neu aufbauen
   for (const kind of r.daten.kinder) {
     for (const t of kind.tage) {
       const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
@@ -173,6 +173,7 @@ function zeitraumAnwenden(u) {
       if (t.datum >= heute && t.datum >= a.von && t.datum <= a.bis && a.tage.includes(wochentag) && (t.gewaehlt || t.status === "bestellt")) neu.push(kind.id + "|" + t.datum);
     }
   }
+  for (const kind of u.kinder) if (neu.some((n) => n.startsWith(kind.id + "|"))) auswahlMerken(kind);
   const gesamt = new Set([...zustand.auswahl, ...neu]);
   if (gesamt.size > 200) { zustand.zrMeldung = `Zu viele Tage (${gesamt.size}, höchstens 200 je Auftrag). Bitte den Zeitraum verkleinern.`; return; }
   zustand.auswahl = gesamt;
@@ -212,11 +213,13 @@ function zeitraumKarte(kinder) {
   const meldung = el("p", {klasse: "meldung", role: "status", hidden: !zustand.zrMeldung}, zustand.zrMeldung);
   const waehlen = () => {
     zustand.zrMeldung = null;
-    if (!von.value || !bis.value || bis.value < von.value) { zustand.zrMeldung = "Bitte Beginn und Ende angeben (Ende nicht vor Beginn)."; neuLaden(); return; }
+    const abgelehnt = (text) => { meldung.hidden = false; meldung.textContent = text; };  // Eingaben bleiben zur Korrektur stehen
+    meldung.hidden = true;
+    if (!von.value || !bis.value || bis.value < von.value) { abgelehnt("Bitte Beginn und Ende angeben (Ende nicht vor Beginn)."); return; }
     const montagVon = new Date(von.value + "T12:00:00"); montagVon.setDate(montagVon.getDate() - ((montagVon.getDay() + 6) % 7));
     const montagBis = new Date(bis.value + "T12:00:00"); montagBis.setDate(montagBis.getDate() - ((montagBis.getDay() + 6) % 7));
     const wochen = Math.round(kalendertage(montagVon, montagBis) / 7) + 1;
-    if (wochen > 8) { zustand.zrMeldung = "Der Zeitraum ist zu lang: höchstens 8 Wochen auf einmal."; neuLaden(); return; }
+    if (wochen > 8) { abgelehnt("Der Zeitraum ist zu lang: höchstens 8 Wochen auf einmal."); return; }
     zustand.wochen = Math.max(zustand.wochen, wochen);  // alle gewählten Tage sollen sichtbar sein
     zustand.von = von.value;
     zustand.zrBis = bis.value;
@@ -244,7 +247,7 @@ function kindKarte(kind) {
     const schluessel = kind.id + "|" + t.datum;
     const box = el("input", {type: "checkbox", id: "w-" + schluessel, checked: zustand.auswahl.has(schluessel),
       "aria-label": `${kind.name} ${datumKurz(t.datum)}`, onchange: (e) => {
-        e.target.checked ? zustand.auswahl.add(schluessel) : zustand.auswahl.delete(schluessel);
+        if (e.target.checked) { zustand.auswahl.add(schluessel); auswahlMerken(kind); } else zustand.auswahl.delete(schluessel);
         auswahlAktualisieren();
       }});
     return el("div", {klasse: "tag", "data-zeile": schluessel}, box,
@@ -281,12 +284,13 @@ async function abrufen() {
   }
   if (wochen < 1) { knopf.disabled = false; $("#abrufstand").textContent = "Diese Woche kann noch nicht abgerufen werden."; return; }
   const teil = wochen < zustand.wochen;
+  zustand.abrufTeil = teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : "";  // bleibt nach dem Neuaufbau der Ansicht sichtbar
   const r = await api("POST", "abruf", {datum, wochen});
   const zeigen = (text) => { const e = $("#abrufstand"); if (e) e.textContent = text; };  // die Ansicht kann inzwischen gewechselt haben
   if (!r.ok) {
     zeigen(r.daten.fehler); knopf.disabled = false;
     // Ein abgelehnter Start kann den Abrufstand entwertet haben: Zeilen sofort neu lesen.
-    await statusLaden();
+    if (!await statusLaden()) { zeilenUnbekannt(); return; }  // ohne gültigen Status keine alten Zeilen stehen lassen
     if ($("[data-zeile]")) await statusZeilenAktualisieren();
     return;
   }
@@ -307,6 +311,14 @@ function auswahlTage() {
 }
 
 async function vorschau(aktion) {
+  const aktuell = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
+  if (!aktuell.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, "Der aktuelle Stand konnte nicht geladen werden. Es wurde nichts gesendet. " + aktuell.daten.fehler)); return; }
+  const verworfen = auswahlPruefen(aktuell.daten.kinder);
+  if (verworfen.length) {
+    fensterOeffnen("Auswahl verworfen", el("p", {}, `Das MensaMax-Konto von ${verworfen.join(", ")} wurde geändert. Die Auswahl dafür wurde verworfen. Bitte die Tage neu ankreuzen.`));
+    neuLaden();
+    return;
+  }
   const tage = auswahlTage();
   if (!tage.length) { fensterOeffnen("Nichts gewählt", el("p", {}, "Bitte zuerst Tage ankreuzen.")); return; }
   const r = await api("POST", "vorschau", {aktion, tage});
@@ -438,6 +450,25 @@ function kindFormular(kind) {
 
 function auswahlVerwerfen(kindId) {
   zustand.auswahl = new Set([...zustand.auswahl].filter((s) => s.split("|")[0] !== kindId));
+  delete zustand.auswahlKonto[kindId];
+}
+
+/* Eine Auswahl gehört zu dem MensaMax-Konto, das beim Ankreuzen zugeordnet war. Hat sich die Zuordnung geändert (auch in einem anderen
+   Fenster), verfällt sie, bevor sie zur Vorschau geht. Zurück: Namen der Kinder, deren Auswahl verworfen wurde. */
+function auswahlPruefen(kinder) {
+  const verworfen = [];
+  const mitAuswahl = new Set([...zustand.auswahl].map((s) => s.split("|")[0]));
+  for (const id of Object.keys(zustand.auswahlKonto)) if (!mitAuswahl.has(id)) delete zustand.auswahlKonto[id];
+  for (const kind of kinder) {
+    if (!mitAuswahl.has(kind.id)) continue;
+    if (zustand.auswahlKonto[kind.id] === undefined) zustand.auswahlKonto[kind.id] = kind.konto;
+    else if (zustand.auswahlKonto[kind.id] !== kind.konto) { auswahlVerwerfen(kind.id); verworfen.push(kind.name); }
+  }
+  return verworfen;
+}
+
+function auswahlMerken(kind) {
+  if (zustand.auswahlKonto[kind.id] === undefined) zustand.auswahlKonto[kind.id] = kind.konto;
 }
 
 function kindEntfernen(kind) {

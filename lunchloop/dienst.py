@@ -298,6 +298,7 @@ class Dienst:
         daten = self.speicher.daten()
         jetzt, einst = self.jetzt(), self.einstellungen
         offen = self.laufende_paare()
+        konten = self.speicher.mensamax_kennzeichen()
         erster = mensamax.montag(von)
         tage = [erster + timedelta(days=i) for i in range(7 * wochen)]
         kinder = []
@@ -312,6 +313,7 @@ class Dienst:
                                "abgerufen": (eintrag or {}).get("abgerufen").isoformat(timespec="minutes") if eintrag else None})
             guthaben = next((g for g in daten["essen"]["guthaben"] if g["kind"] == kind["id"]), None)
             kinder.append({"id": kind["id"], "name": kind["name"], "tage": zeilen,
+                           "konto": buchen_modul.konto_stand(konten, [kind["id"]]),  # Kennzeichen der Zuordnung, kein Zugangsdatum
                            "guthaben_cent": guthaben["betrag_cent"] if guthaben else None,
                            "guthaben_abgerufen": guthaben["abgerufen"].isoformat(timespec="minutes") if guthaben else None})
         return {"von": erster.isoformat(), "wochen": wochen, "kinder": kinder}
