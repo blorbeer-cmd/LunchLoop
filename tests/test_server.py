@@ -22,8 +22,8 @@ class Server(unittest.TestCase):
         self.geheim = geheim.Speicherintern()
         self.dienst = Dienst(self.ordner.name, geheim=self.geheim, jetzt_fn=lambda: JETZT)
         self.http, self.app, _ = server.starten(self.dienst)
+        self.addCleanup(self.http.server_close)  # läuft zuletzt: erst shutdown, dann den Socket schließen
         self.addCleanup(self.http.shutdown)
-        self.addCleanup(self.http.server_close)
 
     def anfrage(self, methode, pfad, inhalt=None, token=True, host=None, herkunft=None):
         verbindung = http.client.HTTPConnection("127.0.0.1", self.app.port, timeout=5)
