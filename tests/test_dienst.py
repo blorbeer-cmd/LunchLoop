@@ -41,7 +41,7 @@ class DienstBasis(unittest.TestCase):
         status, vorschau = self.dienst.vorschau({"aktion": aktion, "tage": tage})
         self.assertEqual(status, HTTPStatus.OK, vorschau)
         gewaehlt = [(k["kind"], t) for k in vorschau["kinder"] for t in k["tage"] if t["art"] == aktion]
-        bestaetigt = {"tage": [{"kind": k, "datum": t["datum"]} for k, t in gewaehlt], "summe_cent": vorschau["summe_cent"],
+        bestaetigt = {"aktion": vorschau["aktion"], "tage": [{"kind": k, "datum": t["datum"]} for k, t in gewaehlt], "summe_cent": vorschau["summe_cent"],
                       "preise": [{"kind": k, "datum": t["datum"], "preis_cent": t["preis_cent"]} for k, t in gewaehlt],
                       "konto_stand": vorschau["konto_stand"]}
         return self.dienst.bestellen({"anfrage_id": kennung or f"auftrag-{self.nummer:04d}", "aktion": aktion, "tage": tage,
@@ -76,7 +76,7 @@ class Bestellen(DienstBasis):
     def test_aenderung_seit_der_vorschau_sendet_nichts(self):
         self.abrufen()
         status, vorschau = self.dienst.vorschau({"aktion": "bestellen", "tage": [{"kind": "anna", "datum": "2026-12-07"}]})
-        bestaetigt = {"tage": [{"kind": "anna", "datum": "2026-12-07"}], "summe_cent": vorschau["summe_cent"],
+        bestaetigt = {"aktion": "bestellen", "tage": [{"kind": "anna", "datum": "2026-12-07"}], "summe_cent": vorschau["summe_cent"],
                       "preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": 999}], "konto_stand": vorschau["konto_stand"]}
         status, antwort = self.dienst.bestellen({"anfrage_id": "auftrag-preis-1", "aktion": "bestellen",
                                                  "tage": [{"kind": "anna", "datum": "2026-12-07"}], "bestaetigt": bestaetigt})
@@ -102,6 +102,50 @@ class Bestellen(DienstBasis):
         self.abrufen()
         self.assertIsNone(self.dienst.automatik_pruefen())
         self.assertEqual(self.anbieter.gesendet, [])
+
+
+class Zweite(DienstBasis):
+    def test_bestellvorschau_bestaetigt_nie_ein_abbestellen(self):
+        self.abrufen()
+        tage = [{"kind": "anna", "datum": "2026-12-07"}]
+        _, vorschau = self.dienst.vorschau({"aktion": "bestellen", "tage": tage})
+        self.anbieter.bestellt = {("anna", MONTAG)}  # inzwischen bestellt, gleicher Preis
+        self.abrufen()
+        bestaetigt = {"aktion": "bestellen", "tage": tage, "summe_cent": vorschau["summe_cent"],
+                      "preise": [{**t, "preis_cent": 380} for t in tage], "konto_stand": vorschau["konto_stand"]}
+        status, _ = self.dienst.bestellen({"anfrage_id": "auftrag-alt-001", "aktion": "abbestellen", "tage": tage, "bestaetigt": bestaetigt})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
+        status, _ = self.dienst.bestellen({"anfrage_id": "auftrag-alt-002", "aktion": "bestellen", "tage": tage, "bestaetigt": bestaetigt})
+        self.assertEqual(status, HTTPStatus.CONFLICT)  # Stand hat sich geändert: schon bestellt
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_fehlendes_playwright_macht_den_stand_unbekannt(self):
+        self.abrufen()
+        with patch.object(abruf, "playwright_pruefen", side_effect=abruf.AbrufFehler("Playwright fehlt.")):
+            status, _ = self.dienst.abruf_starten(MONTAG.isoformat(), 1)
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        tage = self.dienst.uebersicht(MONTAG)["kinder"][0]["tage"]
+        self.assertEqual(next(t["status"] for t in tage if t["datum"] == "2026-12-07"), "unbekannt")
+
+    def test_wochentag_wird_unmittelbar_vor_dem_klick_erneut_geprueft(self):
+        self.abrufen()
+
+        def montag_abwaehlen(kind, tag):
+            self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                        "benutzer": "anna-test", "wochentage": ["di", "mi", "do", "fr"]})
+
+        self.anbieter.vor_hook = montag_abwaehlen
+        status, antwort = self.bestellen(("anna", MONTAG))
+        self.assertEqual(self.anbieter.bestellt, set())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_abbestellen_ohne_erkennbaren_preis_ist_bestaetigbar(self):
+        from lunchloop.dienst import bestaetigte_preise
+        eingabe = {"bestaetigt": {"preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": None}]}}
+        self.assertEqual(bestaetigte_preise(eingabe), {("anna", "2026-12-07"): None})
+        self.assertIsNone(bestaetigte_preise({"bestaetigt": {"preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": "3"}]}}))
 
 
 class Kinder(DienstBasis):
