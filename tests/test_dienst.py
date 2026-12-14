@@ -239,6 +239,39 @@ class Vierte(DienstBasis):
         self.assertTrue(self.anbieter.gesendet)
 
 
+class Fuenfte(DienstBasis):
+    def test_fehlgeschlagener_automatikabruf_entwertet_den_stand_der_zielwoche(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        vorher = self.dienst.uebersicht(ziel)
+        self.assertIn("nicht_bestellt", {t["status"] for k in vorher["kinder"] for t in k["tage"] if t["gewaehlt"]})
+        with patch.object(abruf, "playwright_pruefen", side_effect=abruf.AbrufFehler("Playwright fehlt.")):
+            self.assertEqual(self.dienst.automatik_pruefen(), "spaeter")
+        nachher = self.dienst.uebersicht(ziel)
+        for kind in nachher["kinder"]:
+            self.assertNotIn("nicht_bestellt", {t["status"] for t in kind["tage"] if t["gewaehlt"]}, kind["id"])
+
+    def test_beendeter_versuch_wird_nach_identitaet_abgemeldet(self):
+        kennung = "auftrag-identitaet-1"
+        with self.dienst.auftrag_laufend(kennung, []) as erster:
+            with self.dienst.auftrag_laufend(kennung, []):
+                pass  # ein identischer zweiter Versuch endet zuerst
+            self.assertTrue(self.dienst.ist_erster_versuch(kennung, erster))
+            self.assertTrue(self.dienst.auftrag_laeuft(kennung))
+        self.assertFalse(self.dienst.auftrag_laeuft(kennung))
+
+    def test_kontowechsel_loescht_das_alte_kennwort_nicht_mehr_benoetigt(self):
+        status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                                "benutzer": "anna-neu", "kennwort": "neues-kennwort"})
+        self.assertEqual(status, HTTPStatus.OK)
+        self.dienst.kind_entfernen("anna")
+        self.dienst.kind_entfernen("ben")
+        self.assertEqual(self.dienst.geheim().werte, {})
+
+
 class Kinder(DienstBasis):
     def kind(self, **felder):
         eingabe = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}
