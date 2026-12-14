@@ -148,6 +148,47 @@ class Zweite(DienstBasis):
         self.assertIsNone(bestaetigte_preise({"bestaetigt": {"preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": "3"}]}}))
 
 
+class Dritte(DienstBasis):
+    def test_menuewechsel_vor_dem_klick_sendet_nichts(self):
+        self.abrufen()
+        self.anbieter.vor_hook = lambda kind, tag: self.dienst.einstellungen_speichern({"menue": "Mittag Kita"})
+        self.bestellen(("anna", MONTAG))
+        self.assertEqual(self.anbieter.bestellt, set())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_wiederholung_nach_entfernen_des_kindes_liefert_das_gespeicherte_ergebnis(self):
+        self.abrufen()
+        tage = [{"kind": "anna", "datum": "2026-12-07"}]
+        status, vorschau = self.dienst.vorschau({"aktion": "bestellen", "tage": tage})
+        t = vorschau["kinder"][0]["tage"][0]
+        eingabe = {"anfrage_id": "auftrag-entfernt-1", "aktion": "bestellen", "tage": tage,
+                   "bestaetigt": {"aktion": "bestellen", "tage": tage, "summe_cent": vorschau["summe_cent"],
+                                  "preise": [{"kind": "anna", "datum": t["datum"], "preis_cent": t["preis_cent"]}],
+                                  "konto_stand": vorschau["konto_stand"]}}
+        status, _ = self.dienst.bestellen(eingabe)
+        self.assertEqual(status, HTTPStatus.CREATED)
+        self.assertEqual(self.dienst.kind_entfernen("anna")[0], HTTPStatus.OK)
+        gesendet = list(self.anbieter.gesendet)
+        status, antwort = self.dienst.bestellen(eingabe)
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertTrue(antwort["wiederholt"])
+        self.assertEqual(self.anbieter.gesendet, gesendet)
+        eingabe["anfrage_id"] = "auftrag-entfernt-2"  # unbekannte Kennung: weiterhin eine Fehlermeldung
+        self.assertEqual(self.dienst.bestellen(eingabe)[0], HTTPStatus.BAD_REQUEST)
+
+    def test_fehlerhafte_preiseintraege_sind_eingabefehler_kein_serverfehler(self):
+        self.abrufen()
+        tage = [{"kind": "anna", "datum": "2026-12-07"}]
+        _, vorschau = self.dienst.vorschau({"aktion": "bestellen", "tage": tage})
+        for preise in ([None], [{"kind": ["anna"], "datum": "2026-12-07", "preis_cent": 380}],
+                       [{"kind": "anna", "datum": 5, "preis_cent": 380}], ["x"]):
+            eingabe = {"anfrage_id": "auftrag-preise-1", "aktion": "bestellen", "tage": tage,
+                       "bestaetigt": {"aktion": "bestellen", "tage": tage, "summe_cent": vorschau["summe_cent"], "preise": preise,
+                                      "konto_stand": vorschau["konto_stand"]}}
+            self.assertEqual(self.dienst.bestellen(eingabe)[0], HTTPStatus.BAD_REQUEST, preise)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+
 class Kinder(DienstBasis):
     def kind(self, **felder):
         eingabe = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}
@@ -228,6 +269,22 @@ class Automatik(DienstBasis):
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [date(2026, 12, 14)])
         self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", montag)
         self.assertEqual(self.dienst.automatik_pruefen(), "pause")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_automatik_stoppt_bei_menuewechsel_nach_dem_abruf(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        echt = abruf.mensamax_abrufen
+
+        def abrufen_und_menue_wechseln(*args, **kwargs):
+            meldungen = echt(*args, **kwargs)
+            self.dienst.einstellungen_speichern({"menue": "Mittag Kita"})
+            return meldungen
+
+        with patch.object(abruf, "mensamax_abrufen", abrufen_und_menue_wechseln):
+            self.assertEqual(self.dienst.automatik_pruefen(), "spaeter")
         self.assertEqual(self.anbieter.gesendet, [])
 
 
