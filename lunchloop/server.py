@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import regeln
+from . import mensamax, regeln
 from .dienst import ERSTES_DATUM, LETZTES_DATUM, Dienst, antwort, fehler
 
 STATISCH = Path(__file__).parent / "static"
@@ -113,7 +113,7 @@ def handler_bauen(app: Anwendung):
             if not self._pruefen(False):
                 return
             teile = urlsplit(self.path)
-            abfrage = parse_qs(teile.query)
+            abfrage = parse_qs(teile.query, keep_blank_values=True)
             if teile.path == "/" and "token" in abfrage:
                 if not secrets.compare_digest(abfrage["token"][0], app.token):
                     self._json(HTTPStatus.FORBIDDEN, {"fehler": "Dieser Link ist abgelaufen. Bitte LunchLoop neu öffnen."})
@@ -144,7 +144,7 @@ def handler_bauen(app: Anwendung):
             if problem:
                 self._json(*problem)
                 return
-            status, inhalt = self._api(methode, teile.path, parse_qs(teile.query), eingabe)
+            status, inhalt = self._api(methode, teile.path, parse_qs(teile.query, keep_blank_values=True), eingabe)
             self._json(status, inhalt)
 
         def do_POST(self):
@@ -184,7 +184,8 @@ def handler_bauen(app: Anwendung):
                         von = regeln.lokal(dienst.jetzt()).date()
                     else:  # ein angegebenes Datum wird geprüft, nie stillschweigend durch heute ersetzt
                         von = _datum(angegeben)
-                        if von is None or not ERSTES_DATUM <= von <= LETZTES_DATUM - timedelta(days=7 * (wochen + 1)):
+                        if von is None or not ERSTES_DATUM <= von <= LETZTES_DATUM \
+                                or mensamax.montag(von) + timedelta(days=7 * wochen - 1) > LETZTES_DATUM:  # letzter angezeigter Tag
                             return fehler(HTTPStatus.BAD_REQUEST, "Bitte ein gültiges Datum im Format JJJJ-MM-TT angeben.")
                     return antwort(HTTPStatus.OK, dienst.uebersicht(von, wochen))
                 if muster == ("PUT", "darstellung"):
@@ -235,8 +236,11 @@ def handler_bauen(app: Anwendung):
 
 
 def _datum(text) -> date | None:
+    """Nur JJJJ-MM-TT (kein kompaktes Format, kein leerer Wert)."""
+    if not isinstance(text, str) or len(text) != 10 or text[4] != "-" or text[7] != "-":
+        return None
     try:
-        return date.fromisoformat(text) if text else None
+        return date.fromisoformat(text)
     except ValueError:
         return None
 
