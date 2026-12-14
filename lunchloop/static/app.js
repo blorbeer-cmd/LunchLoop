@@ -38,7 +38,10 @@ async function api(methode, pfad, inhalt) {
     return {ok: false, status: 0, daten: {fehler: "Keine Verbindung zu LunchLoop."}};
   }
   let daten = {};
-  try { daten = await antwort.json(); } catch (_) { /* leere Antwort */ }
+  try { daten = await antwort.json(); } catch (_) {
+    // Der Abbruch kann erst beim Lesen des Inhalts auffallen: Eine unlesbare Antwort gilt nie als Erfolg (bei Bestellungen: Ausgang unklar).
+    if (antwort.ok) return {ok: false, status: 0, daten: {fehler: "Die Antwort von LunchLoop kam unvollständig an."}};
+  }
   if (!antwort.ok && !daten.fehler) daten.fehler = "Das hat nicht geklappt. Bitte erneut versuchen.";
   return {ok: antwort.ok, status: antwort.status, daten};
 }
@@ -142,7 +145,9 @@ function zeilenUnbekannt() {
 async function statusZeilenAktualisieren() {
   const r = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
   if (!r.ok) { zeilenUnbekannt(); return false; }
-  let abweichung = auswahlPruefen(r.daten.kinder).length > 0;  // geändertes Konto: Ansicht neu aufbauen
+  let abweichung = auswahlPruefen(r.daten.kinder).length > 0;  // geändertes oder entferntes Konto: Ansicht neu aufbauen
+  const bekannt = new Set(r.daten.kinder.map((k) => k.id));
+  if ([...document.querySelectorAll("[data-guthaben]")].some((e) => !bekannt.has(e.dataset.guthaben))) abweichung = true;
   for (const kind of r.daten.kinder) {
     for (const t of kind.tage) {
       const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
@@ -315,7 +320,7 @@ async function vorschau(aktion) {
   if (!aktuell.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, "Der aktuelle Stand konnte nicht geladen werden. Es wurde nichts gesendet. " + aktuell.daten.fehler)); return; }
   const verworfen = auswahlPruefen(aktuell.daten.kinder);
   if (verworfen.length) {
-    fensterOeffnen("Auswahl verworfen", el("p", {}, `Das MensaMax-Konto von ${verworfen.join(", ")} wurde geändert. Die Auswahl dafür wurde verworfen. Bitte die Tage neu ankreuzen.`));
+    fensterOeffnen("Auswahl verworfen", el("p", {}, `${verworfen.join(", ")}: Das Kind oder sein MensaMax-Konto wurde geändert oder entfernt. Die Auswahl dafür wurde verworfen. Bitte die Tage neu ankreuzen.`));
     neuLaden();
     return;
   }
@@ -458,6 +463,11 @@ function auswahlVerwerfen(kindId) {
 function auswahlPruefen(kinder) {
   const verworfen = [];
   const mitAuswahl = new Set([...zustand.auswahl].map((s) => s.split("|")[0]));
+  const vorhanden = new Set(kinder.map((k) => k.id));
+  const frueher = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
+  for (const id of mitAuswahl) {  // in einem anderen Fenster entfernte Kinder bleiben nie ausgewählt
+    if (!vorhanden.has(id)) { auswahlVerwerfen(id); verworfen.push(frueher[id] || id); mitAuswahl.delete(id); }
+  }
   for (const id of Object.keys(zustand.auswahlKonto)) if (!mitAuswahl.has(id)) delete zustand.auswahlKonto[id];
   for (const kind of kinder) {
     if (!mitAuswahl.has(kind.id)) continue;

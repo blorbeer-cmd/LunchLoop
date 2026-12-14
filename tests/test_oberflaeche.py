@@ -428,6 +428,37 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.get_by_text("Nichts gesendet").count(), 0)
         self.assertEqual([(k, t.isoformat()) for k, t, _ in self.anbieter.gesendet], [("anna", "2026-12-07")])  # genau einmal gesendet
 
+    def test_abgebrochene_antwort_nach_den_headern_wird_als_unklar_nachgelesen(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        anfragen = []
+        seite.on("request", lambda a: anfragen.append((a.method, a.url.split("/api/")[-1])) if "/api/" in a.url else None)
+
+        def abgeschnitten(route):
+            route.fetch()  # der Server führt den Auftrag aus ...
+            route.fulfill(status=200, body='{"gebucht": [', content_type="application/json")  # ... der Inhalt kommt abgeschnitten an
+
+        seite.route("**/api/bestellen", abgeschnitten)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.get_by_role("button", name="1 Essen bestellen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for(timeout=15000)
+        self.assertEqual([a for a in anfragen if a == ("POST", "bestellen")], [("POST", "bestellen")])
+        self.assertTrue(any(m == "GET" and u.startswith("auftrag/auftrag-") for m, u in anfragen))
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+
+    def test_im_zweiten_fenster_entferntes_kind_blockiert_die_vorschau_nicht(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.dienst.kind_entfernen("ben")  # in einem anderen Fenster
+        seite.evaluate("statusZeilenAktualisieren().then((unveraendert) => unveraendert || neuLaden())")  # wie die regelmäßige Aktualisierung
+        seite.locator('[data-zeile="ben|2026-12-07"]').wait_for(state="detached")
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])
+        seite.locator("#bestellen").click()
+        seite.get_by_role("button", name="1 Essen bestellen").wait_for()
+
     def test_ohne_kind_fuehrt_die_startseite_zur_einrichtung(self):
         seite = self.seite("handy")
         seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()
