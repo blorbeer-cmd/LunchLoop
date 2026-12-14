@@ -650,6 +650,18 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("inzwischen geändert").wait_for()
         self.assertEqual([k["benutzer"] for k in self.dienst.kinder_json() if k["id"] == "anna"], ["anna-ersatz"])
 
+    def test_entfernen_trifft_kein_mit_denselben_daten_neu_angelegtes_konto(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Entfernen").first.click()
+        konto = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test", "kennwort": "neu"}
+        self.dienst.kind_entfernen("anna")  # in einem zweiten Fenster gelöscht und mit denselben Daten neu angelegt
+        self.dienst.kind_speichern({**konto, "neu": True})
+        seite.get_by_role("dialog").get_by_role("button", name="Entfernen").click()
+        seite.get_by_text("inzwischen geändert").wait_for()
+        self.assertIn("anna", [k["id"] for k in self.dienst.kinder_json()])
+
     def test_ohne_kind_fuehrt_die_startseite_zur_einrichtung(self):
         seite = self.seite("handy")
         seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()

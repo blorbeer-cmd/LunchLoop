@@ -518,8 +518,7 @@ function kindEntfernen(kind) {
   fensterOeffnen(`${kind.name} entfernen?`, el("p", {}, "Das Konto und das gespeicherte Kennwort werden von diesem PC gelöscht. Bestellungen bei MensaMax bleiben bestehen."), meldung,
     el("div", {klasse: "zeile"},
       el("button", {klasse: "knopf gefahr", type: "button", onclick: async () => {
-        const bestaetigt = ["projekt", "einrichtung", "benutzer"].map((n) => `${n}=${encodeURIComponent(kind[n])}`).join("&");  // das bestätigte Konto
-        const r = await api("DELETE", "kinder/" + encodeURIComponent(kind.id) + "?" + bestaetigt);
+        const r = await api("DELETE", "kinder/" + encodeURIComponent(kind.id) + "?zuordnung=" + encodeURIComponent(kind.zuordnung));  // genau die bestätigte Zuordnung
         if (!r.ok) { meldung.hidden = false; meldung.textContent = r.daten.fehler; return; }
         auswahlVerwerfen(kind.id);
         $("#fenster").close(); await statusLaden(); neuLaden();
