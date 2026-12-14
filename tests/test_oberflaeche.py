@@ -424,6 +424,73 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("Stand unbekannt").first.wait_for()
         self.assertEqual(status.text_content(), "Stand unbekannt")
 
+    def test_spaete_alte_antwort_ueberschreibt_keinen_neueren_stand(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
+        self.assertEqual(status.text_content(), "Nicht bestellt")
+        gehalten = []
+
+        def halten(route):
+            if not gehalten:
+                gehalten.append((route, route.fetch()))  # alte Antwort zurückhalten
+            else:
+                route.continue_()
+
+        seite.route("**/api/uebersicht*", halten)
+        seite.evaluate("(() => { window.erste = statusZeilenAktualisieren(); })()")
+        for _ in range(100):
+            if gehalten:
+                break
+            seite.wait_for_timeout(50)
+        self.assertTrue(gehalten)
+        self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)  # neuerer Stand: „Stand unbekannt“
+        seite.evaluate("statusZeilenAktualisieren()")
+        seite.get_by_text("Stand unbekannt").first.wait_for()
+        route, antwort = gehalten[0]
+        route.fulfill(response=antwort)
+        seite.evaluate("window.erste")
+        self.assertEqual(status.text_content(), "Stand unbekannt")
+        seite.unroute_all(behavior="ignoreErrors")
+
+    def test_neues_kind_erscheint_nach_der_automatischen_aktualisierung(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-zeile="anna|2026-12-07"]').wait_for()
+        self.dienst.kind_speichern({"kind": "carla", "name": "Carla", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                    "benutzer": "carla-test", "kennwort": "kennwort-carla"})
+        self.assertFalse(seite.evaluate("statusZeilenAktualisieren()"))
+
+    def test_spaetes_bestellergebnis_zerstoert_kein_offenes_formular(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator("#bestellen").click()
+        gehalten = []
+
+        def halten(route):
+            gehalten.append((route, route.fetch()))
+
+        seite.route("**/api/bestellen", halten)
+        seite.get_by_role("button", name="1 Essen bestellen").click()
+        for _ in range(100):
+            if gehalten:
+                break
+            seite.wait_for_timeout(50)
+        self.assertTrue(gehalten)
+        seite.get_by_role("button", name="Fenster schließen").click()
+        seite.get_by_role("link", name="Kinder").click()
+        seite.locator("#kind-neu").click()
+        seite.locator('input[name="name"]').fill("Entwurf")
+        route, antwort = gehalten[0]
+        route.fulfill(response=antwort)
+        seite.locator("#ergebnis-hinweis").wait_for()
+        self.assertEqual(seite.locator('input[name="name"]').input_value(), "Entwurf")
+        seite.get_by_role("button", name="Fenster schließen").click()  # erst nach dem Formular ist der Hinweis bedienbar
+        seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        seite.unroute_all(behavior="ignoreErrors")
+
     def test_zeitraum_ausserhalb_der_grenzen_bleibt_korrigierbar(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
