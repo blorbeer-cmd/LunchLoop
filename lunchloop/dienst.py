@@ -291,15 +291,15 @@ class Dienst:
                     return fehler(HTTPStatus.CONFLICT, "Das Konto dieses Kindes wurde inzwischen geändert. Bitte die Kinderliste neu laden und erneut bestätigen.")
             if any(b["kind"] == kind for b in self.speicher.buchungen(nur_offen=True)):
                 return fehler(HTTPStatus.CONFLICT, "Für dieses Kind ist noch eine Bestellung offen. Bitte erst klären lassen.")
-            konten = {k.kind: k for k in self.speicher.mensamax_stand()[0]}
+            alle = self.speicher.mensamax_stand()[0]
+            konto = next((k for k in alle if k.kind == kind), None)
+            if konto is not None and not any(k.geheimnis == konto.geheimnis for k in alle if k.kind != kind):
+                try:  # erst das Kennwort: Scheitert das, bleibt alles unverändert und die Anfrage lässt sich wiederholen
+                    self.geheim().loeschen(konto.geheimnis)
+                except geheim_modul.GeheimFehler as problem:
+                    return fehler(HTTPStatus.CONFLICT, f"{problem} Das Kind wurde nicht entfernt. Bitte später noch einmal versuchen.")
             if not self.speicher.kind_entfernen(kind):
                 return fehler(HTTPStatus.NOT_FOUND, "Dieses Kind gibt es nicht.")
-            konto = konten.get(kind)
-            if konto is not None and not any(k.geheimnis == konto.geheimnis for k in self.speicher.mensamax_stand()[0]):
-                try:
-                    self.geheim().loeschen(konto.geheimnis)
-                except geheim_modul.GeheimFehler:
-                    pass
         return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
 
     # --- Übersicht ------------------------------------------------------------------------------------------------
@@ -394,9 +394,22 @@ class Dienst:
         ergebnis = self.speicher.bestellanfrage_laden(anfrage_id)
         if ergebnis is None or any(b["zustand"] in ("geplant", "gesendet") for b in self.speicher.buchungen(anfrage_id)):
             ergebnis = buchen_modul.ergebnis_erneuern(self.speicher, self.speicher.daten(), anfrage_id, ergebnis, self.jetzt())
+        return self._einordnen(anfrage_id, ergebnis)
+
+    def _einordnen(self, anfrage_id: str, ergebnis: dict) -> dict:
+        """Ein Tag, dessen Stand nur in MensaMax zu klären oder nicht lesbar ist, ist nie „nicht gebucht“, sondern „Stand unbekannt“."""
+        zeilen = self.speicher.buchungen(anfrage_id)
+        daten = self.speicher.daten()
         # Gesendete Einträge, deren Ausgang nur in MensaMax zu klären ist, sind nie „nicht gebucht“ (auch nicht nach einem Kontowechsel).
-        gesendet = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(anfrage_id) if b["gesendet"] and b["manuell"]}
-        verschoben = [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) in gesendet]
+        gesendet = {(b["kind"], b["datum"]) for b in zeilen if b["gesendet"] and b["manuell"]}
+        ungelesen = set()  # nichts gesendet, aber der Tagesstand ist (inzwischen) nicht lesbar
+        for b in zeilen:
+            if b["gesendet"]:
+                continue
+            eintrag = regeln.essen_eintrag(daten, b["kind"], date.fromisoformat(b["datum"]))
+            if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
+                ungelesen.add((b["kind"], b["datum"]))
+        verschoben = [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) in gesendet | ungelesen]
         if verschoben:
             ergebnis = {**ergebnis, "nicht_gebucht": [z for z in ergebnis["nicht_gebucht"] if z not in verschoben],
                         "unklar": list(ergebnis.get("unklar", [])) + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"} for z in verschoben]}
@@ -579,7 +592,7 @@ class Dienst:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except Belegt:
             return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
-        return antwort(HTTPStatus.CREATED, {**ergebnis, "wiederholt": False})
+        return antwort(HTTPStatus.CREATED, {**self._einordnen(anfrage_id, ergebnis), "wiederholt": False})
 
     def _vor_klick_manuell(self, aktion: str, kind: str, tag: date, anbieter: dict | None = None) -> str | None:
         """Unmittelbar vor jedem Klick: Frist, Pause und (nur beim Bestellen) der aktuelle Wochentag des Kindes. Läuft unter der
@@ -1047,8 +1060,9 @@ class Dienst:
                 else:
                     nicht_gebucht.append(z)
             ungelesen = {(z["kind"], z["datum"]) for z in unbekannt}
-            nicht_gebucht = [z for z in nicht_gebucht if (z["kind"], z["datum"]) not in ungelesen]  # nie zugleich „unklar“ und „nicht gebucht“
             ueber = erg.get("uebersprungen", [])
+            schon = {(z["kind"], z["datum"]) for z in ueber}  # „schon bestellt“ steht nur einmal im Ergebnis
+            nicht_gebucht = [z for z in nicht_gebucht if (z["kind"], z["datum"]) not in ungelesen | schon]  # nie zugleich „unklar“ und „nicht gebucht“
             ergebnis["ergebnisse"].append({"woche": woche, "stand": erstellt, "fehler": erg.get("fehler"), "gebucht": erg.get("gebucht", []),
                                            "nicht_gebucht": nicht_gebucht, "unklar": unbekannt, "summe_cent": erg.get("summe_cent", 0),
                                            "uebersprungen": ueber})
