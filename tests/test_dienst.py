@@ -431,6 +431,40 @@ class Automatik(DienstBasis):
         self.dienst.automatik_pruefen()
         self.assertEqual(len(self.anbieter.gesendet), zahl)  # zweiter Lauf sendet nichts erneut
 
+    def test_nach_lesefehler_steht_kein_tag_zugleich_unklar_und_nicht_gebucht(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        echt = buchen_modul.ausfuehren
+
+        def lesefehler_vor_senden(*args, **kwargs):
+            # Der Browser scheitert, bevor etwas gesendet wird: der Stand der Zielwoche wird unlesbar
+            self.dienst._abruf_fehler_eintragen([mensamax.montag(ziel)], None, montag, "Browser nicht startbar.")
+            self.anbieter.seitenfehler = "Browser nicht startbar."
+            return echt(*args, **kwargs)
+
+        with patch.object(buchen_modul, "ausfuehren", lesefehler_vor_senden):
+            for _ in range(6):  # bis der letzte Versuch das Ergebnis abschließt
+                self.dienst._auto["naechster_versuch"] = None
+                self.dienst.automatik_pruefen()
+        self.assertTrue(self.dienst.automatik_als_json()["ergebnisse"])
+        for erg in self.dienst.automatik_als_json()["ergebnisse"]:
+            unklar = {(z["kind"], z["datum"]) for z in erg["unklar"]}
+            nicht = {(z["kind"], z["datum"]) for z in erg["nicht_gebucht"]}
+            self.assertEqual(unklar & nicht, set())
+
+    def test_wartende_manuelle_bestellung_verdraengt_keinen_tag_aus_der_automatik(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        with self.dienst.auftrag_laufend("auftrag-wartet-1", [("anna", ziel)]):  # meldet sich an, hält die Browsersperre noch nicht
+            self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertIn(("anna", ziel), {(k, t) for k, t, _ in self.anbieter.gesendet})
+
     def test_automatik_mit_geaenderter_seite_klickt_nicht(self):
         montag = JETZT.replace(day=7, hour=7)
         self.dienst.jetzt_fest = montag
