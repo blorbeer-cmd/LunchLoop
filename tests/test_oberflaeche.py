@@ -40,6 +40,11 @@ class Oberflaeche(unittest.TestCase):
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
 
+    def aendern(self, eingabe):
+        """Bearbeitet ein vorhandenes Kind wie die Oberfläche: mit der Kennung des gerade geöffneten Stands."""
+        zuordnung = {k["id"]: k["zuordnung"] for k in self.dienst.kinder_json()}.get(eingabe["kind"])
+        return self.dienst.kind_speichern({**eingabe, **({"zuordnung": zuordnung} if zuordnung else {})})
+
     def kinder_anlegen(self):
         for kind, name in (("anna", "Anna"), ("ben", "Ben")):
             self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne",
@@ -392,7 +397,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[data-zeile="anna|2026-12-07"] input[type=checkbox]').check()
-        status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+        status, _ = self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                                 "benutzer": "anna-neu", "kennwort": "neues-kennwort"})  # Konto im zweiten Fenster gewechselt
         self.assertEqual(status, 200)
         seite.locator("#bestellen").click()
@@ -535,7 +540,7 @@ class Oberflaeche(unittest.TestCase):
         def alte_uebersicht_dann_wechsel(route):
             antwort = route.fetch()  # die Übersicht kennt noch das alte Konto ...
             if not wechsel:
-                wechsel.append(self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt",
+                wechsel.append(self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt",
                                                            "einrichtung": "KitaSonne", "benutzer": "anna-neu", "kennwort": "neues-kennwort"}))
             route.fulfill(response=antwort)  # ... danach wechselt das Konto in einem anderen Fenster
 
@@ -644,7 +649,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.get_by_role("link", name="Kinder").click()
         seite.get_by_role("button", name="Entfernen").first.click()
-        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+        self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                     "benutzer": "anna-ersatz", "kennwort": "ersatz"})  # in einem zweiten Fenster gewechselt
         seite.get_by_role("dialog").get_by_role("button", name="Entfernen").click()
         seite.get_by_text("inzwischen geändert").wait_for()
@@ -728,7 +733,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("link", name="Kinder").click()
         seite.get_by_role("button", name="Ändern").first.click()  # Fenster A mit dem alten Stand
         anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
-        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
+        self.aendern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
                                     "benutzer": anna["benutzer"], "wochentage": ["di", "mi", "do", "fr"]})  # Fenster B wählt Montag ab
         seite.locator('dialog [name="name"]').fill("Anna B.")
         seite.get_by_role("button", name="Speichern").click()
@@ -741,7 +746,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.locator('[data-zeile="anna|2026-12-07"]').wait_for()
         anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
-        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
+        self.aendern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
                                     "benutzer": anna["benutzer"], "wochentage": ["di", "mi", "do", "fr"]})
         self.assertFalse(seite.evaluate("statusLaden().then(() => statusZeilenAktualisieren())"))
         seite.evaluate("neuLaden()")
