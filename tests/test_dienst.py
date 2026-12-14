@@ -574,3 +574,24 @@ class Elfte(DienstBasis):
         ergebnis = self.dienst._einordnen("auftrag-ungelesen-1", {"gebucht": [], "nicht_gebucht": [eintrag], "unklar": []})
         self.assertEqual(ergebnis["nicht_gebucht"], [])
         self.assertEqual([z["kind"] for z in ergebnis["unklar"]], ["ben"])
+
+    def test_ergebnis_fuehrt_jeden_kind_tag_nur_in_einer_liste(self):
+        z = {"kind": "anna", "name": "Anna", "datum": MONTAG.isoformat(), "titel": "Montag", "grund": "x"}
+        e = Dienst._eindeutig({"gebucht": [z], "unklar": [z], "nicht_gebucht": [z], "uebersprungen": [z], "stand_unbekannt": [z]})
+        self.assertEqual((len(e["gebucht"]), e["unklar"], e["nicht_gebucht"], e["stand_unbekannt"]), (1, [], [], []))
+        e = Dienst._eindeutig({"gebucht": [], "unklar": [z], "nicht_gebucht": [z], "uebersprungen": []})
+        self.assertEqual((len(e["unklar"]), e["nicht_gebucht"]), (1, []))
+
+    def test_scheitert_das_alte_kennwort_beim_kontowechsel_wird_der_neue_eintrag_zurueckgenommen(self):
+        konto = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-ersatz", "kennwort": "neu"}
+        vorher = dict(self.dienst.geheim().werte)
+        echt = self.dienst.geheim().loeschen
+
+        def nur_alten_nicht_loeschen(name):
+            if any(k.endswith(name) for k in vorher):  # nur die vorhandenen (alten) Einträge sind nicht löschbar
+                raise geheim.GeheimFehler("nicht änderbar.")
+            return echt(name)
+
+        with patch.object(self.dienst.geheim(), "loeschen", side_effect=nur_alten_nicht_loeschen):
+            self.assertEqual(self.aendern(konto)[0], HTTPStatus.CONFLICT)
+        self.assertEqual(self.dienst.geheim().werte, vorher)  # weder ein halber Wechsel noch ein verwaister neuer Eintrag
