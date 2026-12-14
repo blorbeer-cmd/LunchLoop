@@ -126,6 +126,7 @@ async function ansichtWoche(ziel) {
     auswahlListe(u.kinder));
   ziel.replaceChildren(kopf, ...(u.kinder.length ? [zeitraum] : []), ...(u.kinder.length ? karten : [el("p", {klasse: "meldung"}, "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen.")]), aktionen);
   zustand.zrMeldung = null;
+  if (document.body.classList.contains("ohneverbindung")) zeilenUnbekannt();  // Fehlerbanner aktiv: nie „Nicht bestellt“ aufbauen
 }
 
 /* Lässt sich der Stand nicht laden, gilt jede angezeigte Zeile als „Stand unbekannt“ (Eingaben und Fokus bleiben erhalten). */
@@ -233,7 +234,7 @@ function zeitraumKarte(kinder) {
 }
 
 function guthabenText(kind) {
-  const stand = kind.tage.map((t) => t.abgerufen).filter(Boolean).sort().pop();
+  const stand = kind.guthaben_abgerufen;  // Abrufzeit des Guthabens selbst, nicht der sichtbaren Essenszeilen
   return "Guthaben " + euro(kind.guthaben_cent) + (stand ? " · Stand " + zeit(stand) : " · noch nicht abgerufen");
 }
 
@@ -282,7 +283,13 @@ async function abrufen() {
   const teil = wochen < zustand.wochen;
   const r = await api("POST", "abruf", {datum, wochen});
   const zeigen = (text) => { const e = $("#abrufstand"); if (e) e.textContent = text; };  // die Ansicht kann inzwischen gewechselt haben
-  if (!r.ok) { zeigen(r.daten.fehler); knopf.disabled = false; return; }
+  if (!r.ok) {
+    zeigen(r.daten.fehler); knopf.disabled = false;
+    // Ein abgelehnter Start kann den Abrufstand entwertet haben: Zeilen sofort neu lesen.
+    await statusLaden();
+    if ($("[data-zeile]")) await statusZeilenAktualisieren();
+    return;
+  }
   if (teil) zeigen(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (weiter voraus ist bei MensaMax noch nichts abrufbar).`);
   const warten = async () => {
     const s = await api("GET", "abruf");
@@ -375,6 +382,10 @@ function ergebnisZeigen(e) {
 async function ansichtKinder(ziel) {
   const r = await api("GET", "kinder");
   const kinder = r.ok ? r.daten.kinder : [];
+  const hinweis = r.ok
+    ? [el("p", {klasse: "meldung"}, "Hier trägst du für jedes Kind das MensaMax-Konto ein. Das Kennwort bleibt auf diesem PC im Windows-Anmeldespeicher.")]
+    : [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Kinder konnten nicht geladen werden: " + r.daten.fehler + " Die Konten sind nicht gelöscht."),
+       el("button", {klasse: "knopf", type: "button", id: "kinder-neu-laden", onclick: () => neuLaden()}, "Erneut laden")];
   const liste = kinder.map((k) => el("div", {klasse: "karte"},
     el("div", {klasse: "zeile getrennt"}, el("h3", {}, k.name),
       el("span", {klasse: "muted small"}, k.kennwort_vorhanden ? "Kennwort gespeichert" : "Kein Kennwort gespeichert")),
@@ -384,7 +395,7 @@ async function ansichtKinder(ziel) {
       el("button", {klasse: "knopf gefahr", type: "button", onclick: () => kindEntfernen(k)}, "Entfernen"))));
   ziel.replaceChildren(el("div", {klasse: "zeile getrennt"}, el("h2", {}, "Kinder und MensaMax-Konten"),
     el("button", {klasse: "knopf haupt", type: "button", id: "kind-neu", onclick: () => kindFormular(null)}, "Kind hinzufügen")),
-    ...(liste.length ? liste : [el("p", {klasse: "meldung"}, "Hier trägst du für jedes Kind das MensaMax-Konto ein. Das Kennwort bleibt auf diesem PC im Windows-Anmeldespeicher.")]));
+    ...(liste.length ? liste : hinweis));
 }
 
 function kindFormular(kind) {
@@ -415,12 +426,18 @@ function kindFormular(kind) {
     const r = await api("PUT", "kinder", eingabe);
     formular.querySelector('[name="kennwort"]').value = "";
     if (!r.ok) { meldung.hidden = false; meldung.textContent = r.daten.fehler; return; }
+    // Eine Auswahl gehört zu einem bestimmten MensaMax-Konto: wird es neu angelegt oder geändert, verfällt sie.
+    if (neu || ["projekt", "einrichtung", "benutzer"].some((n) => eingabe[n] !== kind[n]) || eingabe.kennwort) auswahlVerwerfen(eingabe.kind);
     $("#fenster").close();
     location.hash = "#/kinder";  // nach dem Speichern bei den Kindern bleiben
     await statusLaden();
     neuLaden();
   });
   fensterOeffnen(neu ? "Kind hinzufügen" : "Kind ändern", formular);
+}
+
+function auswahlVerwerfen(kindId) {
+  zustand.auswahl = new Set([...zustand.auswahl].filter((s) => s.split("|")[0] !== kindId));
 }
 
 function kindEntfernen(kind) {
@@ -430,6 +447,7 @@ function kindEntfernen(kind) {
       el("button", {klasse: "knopf gefahr", type: "button", onclick: async () => {
         const r = await api("DELETE", "kinder/" + encodeURIComponent(kind.id));
         if (!r.ok) { meldung.hidden = false; meldung.textContent = r.daten.fehler; return; }
+        auswahlVerwerfen(kind.id);
         $("#fenster").close(); await statusLaden(); neuLaden();
       }}, "Entfernen"),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
