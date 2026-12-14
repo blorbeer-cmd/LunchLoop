@@ -141,6 +141,7 @@ async function ansichtWoche(ziel) {
 
 /* Lässt sich der Stand nicht laden, gilt jede angezeigte Zeile als „Stand unbekannt“ (Eingaben und Fokus bleiben erhalten). */
 function zeilenUnbekannt() {
+  zustand.zeilenNr += 1;  // ausstehende Übersichtsantworten sind überholt und dürfen „Stand unbekannt“ nie überschreiben
   for (const zeile of document.querySelectorAll("[data-zeile]")) {
     const status = zeile.querySelector(".status");
     status.className = "status unbekannt";
@@ -157,7 +158,7 @@ async function statusZeilenAktualisieren() {
   let abweichung = auswahlPruefen(r.daten.kinder).length > 0;  // geändertes oder entferntes Konto: Ansicht neu aufbauen
   const bekannt = new Set(r.daten.kinder.map((k) => k.id));
   if ([...document.querySelectorAll("[data-guthaben]")].some((e) => !bekannt.has(e.dataset.guthaben))) abweichung = true;
-  if (document.querySelector("[data-zeile]") && r.daten.kinder.some((k) => !document.querySelector(`[data-guthaben="${CSS.escape(k.id)}"]`))) abweichung = true;  // neues Kind
+  if (document.querySelector("#wochenzahl") && r.daten.kinder.some((k) => !document.querySelector(`[data-guthaben="${CSS.escape(k.id)}"]`))) abweichung = true;  // neues Kind
   for (const kind of r.daten.kinder) {
     for (const t of kind.tage) {
       const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
@@ -306,7 +307,7 @@ async function abrufen() {
     zeigen(r.daten.fehler); knopf.disabled = false;
     // Ein abgelehnter Start kann den Abrufstand entwertet haben: Zeilen sofort neu lesen.
     if (!await statusLaden()) { zeilenUnbekannt(); return; }  // ohne gültigen Status keine alten Zeilen stehen lassen
-    if ($("[data-zeile]")) await statusZeilenAktualisieren();
+    if ($("#wochenzahl")) await statusZeilenAktualisieren();
     return;
   }
   if (teil) zeigen(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (weiter voraus ist bei MensaMax noch nichts abrufbar).`);
@@ -529,6 +530,7 @@ function kindEntfernen(kind) {
 /* --- Automatik ---------------------------------------------------------------------------------------------------- */
 async function ansichtAutomatik(ziel, gespeichert = null) {
   const r = await api("GET", "automatik");
+  if (!(location.hash || "").startsWith("#/automatik")) return;  // die Ansicht wurde inzwischen gewechselt: nichts überschreiben
   if (!r.ok) {
     ziel.replaceChildren(el("h2", {}, "Automatisch bestellen"),
       el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Einstellung konnte nicht geladen werden: " + r.daten.fehler + " Bitte nichts ändern, bis sie geladen ist."),
@@ -607,7 +609,7 @@ window.addEventListener("hashchange", neuLaden);
 $("#fenster").addEventListener("close", async () => {
   for (const feld of $("#fenster").querySelectorAll('input[type="password"]')) feld.value = "";  // Kennwörter bleiben nie im geschlossenen Fenster
   const inWoche = (location.hash || "#/woche").startsWith("#/woche");
-  if (!inWoche || !document.querySelector("[data-zeile]")) return;
+  if (!inWoche || !document.querySelector("#wochenzahl")) return;
   if (!await statusLaden()) { zeilenUnbekannt(); return; }
   if (!await statusZeilenAktualisieren() && !document.activeElement.closest("details[open]")) neuLaden();
 });
@@ -622,7 +624,7 @@ document.querySelector(".skip").addEventListener("click", (e) => { e.preventDefa
     const ok = await statusLaden();
     const inWoche = (location.hash || "#/woche").startsWith("#/woche") || (!location.hash && zustand.status && zustand.status.kinder.length);
     if (!ok && inWoche) zeilenUnbekannt();
-    if (ok && inWoche && !$("#fenster").open && document.querySelector("[data-zeile]")) {
+    if (ok && inWoche && !$("#fenster").open && document.querySelector("#wochenzahl")) {
       const unveraendert = await statusZeilenAktualisieren();
       if (!unveraendert && !document.activeElement.closest("details[open]")) neuLaden();  // neue Zeilen nur laden, wenn kein Formular offen ist
     }
