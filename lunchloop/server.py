@@ -181,6 +181,8 @@ def handler_bauen(app: Anwendung):
                     if wochen is None:
                         return fehler(HTTPStatus.BAD_REQUEST, "Bitte 1 bis 8 Wochen angeben.")
                     return antwort(HTTPStatus.OK, dienst.uebersicht(von, wochen))
+                if muster == ("PUT", "darstellung"):
+                    return dienst.darstellung_speichern(eingabe)
                 if muster == ("GET", "protokoll"):
                     return antwort(HTTPStatus.OK, {"protokoll": dienst.protokoll()})
                 if muster == ("GET", "kinder"):

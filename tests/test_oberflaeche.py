@@ -172,6 +172,85 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#zr-waehlen").click()
         seite.get_by_text("4 Tag(e) gewählt").wait_for()
 
+    def test_zeitraum_ueber_mehr_wochen_zeigt_und_zaehlt_alle_gewaehlten_tage(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#zr-von").fill("2026-12-07")
+        seite.locator("#zr-bis").fill("2026-12-28")
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("32 Tag(e) gewählt").wait_for()
+        self.assertTrue(seite.locator('[id="w-anna|2026-12-28"]').is_checked())  # auch die letzte Woche ist sichtbar und einzeln änderbar
+        seite.locator('[id="w-anna|2026-12-28"]').uncheck()
+        seite.get_by_text("31 Tag(e) gewählt").wait_for()
+        seite.get_by_text("Gewählte Tage ansehen (31)").click()
+        seite.get_by_role("button", name="Anna Mo., 14.12. abwählen").click()
+        seite.get_by_text("30 Tag(e) gewählt").wait_for()
+
+    def test_zu_langer_zeitraum_wird_abgelehnt_nicht_gekuerzt(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#zr-von").fill("2026-12-07")
+        seite.locator("#zr-bis").fill("2027-03-01")
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("höchstens 8 Wochen").wait_for()
+        self.assertEqual(seite.locator("#auswahlzahl").text_content(), "0 Tag(e) gewählt")
+
+    def test_statuszeilen_werden_auch_bei_offenem_zeitraumformular_aktualisiert(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#zr-von").focus()
+        status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
+        self.assertEqual(status.text_content(), "Nicht bestellt")
+        self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)  # Stand ist nun zu alt: „Stand unbekannt“
+        seite.evaluate("statusZeilenAktualisieren()")
+        seite.get_by_text("Stand unbekannt").first.wait_for()
+        self.assertEqual(status.text_content(), "Stand unbekannt")
+        self.assertTrue(seite.evaluate("document.activeElement.id === 'zr-von'"))  # Fokus und Formular bleiben
+
+    def test_darstellung_bleibt_ueber_neustart_mit_anderem_port(self):
+        seite = self.seite("handy")
+        seite.locator("#darstellung").select_option("dunkel")
+        for _ in range(50):
+            if self.dienst.speicher.darstellung_laden() == "dunkel":
+                break
+            seite.wait_for_timeout(50)
+        self.assertEqual(self.dienst.speicher.darstellung_laden(), "dunkel")
+        http2, app2, _ = server.starten(self.dienst)  # anderer Port, anderer Browserspeicher
+        self.addCleanup(http2.server_close)
+        self.addCleanup(http2.shutdown)
+        kontext = self.browser.new_context()
+        self.addCleanup(kontext.close)
+        seite2 = kontext.new_page()
+        seite2.goto(app2.startadresse())
+        for _ in range(50):
+            if seite2.evaluate("document.documentElement.dataset.theme") == "dark":
+                break
+            seite2.wait_for_timeout(50)
+        self.assertEqual(seite2.evaluate("document.documentElement.dataset.theme"), "dark")
+
+    def test_ladefehler_der_automatik_wird_angezeigt_ohne_formular(self):
+        seite = self.seite("handy")
+        seite.route("**/api/automatik", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.get_by_role("link", name="Automatik").click()
+        seite.get_by_text("konnte nicht geladen werden").wait_for()
+        self.assertEqual(seite.locator("#auto-speichern").count(), 0)
+        self.assertEqual(seite.get_by_text("Die Automatik ist aus").count(), 0)
+
+    def test_abruf_wird_auf_abrufbare_wochen_begrenzt_und_angezeigt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator("#wochenzahl").select_option("4")
+        anfragen = []
+        seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
+        self.assertEqual(seite.evaluate("zustand.status.abrufbar_bis"), "2027-01-25")  # letzte abrufbare Woche laut Dienst
+        seite.evaluate("zustand.von = '2027-01-11'")  # ab hier nur noch 3 Wochen abrufbar
+        seite.locator("#abrufen").click()
+        seite.get_by_text("nur 3 von 4 angezeigten Wochen").first.wait_for()
+        self.assertTrue(anfragen and json.loads(anfragen[0])["wochen"] == 3)
+
     def test_unklarer_ausgang_wird_nachgelesen_nie_als_nichts_gesendet(self):
         self.kinder_anlegen()
         seite = self.seite("handy")

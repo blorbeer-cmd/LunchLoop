@@ -47,12 +47,12 @@ function darstellungSetzen(wert) {
   else delete document.documentElement.dataset.theme;
 }
 function darstellungWaehler() {
-  let gespeichert = "system";
-  try { gespeichert = localStorage.getItem("lunchloop_darstellung") || "system"; } catch (_) { /* nicht verfügbar */ }
+  // Gespeichert wird im Dienst (nicht im Browser): Der Port wechselt bei jedem Start, und damit der Speicher des Browsers.
+  const gespeichert = (zustand.status && zustand.status.darstellung) || "system";
   darstellungSetzen(gespeichert);
-  const auswahl = el("select", {id: "darstellung", onchange: (e) => {
+  const auswahl = el("select", {id: "darstellung", onchange: async (e) => {
     darstellungSetzen(e.target.value);
-    try { localStorage.setItem("lunchloop_darstellung", e.target.value); } catch (_) { /* nicht verfügbar */ }
+    await api("PUT", "darstellung", {wert: e.target.value});
   }}, [["system", "System"], ["hell", "Hell"], ["dunkel", "Dunkel"]].map(([w, t]) => el("option", {value: w, selected: w === gespeichert}, t)));
   $(".leiste").append(el("label", {klasse: "zeile small darstellung"}, "Darstellung", auswahl));
 }
@@ -104,20 +104,88 @@ async function ansichtWoche(ziel) {
     el("div", {klasse: "zeile getrennt"}, el("h2", {}, "Essen"),
       el("div", {klasse: "zeile"},
         el("label", {klasse: "zeile small"}, "Wochen", el("select", {id: "wochenzahl", onchange: (e) => { zustand.wochen = Number(e.target.value); neuLaden(); }},
-          [1, 2, 3, 4, 6, 8].map((n) => el("option", {value: n, selected: n === zustand.wochen}, n)))),
+          [1, 2, 3, 4, 5, 6, 7, 8].map((n) => el("option", {value: n, selected: n === zustand.wochen}, n)))),
         el("button", {klasse: "knopf", type: "button", "aria-label": "Eine Woche zurück", onclick: () => woche(-7)}, "‹"),
         el("button", {klasse: "knopf", type: "button", onclick: () => { zustand.von = null; neuLaden(); }}, "Heute"),
         el("button", {klasse: "knopf", type: "button", "aria-label": "Eine Woche weiter", onclick: () => woche(7)}, "›"))),
     el("div", {klasse: "zeile"},
       el("button", {klasse: "knopf", type: "button", id: "abrufen", onclick: abrufen}, "MensaMax abrufen"),
       el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufText(zustand.status && zustand.status.abruf))));
+  zeitraumAnwenden(u);
   const karten = u.kinder.map((kind) => kindKarte(kind));
   const zeitraum = zeitraumKarte(u.kinder);
   const aktionen = el("section", {klasse: "karte"}, el("div", {klasse: "zeile"},
     el("button", {klasse: "knopf haupt", type: "button", id: "bestellen", onclick: () => vorschau("bestellen")}, "Auswahl bestellen …"),
     el("button", {klasse: "knopf", type: "button", id: "abbestellen", onclick: () => vorschau("abbestellen")}, "Auswahl abbestellen …"),
-    el("span", {klasse: "muted small", id: "auswahlzahl"}, `${zustand.auswahl.size} Tag(e) gewählt`)));
+    el("span", {klasse: "muted small", id: "auswahlzahl"}, `${zustand.auswahl.size} Tag(e) gewählt`)),
+    auswahlListe(u.kinder));
   ziel.replaceChildren(kopf, ...(u.kinder.length ? [zeitraum] : []), ...(u.kinder.length ? karten : [el("p", {klasse: "meldung"}, "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen.")]), aktionen);
+  zustand.zrMeldung = null;
+}
+
+/* Statuszeilen an Ort und Stelle aktualisieren (Eingaben, Fokus und offene Formulare bleiben unberührt). */
+async function statusZeilenAktualisieren() {
+  const r = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
+  if (!r.ok) return false;
+  let abweichung = false;
+  for (const kind of r.daten.kinder) {
+    for (const t of kind.tage) {
+      const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
+      if (!zeile) { if (t.status === "bestellt") abweichung = true; continue; }
+      const status = zeile.querySelector(".status");
+      status.className = "status " + t.status;
+      status.textContent = STATUS_TEXT[t.status] || t.status;
+      zeile.querySelector(".gericht").textContent = t.keine_ausgabe || t.gericht || "";
+    }
+    const stand = document.querySelector(`[data-guthaben="${CSS.escape(kind.id)}"]`);
+    if (stand) stand.textContent = guthabenText(kind);
+  }
+  return !abweichung;
+}
+
+function zeitraumAnwenden(u) {
+  // Kreuzt nach dem Laden der nötigen Wochen genau die sichtbaren, wählbaren Tage an; zu große Auswahlen werden abgelehnt, nie gekürzt.
+  const a = zustand.zrAuftrag;
+  if (!a) return;
+  zustand.zrAuftrag = null;
+  const heute = (zustand.status && zustand.status.jetzt || "").slice(0, 10);
+  const kuerzel = ["so", "mo", "di", "mi", "do", "fr", "sa"];
+  const neu = [];
+  for (const kind of u.kinder) {
+    for (const t of kind.tage) {
+      const wochentag = kuerzel[new Date(t.datum + "T12:00:00").getDay()];
+      if (t.datum >= heute && t.datum >= a.von && t.datum <= a.bis && a.tage.includes(wochentag) && (t.gewaehlt || t.status === "bestellt")) neu.push(kind.id + "|" + t.datum);
+    }
+  }
+  const gesamt = new Set([...zustand.auswahl, ...neu]);
+  if (gesamt.size > 200) { zustand.zrMeldung = `Zu viele Tage (${gesamt.size}, höchstens 200 je Auftrag). Bitte den Zeitraum verkleinern.`; return; }
+  zustand.auswahl = gesamt;
+  zustand.zrMeldung = neu.length ? null : "Im Zeitraum gibt es keine wählbaren Tage (nur gewählte Wochentage ab heute).";
+}
+
+function auswahlAktualisieren() {
+  $("#auswahlzahl").textContent = `${zustand.auswahl.size} Tag(e) gewählt`;
+  const alt = $("#auswahlliste");
+  const offen = alt ? alt.open : false;
+  const neu = auswahlListe(zustand.kinder || []);
+  if (alt && neu) { neu.open = offen; alt.replaceWith(neu); }
+  else if (alt) alt.remove();
+  else if (neu) $("#auswahlzahl").closest("section").append(neu);
+}
+
+function auswahlListe(kinder) {
+  // Die vollständige Auswahl, auch Tage außerhalb der gerade angezeigten Wochen; jeder Tag lässt sich einzeln abwählen.
+  zustand.kinder = kinder;
+  const namen = Object.fromEntries(kinder.map((k) => [k.id, k.name]));
+  const eintraege = [...zustand.auswahl].sort((a, b) => a.split("|")[1].localeCompare(b.split("|")[1]) || a.localeCompare(b));
+  if (!eintraege.length) return null;
+  return el("details", {klasse: "auswahlliste", id: "auswahlliste"}, el("summary", {}, `Gewählte Tage ansehen (${eintraege.length})`),
+    el("ul", {}, eintraege.map((schluessel) => {
+      const [kind, datum] = schluessel.split("|");
+      return el("li", {klasse: "zeile"}, `${namen[kind] || kind}, ${datumKurz(datum)}`,
+        el("button", {klasse: "knopf", type: "button", "aria-label": `${namen[kind] || kind} ${datumKurz(datum)} abwählen`,
+          onclick: () => { zustand.auswahl.delete(schluessel); neuLaden(); }}, "Abwählen"));
+    })));
 }
 
 function zeitraumKarte(kinder) {
@@ -125,21 +193,21 @@ function zeitraumKarte(kinder) {
   const von = el("input", {type: "date", id: "zr-von", value: zustand.von || heute});
   const bis = el("input", {type: "date", id: "zr-bis", value: zustand.zrBis || ""});
   const tage = new Set(["mo", "di", "mi", "do", "fr"]);
-  const meldung = el("p", {klasse: "meldung", role: "status", hidden: true});
+  const meldung = el("p", {klasse: "meldung", role: "status", hidden: !zustand.zrMeldung}, zustand.zrMeldung);
   const waehlen = () => {
-    if (!von.value || !bis.value || bis.value < von.value) { meldung.hidden = false; meldung.textContent = "Bitte Beginn und Ende angeben (Ende nicht vor Beginn)."; return; }
-    const kuerzel = ["so", "mo", "di", "mi", "do", "fr", "sa"];
-    let anzahl = 0;
-    for (let d = new Date(von.value + "T12:00:00"); d.toISOString().slice(0, 10) <= bis.value; d.setDate(d.getDate() + 1)) {
-      const iso = d.toISOString().slice(0, 10);
-      if (iso < heute || !tage.has(kuerzel[d.getDay()])) continue;
-      for (const k of kinder) { if (anzahl >= 200) break; zustand.auswahl.add(k.id + "|" + iso); anzahl += 1; }
-    }
-    zustand.zrBis = bis.value;
+    zustand.zrMeldung = null;
+    if (!von.value || !bis.value || bis.value < von.value) { zustand.zrMeldung = "Bitte Beginn und Ende angeben (Ende nicht vor Beginn)."; neuLaden(); return; }
+    const montagVon = new Date(von.value + "T12:00:00"); montagVon.setDate(montagVon.getDate() - ((montagVon.getDay() + 6) % 7));
+    const montagBis = new Date(bis.value + "T12:00:00"); montagBis.setDate(montagBis.getDate() - ((montagBis.getDay() + 6) % 7));
+    const wochen = Math.round((montagBis - montagVon) / (7 * 86400000)) + 1;
+    if (wochen > 8) { zustand.zrMeldung = "Der Zeitraum ist zu lang: höchstens 8 Wochen auf einmal."; neuLaden(); return; }
+    zustand.wochen = Math.max(zustand.wochen, wochen);  // alle gewählten Tage sollen sichtbar sein
     zustand.von = von.value;
+    zustand.zrBis = bis.value;
+    zustand.zrAuftrag = {von: von.value, bis: bis.value, tage: [...tage]};
     neuLaden();
   };
-  return el("details", {klasse: "karte"}, el("summary", {}, "Zeitraum auswählen"),
+  return el("details", {klasse: "karte", id: "zeitraum", open: Boolean(zustand.zrMeldung || zustand.zrOffen)}, el("summary", {}, "Zeitraum auswählen"),
     el("div", {klasse: "raster"}, el("label", {klasse: "feld"}, "Von", von), el("label", {klasse: "feld"}, "Bis", bis)),
     el("div", {klasse: "zeile"}, WOCHENTAGE.map(([k, name]) => el("label", {klasse: "haken"},
       el("input", {type: "checkbox", checked: true, onchange: (e) => { e.target.checked ? tage.add(k) : tage.delete(k); }}), name))),
@@ -149,6 +217,11 @@ function zeitraumKarte(kinder) {
     el("p", {klasse: "muted small"}, "Angekreuzt werden die Tage aller Kinder an den gewählten Wochentagen ab heute. Die Vorschau zeigt danach, was wirklich gesendet würde."));
 }
 
+function guthabenText(kind) {
+  const stand = kind.tage.map((t) => t.abgerufen).filter(Boolean).sort().pop();
+  return "Guthaben " + euro(kind.guthaben_cent) + (stand ? " · Stand " + zeit(stand) : " · noch nicht abgerufen");
+}
+
 function kindKarte(kind) {
   const heute = (zustand.status && zustand.status.jetzt || "").slice(0, 10);
   const zeilen = kind.tage.filter((t) => t.datum >= heute && (t.gewaehlt || t.status === "bestellt")).map((t) => {
@@ -156,15 +229,14 @@ function kindKarte(kind) {
     const box = el("input", {type: "checkbox", id: "w-" + schluessel, checked: zustand.auswahl.has(schluessel),
       "aria-label": `${kind.name} ${datumKurz(t.datum)}`, onchange: (e) => {
         e.target.checked ? zustand.auswahl.add(schluessel) : zustand.auswahl.delete(schluessel);
-        $("#auswahlzahl").textContent = `${zustand.auswahl.size} Tag(e) gewählt`;
+        auswahlAktualisieren();
       }});
-    return el("div", {klasse: "tag"}, box,
+    return el("div", {klasse: "tag", "data-zeile": schluessel}, box,
       el("div", {}, el("span", {klasse: "datum"}, datumKurz(t.datum)), " ", el("span", {klasse: "gericht"}, t.keine_ausgabe || t.gericht || ""), t.preis_cent != null ? el("span", {klasse: "muted small"}, " · " + euro(t.preis_cent)) : null),
       el("span", {klasse: "status " + t.status}, STATUS_TEXT[t.status] || t.status));
   });
-  const stand = kind.tage.map((t) => t.abgerufen).filter(Boolean).sort().pop();
   return el("section", {klasse: "karte", "aria-label": kind.name},
-    el("div", {klasse: "zeile getrennt"}, el("h3", {}, kind.name), el("span", {klasse: "muted small"}, "Guthaben " + euro(kind.guthaben_cent) + (stand ? " · Stand " + zeit(stand) : " · noch nicht abgerufen"))),
+    el("div", {klasse: "zeile getrennt"}, el("h3", {}, kind.name), el("span", {klasse: "muted small", "data-guthaben": kind.id}, guthabenText(kind))),
     zeilen.length ? el("div", {}, zeilen) : el("p", {klasse: "muted"}, "Keine gewählten Wochentage in diesem Zeitraum."));
 }
 
@@ -185,13 +257,21 @@ async function abrufen() {
   const knopf = $("#abrufen");
   knopf.disabled = true;
   const datum = zustand.von || new Date().toISOString().slice(0, 10);
-  let r = await api("POST", "abruf", {datum, wochen: zustand.wochen});
-  if (!r.ok && r.status === 400 && zustand.wochen > 1) r = await api("POST", "abruf", {datum, wochen: 1});  // letzte abrufbare Woche
+  const grenze = zustand.status && zustand.status.abrufbar_bis;  // letzter abrufbarer Montag
+  let wochen = zustand.wochen;
+  if (grenze) {
+    const montag = new Date(datum + "T12:00:00"); montag.setDate(montag.getDate() - ((montag.getDay() + 6) % 7));
+    wochen = Math.min(wochen, Math.floor((new Date(grenze + "T12:00:00") - montag) / (7 * 86400000)) + 1);
+  }
+  if (wochen < 1) { knopf.disabled = false; $("#abrufstand").textContent = "Diese Woche kann noch nicht abgerufen werden."; return; }
+  const teil = wochen < zustand.wochen;
+  const r = await api("POST", "abruf", {datum, wochen});
   const zeigen = (text) => { const e = $("#abrufstand"); if (e) e.textContent = text; };  // die Ansicht kann inzwischen gewechselt haben
   if (!r.ok) { zeigen(r.daten.fehler); knopf.disabled = false; return; }
+  if (teil) zeigen(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (weiter voraus ist bei MensaMax noch nichts abrufbar).`);
   const warten = async () => {
     const s = await api("GET", "abruf");
-    zeigen(abrufText(s.daten));
+    if (!(teil && s.daten.zustand === "laeuft")) zeigen(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""));
     if (s.daten.zustand === "laeuft") { setTimeout(warten, 1500); return; }
     const k = $("#abrufen"); if (k) k.disabled = false;
     await statusLaden();
@@ -343,6 +423,12 @@ function kindEntfernen(kind) {
 /* --- Automatik ---------------------------------------------------------------------------------------------------- */
 async function ansichtAutomatik(ziel, gespeichert = null) {
   const r = await api("GET", "automatik");
+  if (!r.ok) {
+    ziel.replaceChildren(el("h2", {}, "Automatisch bestellen"),
+      el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Einstellung konnte nicht geladen werden: " + r.daten.fehler + " Bitte nichts ändern, bis sie geladen ist."),
+      el("button", {klasse: "knopf", type: "button", id: "auto-neu", onclick: () => ansichtAutomatik(ziel)}, "Erneut laden"));
+    return;
+  }
   const a = r.daten;
   const meldung = el("p", {klasse: "meldung" + (gespeichert ? " gut" : ""), role: "status", hidden: !gespeichert}, gespeichert);
   const ein = el("input", {type: "checkbox", id: "auto-ein", checked: a.ein});
@@ -415,8 +501,10 @@ window.addEventListener("hashchange", neuLaden);
   darstellungWaehler();
   setInterval(async () => {
     const ok = await statusLaden();
-    const fenster = $("#fenster");
     const inWoche = (location.hash || "#/woche").startsWith("#/woche") || (!location.hash && zustand.status && zustand.status.kinder.length);
-    if (ok && inWoche && !fenster.open && !(document.activeElement && document.activeElement.closest && document.activeElement.closest("details[open]"))) neuLaden();
+    if (ok && inWoche && !$("#fenster").open && document.querySelector("[data-zeile]")) {
+      const unveraendert = await statusZeilenAktualisieren();
+      if (!unveraendert && !document.activeElement.closest("details[open]")) neuLaden();  // neue Zeilen nur laden, wenn kein Formular offen ist
+    }
   }, 30000);
 })();
