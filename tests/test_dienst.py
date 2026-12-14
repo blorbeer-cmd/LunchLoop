@@ -35,6 +35,11 @@ class DienstBasis(unittest.TestCase):
         """Die Kontokennzeichen so, wie die Oberfläche sie aus der öffentlichen Übersicht bezieht."""
         return {k["id"]: k["konto"] for k in self.dienst.uebersicht(MONTAG)["kinder"]}
 
+    def aendern(self, eingabe):
+        """Bearbeitet ein vorhandenes Kind wie die Oberfläche: mit der Kennung des gerade geöffneten Stands."""
+        zuordnung = {k["id"]: k["zuordnung"] for k in self.dienst.kinder_json()}.get(eingabe["kind"])
+        return self.dienst.kind_speichern({**eingabe, **({"zuordnung": zuordnung} if zuordnung else {})})
+
     def vorschau_mit_konten(self, eingabe):
         return self.dienst.vorschau({**eingabe, "konten": self.konten()})
 
@@ -140,7 +145,7 @@ class Zweite(DienstBasis):
         self.abrufen()
 
         def montag_abwaehlen(kind, tag):
-            self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+            self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                         "benutzer": "anna-test", "wochentage": ["di", "mi", "do", "fr"]})
 
         self.anbieter.vor_hook = montag_abwaehlen
@@ -271,7 +276,7 @@ class Fuenfte(DienstBasis):
         self.assertFalse(self.dienst.auftrag_laeuft(kennung))
 
     def test_kontowechsel_loescht_das_alte_kennwort_nicht_mehr_benoetigt(self):
-        status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+        status, _ = self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                                 "benutzer": "anna-neu", "kennwort": "neues-kennwort"})
         self.assertEqual(status, HTTPStatus.OK)
         self.dienst.kind_entfernen("anna")
@@ -324,7 +329,7 @@ class Achte(DienstBasis):
         gemerkt = self.konten()  # beim Ankreuzen aus der öffentlichen Übersicht gemerkt
         tage = [{"kind": "anna", "datum": "2026-12-07"}, {"kind": "ben", "datum": "2026-12-07"}]
         self.assertEqual(self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": gemerkt})[0], HTTPStatus.OK)
-        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+        self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                     "benutzer": "anna-neu", "kennwort": "neues-kennwort"})  # Konto in einem anderen Fenster gewechselt
         status, antwort = self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": gemerkt})
         self.assertEqual(status, HTTPStatus.CONFLICT)
@@ -341,7 +346,7 @@ class Neunte(DienstBasis):
         self.anbieter.nach_senden_defekt = {("anna", MONTAG)}  # Nachlesen schlägt fehl: Ausgang unklar
         status, antwort = self.bestellen(("anna", MONTAG), kennung="auftrag-unklar-1")
         self.assertEqual([z["kind"] for z in antwort["unklar"]], ["anna"])
-        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+        self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                     "benutzer": "anna-neu", "kennwort": "neues-kennwort"})
         _, spaeter = self.dienst.auftrag_status("auftrag-unklar-1")
         self.assertEqual([z["kind"] for z in spaeter["ergebnis"]["unklar"]], ["anna"])
@@ -361,7 +366,7 @@ class Neunte(DienstBasis):
 class Kinder(DienstBasis):
     def kind(self, **felder):
         eingabe = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}
-        return self.dienst.kind_speichern({**eingabe, **felder})
+        return self.aendern({**eingabe, **felder})
 
     def test_wochentage_bleiben_beim_aendern_ohne_angabe(self):
         self.kind(wochentage=["mo"])
@@ -537,7 +542,7 @@ class Elfte(DienstBasis):
 
     def test_bearbeiten_mit_veralteter_zuordnung_wird_abgelehnt_und_aendert_nichts(self):
         alt = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]["zuordnung"]
-        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+        self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                     "benutzer": "anna-ersatz", "kennwort": "neu"})  # in einem anderen Fenster gewechselt
         status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna B.", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                                 "benutzer": "anna-test", "zuordnung": alt})
@@ -547,3 +552,25 @@ class Elfte(DienstBasis):
         status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna B.", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                                 "benutzer": "anna-ersatz", "zuordnung": anna["zuordnung"]})
         self.assertEqual(status, HTTPStatus.OK)
+
+    def test_bearbeiten_ohne_kennung_wird_abgelehnt(self):
+        status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                                "benutzer": "anna-test"})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+
+    def test_scheitert_das_loeschen_des_alten_kennworts_beim_kontowechsel_bleibt_alles_unveraendert(self):
+        konto = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-ersatz", "kennwort": "neu"}
+        with patch.object(self.dienst.geheim(), "loeschen", side_effect=geheim.GeheimFehler("Anmeldespeicher nicht änderbar.")):
+            status, antwort = self.aendern(konto)
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual({k["id"]: k["benutzer"] for k in self.dienst.kinder_json()}["anna"], "anna-test")
+        self.assertEqual(self.aendern(konto)[0], HTTPStatus.OK)  # die Wiederholung gelingt
+        self.assertEqual(len(self.dienst.geheim().werte), 2)  # ein Eintrag je Kind, kein Rest des alten Kontos
+
+    def test_manuelles_ergebnis_nennt_den_vor_der_vorschau_ungelesenen_tag_eines_kindes_als_unbekannt(self):
+        self.abrufen()
+        self.dienst._abruf_fehler_eintragen([mensamax.montag(MONTAG)], "ben", JETZT, "Browser nicht startbar.")  # Ben schon vor der Vorschau unlesbar
+        eintrag = {"kind": "ben", "name": "Ben", "datum": MONTAG.isoformat(), "titel": "Montag", "grund": "Stand unbekannt"}
+        ergebnis = self.dienst._einordnen("auftrag-ungelesen-1", {"gebucht": [], "nicht_gebucht": [eintrag], "unklar": []})
+        self.assertEqual(ergebnis["nicht_gebucht"], [])
+        self.assertEqual([z["kind"] for z in ergebnis["unklar"]], ["ben"])

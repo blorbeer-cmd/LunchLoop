@@ -250,6 +250,8 @@ class Dienst:
                 andere = tuple(k for k in self.speicher.mensamax_stand()[0] if k.kind != kind)
                 konto = konto_pruefen(kind, eingabe["projekt"], eingabe["einrichtung"], eingabe["benutzer"], andere)
                 vorhanden = {k["id"]: k for k in self.speicher.kinder()}.get(kind)
+                if vorhanden is not None and "zuordnung" not in eingabe:  # Bearbeiten braucht die Kennung des geöffneten Stands
+                    return fehler(HTTPStatus.BAD_REQUEST, "Bitte die Kennung des bearbeiteten Kontos angeben (Kinderliste neu laden).")
                 if "zuordnung" in eingabe and (not isinstance(eingabe["zuordnung"], str) or vorhanden is None
                                                or self.speicher.mensamax_zuordnungen().get(kind) != eingabe["zuordnung"]):
                     return fehler(HTTPStatus.CONFLICT, "Das Konto dieses Kindes wurde inzwischen geändert. Bitte die Kinderliste neu laden und erneut bearbeiten.")
@@ -273,15 +275,15 @@ class Dienst:
                 alt = {k.kind: k for k in self.speicher.mensamax_stand()[0]}.get(kind)
                 if not kennwort and (alt is None or alt.geheimnis != konto.geheimnis) and not self.geheim().lesen(konto.geheimnis):
                     raise ValueError("Bitte das Kennwort des MensaMax-Kontos angeben.")
+                if alt is not None and alt.geheimnis != konto.geheimnis \
+                        and not any(k.geheimnis == alt.geheimnis for k in self.speicher.mensamax_stand()[0] if k.kind != kind):
+                    try:  # Kontowechsel: erst das alte Kennwort entfernen. Scheitert das, bleibt alles unverändert und lässt sich wiederholen.
+                        self.geheim().loeschen(alt.geheimnis)
+                    except geheim_modul.GeheimFehler as problem:
+                        return fehler(HTTPStatus.CONFLICT, f"{problem} Das Konto wurde nicht geändert. Bitte später noch einmal versuchen.")
                 if kennwort:
                     self.geheim().schreiben(konto.geheimnis, kennwort)
                 self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage)
-                if alt is not None and alt.geheimnis != konto.geheimnis \
-                        and not any(k.geheimnis == alt.geheimnis for k in self.speicher.mensamax_stand()[0]):
-                    try:  # Kontowechsel: das Kennwort des nicht mehr verwendeten Kontos bleibt nicht im Anmeldespeicher
-                        self.geheim().loeschen(alt.geheimnis)
-                    except geheim_modul.GeheimFehler:
-                        pass
         except (ValueError, KontoFehler, geheim_modul.GeheimFehler) as problem:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
@@ -395,13 +397,11 @@ class Dienst:
         daten = self.speicher.daten()
         # Gesendete Einträge, deren Ausgang nur in MensaMax zu klären ist, sind nie „nicht gebucht“ (auch nicht nach einem Kontowechsel).
         gesendet = {(b["kind"], b["datum"]) for b in zeilen if b["gesendet"] and b["manuell"]}
-        ungelesen = set()  # nichts gesendet, aber der Tagesstand ist (inzwischen) nicht lesbar
-        for b in zeilen:
-            if b["gesendet"]:
-                continue
-            eintrag = regeln.essen_eintrag(daten, b["kind"], date.fromisoformat(b["datum"]))
+        ungelesen = set()  # nichts gesendet, aber der Tagesstand ist nicht lesbar (auch schon vor der Vorschau, ohne Buchungseintrag)
+        for z in ergebnis.get("nicht_gebucht", []):
+            eintrag = regeln.essen_eintrag(daten, z["kind"], date.fromisoformat(z["datum"]))
             if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
-                ungelesen.add((b["kind"], b["datum"]))
+                ungelesen.add((z["kind"], z["datum"]))
         verschoben = [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) in gesendet | ungelesen]
         if verschoben:
             ergebnis = {**ergebnis, "nicht_gebucht": [z for z in ergebnis["nicht_gebucht"] if z not in verschoben],
