@@ -119,6 +119,11 @@ def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
     return frozenset(paare), b["summe_cent"]
 
 
+def ist_automatik_kennung(kennung: str) -> bool:
+    """Der Präfix der Automatik ist für die Oberfläche reserviert, unabhängig von Groß- und Kleinschreibung."""
+    return kennung.lower().startswith(automatik_modul.PRAEFIX)
+
+
 ANBIETER_GEAENDERT = "Adresse oder Menü wurden inzwischen geändert – nichts gesendet."
 
 
@@ -299,6 +304,7 @@ class Dienst:
             offen = self.laufende_paare()  # ein Auftrag, der danach endet, hat seine Daten schon gespeichert und wird mitgelesen
             daten = self.speicher.daten()
             jetzt, einst = self.jetzt(), self.einstellungen
+            konten = self.speicher.mensamax_kennzeichen()
         erster = mensamax.montag(von)
         tage = [erster + timedelta(days=i) for i in range(7 * wochen)]
         kinder = []
@@ -313,6 +319,7 @@ class Dienst:
                                "abgerufen": (eintrag or {}).get("abgerufen").isoformat(timespec="minutes") if eintrag else None})
             guthaben = next((g for g in daten["essen"]["guthaben"] if g["kind"] == kind["id"]), None)
             kinder.append({"id": kind["id"], "name": kind["name"], "tage": zeilen,
+                           "konto": buchen_modul.konto_stand(konten, [kind["id"]]),  # Kennzeichen der Zuordnung, kein Zugangsdatum
                            "guthaben_cent": guthaben["betrag_cent"] if guthaben else None,
                            "guthaben_abgerufen": guthaben["abgerufen"].isoformat(timespec="minutes") if guthaben else None})
         return {"von": erster.isoformat(), "wochen": wochen, "kinder": kinder}
@@ -371,6 +378,12 @@ class Dienst:
         ergebnis = self.speicher.bestellanfrage_laden(anfrage_id)
         if ergebnis is None or any(b["zustand"] in ("geplant", "gesendet") for b in self.speicher.buchungen(anfrage_id)):
             ergebnis = buchen_modul.ergebnis_erneuern(self.speicher, self.speicher.daten(), anfrage_id, ergebnis, self.jetzt())
+        # Gesendete Einträge, deren Ausgang nur in MensaMax zu klären ist, sind nie „nicht gebucht“ (auch nicht nach einem Kontowechsel).
+        gesendet = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(anfrage_id) if b["gesendet"] and b["manuell"]}
+        verschoben = [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) in gesendet]
+        if verschoben:
+            ergebnis = {**ergebnis, "nicht_gebucht": [z for z in ergebnis["nicht_gebucht"] if z not in verschoben],
+                        "unklar": list(ergebnis.get("unklar", [])) + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"} for z in verschoben]}
         return ergebnis
 
     def auftrag_klaeren(self, anfrage_id: str) -> tuple[str, dict | None]:
@@ -388,7 +401,7 @@ class Dienst:
     def auftrag_status(self, anfrage_id) -> tuple[HTTPStatus, dict]:
         if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
             return fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
-        if anfrage_id.startswith(automatik_modul.PRAEFIX):
+        if ist_automatik_kennung(anfrage_id):
             return fehler(HTTPStatus.BAD_REQUEST, AUTO_KENNUNG)
         status, ergebnis = self.auftrag_klaeren(anfrage_id)
         return antwort(HTTPStatus.OK, {"status": status, **({"ergebnis": ergebnis} if status == "fertig" else {})})
@@ -437,9 +450,11 @@ class Dienst:
         try:
             aktion = bestell_aktion(eingabe)
             paare = self.bestell_paare(eingabe, extra={"aktion", "konten"})
-            erwartet = eingabe.get("konten", {})
+            erwartet = eingabe.get("konten")
             if not isinstance(erwartet, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in erwartet.items()):
-                raise ValueError("Ungültige Kontozuordnung.")
+                raise ValueError("Bitte die Auswahl mit der Kontozuordnung der Kinder senden.")
+            if {kind for kind, _ in paare} - set(erwartet):
+                raise ValueError("Für jedes gewählte Kind fehlt die Kontozuordnung. Bitte die Ansicht neu laden und die Tage neu ankreuzen.")
         except ValueError as problem:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         with self.speicher.eine_transaktion():  # Essensdaten und Kontokennung aus demselben Datenbankstand
@@ -466,7 +481,7 @@ class Dienst:
             anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
             if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
                 raise ValueError("Anfrage-Kennung fehlt.")
-            if anfrage_id.startswith(automatik_modul.PRAEFIX):
+            if ist_automatik_kennung(anfrage_id):
                 raise ValueError(AUTO_KENNUNG)
             aktion = bestell_aktion(eingabe)
             bestaetigt = bestaetigung_eingabe(eingabe)
@@ -477,7 +492,7 @@ class Dienst:
             paare = self.bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt"})
         except ValueError as problem:
             # Eine schon bekannte Kennung liefert ihr gespeichertes Ergebnis, auch wenn ein Kind inzwischen entfernt wurde.
-            if isinstance(anfrage_id, str) and 8 <= len(anfrage_id) <= 64 and not anfrage_id.startswith(automatik_modul.PRAEFIX):
+            if isinstance(anfrage_id, str) and 8 <= len(anfrage_id) <= 64 and not ist_automatik_kennung(anfrage_id):
                 try:
                     with self.auftrag_laufend(anfrage_id, []) as versuch, self.schreib_sperre:
                         bekannt = self._frueherer_auftrag(anfrage_id, versuch)
