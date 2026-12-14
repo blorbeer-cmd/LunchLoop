@@ -319,7 +319,7 @@ async function senden(v, aktion, tage, gewaehlt, knopf) {
   knopf.textContent = "Wird gesendet …";
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const r = await api("POST", "bestellen", {anfrage_id: id, aktion, tage,
-    bestaetigt: {tage: gewaehlt.map(({kind, datum}) => ({kind, datum})), summe_cent: v.summe_cent, preise: gewaehlt, konto_stand: v.konto_stand}});
+    bestaetigt: {aktion: v.aktion, tage: gewaehlt.map(({kind, datum}) => ({kind, datum})), summe_cent: v.summe_cent, preise: gewaehlt, konto_stand: v.konto_stand}});
   const sicherNichtGesendet = !r.ok && r.status >= 400 && r.status < 500 && !r.daten.gebucht;
   if (!r.ok && !sicherNichtGesendet) {
     fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "LunchLoop hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen."));
