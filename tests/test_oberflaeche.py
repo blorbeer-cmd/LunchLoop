@@ -722,6 +722,31 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.get_by_role("heading", name="Kinder und MensaMax-Konten").count(), 1)
         seite.unroute_all(behavior="ignoreErrors")
 
+    def test_namensaenderung_im_alten_formular_aktiviert_keinen_abgewaehlten_tag(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Ändern").first.click()  # Fenster A mit dem alten Stand
+        anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
+        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
+                                    "benutzer": anna["benutzer"], "wochentage": ["di", "mi", "do", "fr"]})  # Fenster B wählt Montag ab
+        seite.locator('dialog [name="name"]').fill("Anna B.")
+        seite.get_by_role("button", name="Speichern").click()
+        seite.get_by_role("heading", name="Anna B.").wait_for()
+        anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
+        self.assertEqual((anna["name"], anna["wochentage"]), ("Anna B.", ["di", "mi", "do", "fr"]))
+
+    def test_in_anderem_fenster_abgewaehlter_tag_verschwindet_aus_der_offenen_ansicht(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-zeile="anna|2026-12-07"]').wait_for()
+        anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
+        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
+                                    "benutzer": anna["benutzer"], "wochentage": ["di", "mi", "do", "fr"]})
+        self.assertFalse(seite.evaluate("statusLaden().then(() => statusZeilenAktualisieren())"))
+        seite.evaluate("neuLaden()")
+        seite.locator('[data-zeile="anna|2026-12-07"]').wait_for(state="detached")
+
     def test_ohne_kind_fuehrt_die_startseite_zur_einrichtung(self):
         seite = self.seite("handy")
         seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()

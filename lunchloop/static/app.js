@@ -155,6 +155,7 @@ async function statusZeilenAktualisieren() {
   const r = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
   if (nr !== zustand.zeilenNr) return true;  // eine neuere Abfrage läuft oder ist fertig: diese späte Antwort wird verworfen
   if (!r.ok) { zeilenUnbekannt(); return false; }
+  const heute = (zustand.status && zustand.status.jetzt || "").slice(0, 10);
   let abweichung = auswahlPruefen(r.daten.kinder).length > 0;  // geändertes oder entferntes Konto: Ansicht neu aufbauen
   const bekannt = new Set(r.daten.kinder.map((k) => k.id));
   if ([...document.querySelectorAll("[data-guthaben]")].some((e) => !bekannt.has(e.dataset.guthaben))) abweichung = true;
@@ -162,7 +163,9 @@ async function statusZeilenAktualisieren() {
   for (const kind of r.daten.kinder) {
     for (const t of kind.tage) {
       const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
-      if (!zeile) { if (t.status === "bestellt" || (t.gewaehlt && t.datum >= (zustand.status && zustand.status.jetzt || "").slice(0, 10))) abweichung = true; continue; }
+      const sichtbar = t.datum >= heute && (t.gewaehlt || t.status === "bestellt");  // dieselbe Regel wie in kindKarte
+      if (!!zeile !== sichtbar) abweichung = true;  // fehlende oder nicht mehr erwartete Zeile: Ansicht neu aufbauen
+      if (!zeile) continue;
       const status = zeile.querySelector(".status");
       status.className = "status " + t.status;
       status.textContent = STATUS_TEXT[t.status] || t.status;
@@ -469,9 +472,13 @@ function kindFormular(kind) {
     e.preventDefault();
     const f = new FormData(formular);
     const eingabe = {kind: f.get("kind").trim(), name: f.get("name").trim(), projekt: f.get("projekt").trim(), einrichtung: f.get("einrichtung").trim(),
-      benutzer: f.get("benutzer").trim(), wochentage: WOCHENTAGE.map(([k]) => k).filter((k) => f.get("tag-" + k))};
+      benutzer: f.get("benutzer").trim()};
+    const gewaehlt = WOCHENTAGE.map(([k]) => k).filter((k) => f.get("tag-" + k));
     if (neu) eingabe.neu = true;  // ein schon vergebenes Kürzel wird nicht überschrieben
-    if (!eingabe.wochentage.length) { meldung.hidden = false; meldung.textContent = "Bitte mindestens einen Wochentag wählen."; return; }
+    else eingabe.zuordnung = kind.zuordnung;  // das Konto darf sich seit dem Öffnen nicht geändert haben
+    if (!gewaehlt.length) { meldung.hidden = false; meldung.textContent = "Bitte mindestens einen Wochentag wählen."; return; }
+    // Wochentage nur senden, wenn sie hier geändert wurden: Ein älteres Formular macht Änderungen aus einem anderen Fenster nie rückgängig.
+    if (neu || gewaehlt.join() !== WOCHENTAGE.map(([k]) => k).filter((k) => kind.wochentage.includes(k)).join()) eingabe.wochentage = gewaehlt;
     if (f.get("kennwort")) eingabe.kennwort = f.get("kennwort");
     const r = await api("PUT", "kinder", eingabe);
     formular.querySelector('[name="kennwort"]').value = "";
