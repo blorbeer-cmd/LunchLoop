@@ -101,22 +101,29 @@ class Server(unittest.TestCase):
         self.assertEqual(self.anfrage("GET", "/api/uebersicht?von=2100-12-20&wochen=1")[0], 200)  # letzte Woche des Zeitraums
         self.assertEqual(self.anfrage("GET", "/api/uebersicht?von=2100-12-20&wochen=2")[0], 400)  # reicht über den Zeitraum hinaus
 
-    def test_kind_entfernen_loescht_kennwort(self):
-        konto = f"?projekt={KIND['projekt']}&einrichtung={KIND['einrichtung']}&benutzer={KIND['benutzer']}"
-        self.anfrage("PUT", "/api/kinder", {**KIND, "kennwort": "a"})
-        self.assertEqual(self.anfrage("DELETE", "/api/kinder/anna")[0], 400)  # ohne das bestätigte Konto wird nichts gelöscht
-        self.assertEqual(self.anfrage("DELETE", "/api/kinder/anna" + konto)[0], 200)
-        self.assertEqual(self.geheim.alle_loeschen(), 0)
-        self.assertEqual(self.anfrage("DELETE", "/api/kinder/anna" + konto)[0], 404)
+    def zuordnung(self):
+        return self.anfrage("GET", "/api/kinder")[1]["kinder"][0]["zuordnung"]
 
-    def test_kind_entfernen_loescht_kein_inzwischen_geaendertes_konto(self):
-        konto = f"?projekt={KIND['projekt']}&einrichtung={KIND['einrichtung']}&benutzer={KIND['benutzer']}"
+    def test_kind_entfernen_loescht_kennwort(self):
         self.anfrage("PUT", "/api/kinder", {**KIND, "kennwort": "a"})
+        self.assertEqual(self.anfrage("DELETE", "/api/kinder/anna")[0], 400)  # ohne die bestätigte Zuordnung wird nichts gelöscht
+        zuordnung = self.zuordnung()
+        self.assertEqual(self.anfrage("DELETE", f"/api/kinder/anna?zuordnung={zuordnung}")[0], 200)
+        self.assertEqual(self.geheim.alle_loeschen(), 0)
+        self.assertEqual(self.anfrage("DELETE", f"/api/kinder/anna?zuordnung={zuordnung}")[0], 404)
+
+    def test_kind_entfernen_loescht_kein_inzwischen_geaendertes_oder_neu_angelegtes_konto(self):
+        self.anfrage("PUT", "/api/kinder", {**KIND, "kennwort": "a"})
+        alt = self.zuordnung()
         self.anfrage("PUT", "/api/kinder", {**KIND, "benutzer": "anna-ersatz", "kennwort": "b"})  # in einem anderen Fenster gewechselt
-        status, antwort = self.anfrage("DELETE", "/api/kinder/anna" + konto)
-        self.assertEqual(status, 409, antwort)
-        kinder = self.anfrage("GET", "/api/kinder")[1]["kinder"]
-        self.assertEqual([k["benutzer"] for k in kinder], ["anna-ersatz"])  # das Ersatzkonto bleibt erhalten
+        self.assertEqual(self.anfrage("DELETE", f"/api/kinder/anna?zuordnung={alt}")[0], 409)
+        self.assertEqual([k["benutzer"] for k in self.anfrage("GET", "/api/kinder")[1]["kinder"]], ["anna-ersatz"])
+        # gelöscht und mit denselben Kontodaten neu angelegt: die alte Bestätigung trifft den neuen Eintrag nicht
+        neu = self.zuordnung()
+        self.anfrage("DELETE", f"/api/kinder/anna?zuordnung={neu}")
+        self.anfrage("PUT", "/api/kinder", {**KIND, "benutzer": "anna-ersatz", "kennwort": "c"})
+        self.assertEqual(self.anfrage("DELETE", f"/api/kinder/anna?zuordnung={neu}")[0], 409)
+        self.assertEqual(len(self.anfrage("GET", "/api/kinder")[1]["kinder"]), 1)
         self.assertEqual(self.geheim.alle_loeschen(), 1)
 
     def test_automatik_ist_standardmaessig_aus_und_braucht_preisgrenze(self):
