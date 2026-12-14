@@ -27,7 +27,12 @@ function datumKurz(iso) {
 function zeit(iso) { return iso ? new Date(iso).toLocaleString("de-DE", {dateStyle: "short", timeStyle: "short"}) : "–"; }
 
 async function api(methode, pfad, inhalt) {
-  const antwort = await fetch("/api/" + pfad, {method: methode, headers: inhalt ? {"Content-Type": "application/json"} : {}, body: inhalt ? JSON.stringify(inhalt) : undefined});
+  let antwort;
+  try {
+    antwort = await fetch("/api/" + pfad, {method: methode, headers: inhalt ? {"Content-Type": "application/json"} : {}, body: inhalt ? JSON.stringify(inhalt) : undefined});
+  } catch (_) {
+    return {ok: false, status: 0, daten: {fehler: "Keine Verbindung zu LunchLoop."}};
+  }
   let daten = {};
   try { daten = await antwort.json(); } catch (_) { /* leere Antwort */ }
   if (!antwort.ok && !daten.fehler) daten.fehler = "Das hat nicht geklappt. Bitte erneut versuchen.";
@@ -35,6 +40,22 @@ async function api(methode, pfad, inhalt) {
 }
 
 function kennung() { return "auftrag-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+/* --- Darstellung: System, hell oder dunkel ------------------------------------------------------------------------ */
+function darstellungSetzen(wert) {
+  if (wert === "hell" || wert === "dunkel") document.documentElement.dataset.theme = wert === "hell" ? "light" : "dark";
+  else delete document.documentElement.dataset.theme;
+}
+function darstellungWaehler() {
+  let gespeichert = "system";
+  try { gespeichert = localStorage.getItem("lunchloop_darstellung") || "system"; } catch (_) { /* nicht verfügbar */ }
+  darstellungSetzen(gespeichert);
+  const auswahl = el("select", {id: "darstellung", onchange: (e) => {
+    darstellungSetzen(e.target.value);
+    try { localStorage.setItem("lunchloop_darstellung", e.target.value); } catch (_) { /* nicht verfügbar */ }
+  }}, [["system", "System"], ["hell", "Hell"], ["dunkel", "Dunkel"]].map(([w, t]) => el("option", {value: w, selected: w === gespeichert}, t)));
+  $(".leiste").append(el("label", {klasse: "zeile small darstellung"}, "Darstellung", auswahl));
+}
 
 /* --- Banner: Pause, offene Aufträge, Fehler ----------------------------------------------------------------------- */
 function bannerZeigen(status) {
@@ -53,7 +74,14 @@ function bannerZeigen(status) {
 
 async function statusLaden() {
   const r = await api("GET", "status");
-  if (r.ok) { zustand.status = r.daten; bannerZeigen(r.daten); }
+  if (r.ok) { zustand.status = r.daten; bannerZeigen(r.daten); document.body.classList.remove("ohneverbindung"); }
+  else if (r.status === 0) {
+    // Keine Verbindung: sichtbare Essenszeilen gelten nicht mehr als aktuell.
+    const b = $("#banner");
+    b.hidden = false; b.className = "banner fehler";
+    b.textContent = "Keine Verbindung zu LunchLoop. Der angezeigte Stand kann veraltet sein; bitte nichts bestellen, bis die Verbindung wieder steht.";
+    document.body.classList.add("ohneverbindung");
+  }
   return r.ok;
 }
 
@@ -75,6 +103,8 @@ async function ansichtWoche(ziel) {
   const kopf = el("section", {klasse: "karte"},
     el("div", {klasse: "zeile getrennt"}, el("h2", {}, "Essen"),
       el("div", {klasse: "zeile"},
+        el("label", {klasse: "zeile small"}, "Wochen", el("select", {id: "wochenzahl", onchange: (e) => { zustand.wochen = Number(e.target.value); neuLaden(); }},
+          [1, 2, 3, 4, 6, 8].map((n) => el("option", {value: n, selected: n === zustand.wochen}, n)))),
         el("button", {klasse: "knopf", type: "button", "aria-label": "Eine Woche zurück", onclick: () => woche(-7)}, "‹"),
         el("button", {klasse: "knopf", type: "button", onclick: () => { zustand.von = null; neuLaden(); }}, "Heute"),
         el("button", {klasse: "knopf", type: "button", "aria-label": "Eine Woche weiter", onclick: () => woche(7)}, "›"))),
@@ -82,11 +112,41 @@ async function ansichtWoche(ziel) {
       el("button", {klasse: "knopf", type: "button", id: "abrufen", onclick: abrufen}, "MensaMax abrufen"),
       el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufText(zustand.status && zustand.status.abruf))));
   const karten = u.kinder.map((kind) => kindKarte(kind));
+  const zeitraum = zeitraumKarte(u.kinder);
   const aktionen = el("section", {klasse: "karte"}, el("div", {klasse: "zeile"},
     el("button", {klasse: "knopf haupt", type: "button", id: "bestellen", onclick: () => vorschau("bestellen")}, "Auswahl bestellen …"),
     el("button", {klasse: "knopf", type: "button", id: "abbestellen", onclick: () => vorschau("abbestellen")}, "Auswahl abbestellen …"),
     el("span", {klasse: "muted small", id: "auswahlzahl"}, `${zustand.auswahl.size} Tag(e) gewählt`)));
-  ziel.replaceChildren(kopf, ...(u.kinder.length ? karten : [el("p", {klasse: "meldung"}, "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen.")]), aktionen);
+  ziel.replaceChildren(kopf, ...(u.kinder.length ? [zeitraum] : []), ...(u.kinder.length ? karten : [el("p", {klasse: "meldung"}, "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen.")]), aktionen);
+}
+
+function zeitraumKarte(kinder) {
+  const heute = (zustand.status && zustand.status.jetzt || "").slice(0, 10);
+  const von = el("input", {type: "date", id: "zr-von", value: zustand.von || heute});
+  const bis = el("input", {type: "date", id: "zr-bis", value: zustand.zrBis || ""});
+  const tage = new Set(["mo", "di", "mi", "do", "fr"]);
+  const meldung = el("p", {klasse: "meldung", role: "status", hidden: true});
+  const waehlen = () => {
+    if (!von.value || !bis.value || bis.value < von.value) { meldung.hidden = false; meldung.textContent = "Bitte Beginn und Ende angeben (Ende nicht vor Beginn)."; return; }
+    const kuerzel = ["so", "mo", "di", "mi", "do", "fr", "sa"];
+    let anzahl = 0;
+    for (let d = new Date(von.value + "T12:00:00"); d.toISOString().slice(0, 10) <= bis.value; d.setDate(d.getDate() + 1)) {
+      const iso = d.toISOString().slice(0, 10);
+      if (iso < heute || !tage.has(kuerzel[d.getDay()])) continue;
+      for (const k of kinder) { if (anzahl >= 200) break; zustand.auswahl.add(k.id + "|" + iso); anzahl += 1; }
+    }
+    zustand.zrBis = bis.value;
+    zustand.von = von.value;
+    neuLaden();
+  };
+  return el("details", {klasse: "karte"}, el("summary", {}, "Zeitraum auswählen"),
+    el("div", {klasse: "raster"}, el("label", {klasse: "feld"}, "Von", von), el("label", {klasse: "feld"}, "Bis", bis)),
+    el("div", {klasse: "zeile"}, WOCHENTAGE.map(([k, name]) => el("label", {klasse: "haken"},
+      el("input", {type: "checkbox", checked: true, onchange: (e) => { e.target.checked ? tage.add(k) : tage.delete(k); }}), name))),
+    meldung,
+    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf", type: "button", id: "zr-waehlen", onclick: waehlen}, "Alle Kinder im Zeitraum ankreuzen"),
+      el("button", {klasse: "knopf", type: "button", onclick: () => { zustand.auswahl.clear(); neuLaden(); }}, "Auswahl leeren")),
+    el("p", {klasse: "muted small"}, "Angekreuzt werden die Tage aller Kinder an den gewählten Wochentagen ab heute. Die Vorschau zeigt danach, was wirklich gesendet würde."));
 }
 
 function kindKarte(kind) {
@@ -124,15 +184,18 @@ function abrufText(a) {
 async function abrufen() {
   const knopf = $("#abrufen");
   knopf.disabled = true;
-  const r = await api("POST", "abruf", {datum: zustand.von || new Date().toISOString().slice(0, 10), wochen: zustand.wochen});
-  if (!r.ok) { $("#abrufstand").textContent = r.daten.fehler; knopf.disabled = false; return; }
+  const datum = zustand.von || new Date().toISOString().slice(0, 10);
+  let r = await api("POST", "abruf", {datum, wochen: zustand.wochen});
+  if (!r.ok && r.status === 400 && zustand.wochen > 1) r = await api("POST", "abruf", {datum, wochen: 1});  // letzte abrufbare Woche
+  const zeigen = (text) => { const e = $("#abrufstand"); if (e) e.textContent = text; };  // die Ansicht kann inzwischen gewechselt haben
+  if (!r.ok) { zeigen(r.daten.fehler); knopf.disabled = false; return; }
   const warten = async () => {
     const s = await api("GET", "abruf");
-    $("#abrufstand").textContent = abrufText(s.daten);
+    zeigen(abrufText(s.daten));
     if (s.daten.zustand === "laeuft") { setTimeout(warten, 1500); return; }
-    knopf.disabled = false;
+    const k = $("#abrufen"); if (k) k.disabled = false;
     await statusLaden();
-    neuLaden();
+    if ((location.hash || "#/woche").startsWith("#/woche") && !$("#fenster").open) neuLaden();
   };
   warten();
 }
@@ -164,12 +227,31 @@ async function vorschau(aktion) {
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
 }
 
+async function auftragNachlesen(id, versuch = 0) {
+  const s = await api("GET", "auftrag/" + encodeURIComponent(id));
+  if (s.ok && s.daten.status === "fertig") { ergebnisZeigen(s.daten.ergebnis); return true; }
+  if (versuch < 10) { await new Promise((fertig) => setTimeout(fertig, 2000)); return auftragNachlesen(id, versuch + 1); }
+  return false;
+}
+
 async function senden(v, aktion, tage, gewaehlt, knopf) {
   knopf.disabled = true;
   knopf.textContent = "Wird gesendet …";
-  const r = await api("POST", "bestellen", {anfrage_id: kennung(), aktion, tage,
+  const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
+  const r = await api("POST", "bestellen", {anfrage_id: id, aktion, tage,
     bestaetigt: {tage: gewaehlt.map(({kind, datum}) => ({kind, datum})), summe_cent: v.summe_cent, preise: gewaehlt, konto_stand: v.konto_stand}});
-  if (!r.ok && !r.daten.gebucht) {
+  const sicherNichtGesendet = !r.ok && r.status >= 400 && r.status < 500 && !r.daten.gebucht;
+  if (!r.ok && !sicherNichtGesendet) {
+    fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "LunchLoop hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen."));
+    const fertig = await auftragNachlesen(id);
+    if (!fertig) fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder LunchLoop später unter „Meldungen“ ansehen. Nicht erneut bestellen."),
+      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
+    zustand.auswahl.clear();
+    await statusLaden();
+    neuLaden();
+    return;
+  }
+  if (sicherNichtGesendet) {
     fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, r.daten.fehler));
     return;
   }
@@ -232,6 +314,8 @@ function kindFormular(kind) {
     const f = new FormData(formular);
     const eingabe = {kind: f.get("kind").trim(), name: f.get("name").trim(), projekt: f.get("projekt").trim(), einrichtung: f.get("einrichtung").trim(),
       benutzer: f.get("benutzer").trim(), wochentage: WOCHENTAGE.map(([k]) => k).filter((k) => f.get("tag-" + k))};
+    if (neu) eingabe.neu = true;  // ein schon vergebenes Kürzel wird nicht überschrieben
+    if (!eingabe.wochentage.length) { meldung.hidden = false; meldung.textContent = "Bitte mindestens einen Wochentag wählen."; return; }
     if (f.get("kennwort")) eingabe.kennwort = f.get("kennwort");
     const r = await api("PUT", "kinder", eingabe);
     formular.querySelector('[name="kennwort"]').value = "";
@@ -257,21 +341,21 @@ function kindEntfernen(kind) {
 }
 
 /* --- Automatik ---------------------------------------------------------------------------------------------------- */
-async function ansichtAutomatik(ziel) {
+async function ansichtAutomatik(ziel, gespeichert = null) {
   const r = await api("GET", "automatik");
   const a = r.daten;
-  const meldung = el("p", {klasse: "meldung", role: "status", hidden: true});
+  const meldung = el("p", {klasse: "meldung" + (gespeichert ? " gut" : ""), role: "status", hidden: !gespeichert}, gespeichert);
   const ein = el("input", {type: "checkbox", id: "auto-ein", checked: a.ein});
   const wochen = el("input", {type: "number", id: "auto-wochen", min: 1, max: 8, value: a.wochen_voraus});
   const preis = el("input", {type: "number", id: "auto-preis", min: 0.5, max: 20, step: 0.1, value: a.preis_max_cent ? (a.preis_max_cent / 100).toFixed(2) : ""});
   const speichern = async () => {
-    const eingabe = {ein: ein.checked, wochen_voraus: Number(wochen.value)};
-    if (preis.value) eingabe.preis_max_cent = Math.round(Number(preis.value.replace(",", ".")) * 100);
+    const eingabe = {ein: ein.checked, wochen_voraus: Number(wochen.value),
+      preis_max_cent: preis.value ? Math.round(Number(preis.value.replace(",", ".")) * 100) : null};
     const s = await api("PUT", "automatik", eingabe);
+    if (s.ok) { await statusLaden(); await ansichtAutomatik(ziel, "Gespeichert."); return; }  // gespeicherten Stand neu anzeigen
     meldung.hidden = false;
-    meldung.className = "meldung " + (s.ok ? "gut" : "schlecht");
-    meldung.textContent = s.ok ? "Gespeichert." : s.daten.fehler;
-    if (s.ok) { await statusLaden(); }
+    meldung.className = "meldung schlecht";
+    meldung.textContent = s.daten.fehler;
   };
   const ergebnisse = (a.ergebnisse || []).map((e) => el("div", {klasse: "karte"}, el("h3", {}, "Woche ab " + datumKurz(e.woche)),
     e.fehler ? el("p", {klasse: "meldung schlecht"}, e.fehler) : null,
@@ -307,7 +391,14 @@ async function ansichtMeldungen(ziel) {
 /* --- Ansichten ---------------------------------------------------------------------------------------------------- */
 const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, meldungen: ansichtMeldungen};
 
-async function neuLaden() {
+let ladekette = Promise.resolve();
+function neuLaden() {
+  // Nacheinander: Ein langsamer früherer Aufruf überschreibt nie die Ansicht eines späteren (die Adresse wird erst beim Ausführen gelesen).
+  ladekette = ladekette.then(neuLadenEinmal, neuLadenEinmal);
+  return ladekette;
+}
+
+async function neuLadenEinmal() {
   const name = (location.hash.replace("#/", "") || "").split("/")[0];
   const ansicht = ANSICHTEN[name] ? name : (zustand.status && zustand.status.kinder.length ? "woche" : "kinder");
   for (const a of document.querySelectorAll(".navigation a")) {
@@ -321,5 +412,11 @@ window.addEventListener("hashchange", neuLaden);
   const ok = await statusLaden();
   if (!ok) { $("#inhalt").replaceChildren(el("p", {klasse: "meldung schlecht"}, "LunchLoop ist nicht verbunden. Bitte LunchLoop über das Symbol neu öffnen.")); return; }
   await neuLaden();
-  setInterval(statusLaden, 30000);
+  darstellungWaehler();
+  setInterval(async () => {
+    const ok = await statusLaden();
+    const fenster = $("#fenster");
+    const inWoche = (location.hash || "#/woche").startsWith("#/woche") || (!location.hash && zustand.status && zustand.status.kinder.length);
+    if (ok && inWoche && !fenster.open && !(document.activeElement && document.activeElement.closest && document.activeElement.closest("details[open]"))) neuLaden();
+  }, 30000);
 })();

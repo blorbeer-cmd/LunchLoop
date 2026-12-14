@@ -125,12 +125,68 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("link", name="Automatik").click()
         seite.locator("#auto-ein").check()
         seite.locator("#auto-speichern").click()
-        seite.get_by_text("Preis").first.wait_for()
+        seite.get_by_text("Preisgrenze").first.wait_for()
         self.assertFalse(self.dienst.automatik.ein)
         seite.locator("#auto-preis").fill("4.50")
         seite.locator("#auto-speichern").click()
         seite.get_by_text("Gespeichert.").wait_for()
         self.assertTrue(self.dienst.automatik.ein)
+        self.assertEqual(seite.locator("#auto-preis").input_value(), "4.50")
+        seite.get_by_text("Nächster Lauf").wait_for()  # zeigt den gespeicherten Stand, nicht „Die Automatik ist aus“
+
+    def test_alle_wochentage_abwaehlen_wird_abgelehnt(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Ändern").first.click()
+        for k in ("mo", "di", "mi", "do", "fr"):
+            seite.locator(f'dialog [name="tag-{k}"]').uncheck()
+        seite.get_by_role("button", name="Speichern").click()
+        seite.get_by_text("mindestens einen Wochentag").wait_for()
+
+    def test_anlegen_mit_vergebenem_kuerzel_wird_abgelehnt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Kind hinzufügen").click()
+        for name, wert in (("kind", "anna"), ("name", "Anders"), ("projekt", "Testprojekt"), ("einrichtung", "KitaSonne"),
+                           ("benutzer", "anders"), ("kennwort", "x")):
+            seite.locator(f'dialog [name="{name}"]').fill(wert)
+        seite.get_by_role("button", name="Speichern").click()
+        seite.get_by_text("schon vergeben").wait_for()
+        self.assertEqual(next(k for k in self.dienst.kinder_json() if k["id"] == "anna")["name"], "Anna")
+
+    def test_darstellung_hell_dunkel_system(self):
+        seite = self.seite("handy")
+        seite.locator("#darstellung").select_option("dunkel")
+        self.assertEqual(seite.evaluate("document.documentElement.dataset.theme"), "dark")
+        seite.locator("#darstellung").select_option("system")
+        self.assertIsNone(seite.evaluate("document.documentElement.dataset.theme"))
+
+    def test_zeitraum_kreuzt_alle_kinder_an(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#zr-von").fill("2026-12-07")
+        seite.locator("#zr-bis").fill("2026-12-08")
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("4 Tag(e) gewählt").wait_for()
+
+    def test_unklarer_ausgang_wird_nachgelesen_nie_als_nichts_gesendet(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+
+        def antwort_geht_verloren(route):
+            route.fetch()  # der Server führt den Auftrag aus ...
+            route.fulfill(status=500, body="{}", content_type="application/json")  # ... die Antwort kommt nie an
+
+        seite.route("**/api/bestellen", antwort_geht_verloren)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.get_by_role("button", name="1 Essen bestellen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for(timeout=15000)  # über den Auftragsstatus nachgelesen
+        self.assertEqual(seite.get_by_text("Nichts gesendet").count(), 0)
+        self.assertEqual([(k, t.isoformat()) for k, t, _ in self.anbieter.gesendet], [("anna", "2026-12-07")])  # genau einmal gesendet
 
     def test_ohne_kind_fuehrt_die_startseite_zur_einrichtung(self):
         seite = self.seite("handy")

@@ -30,4 +30,4 @@ Navigation oben (bricht am Handy um): **Essen**, **Kinder**, **Automatik**, **Me
 - Ein Zustand steht immer als Text, nie nur als Farbe. Ein Abruffehler oder alter Stand heißt „Stand unbekannt“, nie „nicht bestellt“.
 - Fenster (`<dialog>`) haben ein Schließen-Kreuz und „Abbrechen“. Bei geänderter Seite ist „bestellen“ in der Vorschau gesperrt.
 - Alle Inhalte aus der API werden als Text eingesetzt, nie als HTML.
-- Geprüft in 375 px (Handy) und 1280 px (PC) ohne seitliches Scrollen (`tests/test_oberflaeche.py`). Handy im WLAN folgt mit Etappe 7.
+- Darstellung wählbar (System, Hell, Dunkel; gemerkt im Browser). Geprüft in 375 px (Handy) und 1280 px (PC) ohne seitliches Scrollen (`tests/test_oberflaeche.py`). Handy im WLAN folgt mit Etappe 7.
