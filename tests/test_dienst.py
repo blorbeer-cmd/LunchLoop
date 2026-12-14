@@ -455,6 +455,16 @@ class Automatik(DienstBasis):
             nicht = {(z["kind"], z["datum"]) for z in erg["nicht_gebucht"]}
             self.assertEqual(unklar & nicht, set())
 
+    def test_ausgabe_nennt_einen_ungelesenen_tag_nach_dem_klaeren_nie_auch_als_nicht_gebucht(self):
+        # Zustand nach „ergebnis_erneuern“: Bens ungelesener Montag steht in beiden Listen des gespeicherten Ergebnisses
+        ben = {"kind": "ben", "name": "Ben", "datum": MONTAG.isoformat(), "titel": "Montag", "grund": "nicht gesendet"}
+        anna = {"kind": "anna", "name": "Anna", "datum": MONTAG.isoformat(), "titel": "Montag", "grund": "MensaMax hat abgelehnt"}
+        self.dienst.speicher.bestellanfrage_ersetzen("auto-2026-12-07", {"stand_unbekannt": [ben], "nicht_gebucht": [ben, anna], "gebucht": [],
+                                                                         "lauf_fertig": True}, JETZT)
+        ergebnis = self.dienst.automatik_als_json()["ergebnisse"][0]
+        self.assertEqual([z["kind"] for z in ergebnis["unklar"]], ["ben"])
+        self.assertEqual([z["kind"] for z in ergebnis["nicht_gebucht"]], ["anna"])
+
     def test_wartende_manuelle_bestellung_verdraengt_keinen_tag_aus_der_automatik(self):
         montag = JETZT.replace(day=7, hour=7)
         self.dienst.jetzt_fest = montag

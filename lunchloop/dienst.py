@@ -224,6 +224,7 @@ class Dienst:
         with self.speicher.eine_transaktion():  # Kinder und Konten aus demselben Datenbankstand; der Anmeldespeicher erst danach
             konten = {k.kind: k for k in self.speicher.mensamax_stand()[0]}
             kinder = self.speicher.kinder()
+            zuordnungen = self.speicher.mensamax_zuordnungen()
         ergebnis = []
         for kind in kinder:
             konto = konten.get(kind["id"])
@@ -234,7 +235,8 @@ class Dienst:
             except geheim_modul.GeheimFehler:
                 vorhanden = False
             ergebnis.append({**kind, "projekt": konto.projekt, "einrichtung": konto.einrichtung, "benutzer": konto.benutzer,
-                             "kennwort_vorhanden": vorhanden})
+                             "kennwort_vorhanden": vorhanden,
+                             "zuordnung": zuordnungen.get(kind["id"])})  # undurchsichtige Kennung der konkreten Zuordnung (für Bestätigungen)
         return ergebnis
 
     def kind_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
@@ -281,13 +283,11 @@ class Dienst:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
 
-    def kind_entfernen(self, kind: str, erwartet: dict | None = None) -> tuple[HTTPStatus, dict]:
-        """Entfernt ein Kind. Mit `erwartet` (Projekt, Einrichtung, Benutzer des bestätigten Kontos) nur, wenn es noch dasselbe Konto ist."""
+    def kind_entfernen(self, kind: str, zuordnung: str | None = None) -> tuple[HTTPStatus, dict]:
+        """Entfernt ein Kind. Mit `zuordnung` (Kennung der bestätigten Zuordnung) nur, wenn es noch genau diese Zuordnung ist."""
         with self.schreib_sperre:
-            if erwartet is not None:
-                aktuell = {k.kind: k for k in self.speicher.mensamax_stand()[0]}.get(kind)
-                if aktuell is not None and (aktuell.projekt, aktuell.einrichtung, aktuell.benutzer) != (
-                        erwartet["projekt"], erwartet["einrichtung"], erwartet["benutzer"]):
+            if zuordnung is not None and self.speicher.mensamax_zuordnungen().get(kind) != zuordnung:
+                if kind in self.speicher.mensamax_zuordnungen():
                     return fehler(HTTPStatus.CONFLICT, "Das Konto dieses Kindes wurde inzwischen geändert. Bitte die Kinderliste neu laden und erneut bestätigen.")
             if any(b["kind"] == kind for b in self.speicher.buchungen(nur_offen=True)):
                 return fehler(HTTPStatus.CONFLICT, "Für dieses Kind ist noch eine Bestellung offen. Bitte erst klären lassen.")
@@ -1046,6 +1046,8 @@ class Dienst:
                     unbekannt = unbekannt + [{**z, "grund": f"{automatik_modul.UNLESBAR} – {z['grund']}"}]
                 else:
                     nicht_gebucht.append(z)
+            ungelesen = {(z["kind"], z["datum"]) for z in unbekannt}
+            nicht_gebucht = [z for z in nicht_gebucht if (z["kind"], z["datum"]) not in ungelesen]  # nie zugleich „unklar“ und „nicht gebucht“
             ueber = erg.get("uebersprungen", [])
             ergebnis["ergebnisse"].append({"woche": woche, "stand": erstellt, "fehler": erg.get("fehler"), "gebucht": erg.get("gebucht", []),
                                            "nicht_gebucht": nicht_gebucht, "unklar": unbekannt, "summe_cent": erg.get("summe_cent", 0),
