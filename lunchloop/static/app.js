@@ -24,6 +24,10 @@ function datumKurz(iso) {
   const d = new Date(iso + "T12:00:00");
   return d.toLocaleDateString("de-DE", {weekday: "short", day: "2-digit", month: "2-digit"});
 }
+function kalendertage(von, bis) {
+  // Ganze Kalendertage zwischen zwei Datumsangaben, unabhängig von der Länge der lokalen Tage (Sommerzeitwechsel).
+  return Math.round((Date.UTC(bis.getFullYear(), bis.getMonth(), bis.getDate()) - Date.UTC(von.getFullYear(), von.getMonth(), von.getDate())) / 86400000);
+}
 function zeit(iso) { return iso ? new Date(iso).toLocaleString("de-DE", {dateStyle: "short", timeStyle: "short"}) : "–"; }
 
 async function api(methode, pfad, inhalt) {
@@ -75,11 +79,12 @@ function bannerZeigen(status) {
 async function statusLaden() {
   const r = await api("GET", "status");
   if (r.ok) { zustand.status = r.daten; bannerZeigen(r.daten); document.body.classList.remove("ohneverbindung"); }
-  else if (r.status === 0) {
-    // Keine Verbindung: sichtbare Essenszeilen gelten nicht mehr als aktuell.
+  else {
+    // Keine Verbindung oder Fehler: sichtbare Essenszeilen gelten nicht mehr als aktuell.
     const b = $("#banner");
     b.hidden = false; b.className = "banner fehler";
-    b.textContent = "Keine Verbindung zu LunchLoop. Der angezeigte Stand kann veraltet sein; bitte nichts bestellen, bis die Verbindung wieder steht.";
+    b.textContent = (r.status === 0 ? "Keine Verbindung zu LunchLoop." : "LunchLoop kann den Stand gerade nicht laden.")
+      + " Der angezeigte Stand kann veraltet sein; bitte nichts bestellen, bis es wieder klappt.";
     document.body.classList.add("ohneverbindung");
   }
   return r.ok;
@@ -123,10 +128,19 @@ async function ansichtWoche(ziel) {
   zustand.zrMeldung = null;
 }
 
+/* Lässt sich der Stand nicht laden, gilt jede angezeigte Zeile als „Stand unbekannt“ (Eingaben und Fokus bleiben erhalten). */
+function zeilenUnbekannt() {
+  for (const zeile of document.querySelectorAll("[data-zeile]")) {
+    const status = zeile.querySelector(".status");
+    status.className = "status unbekannt";
+    status.textContent = STATUS_TEXT.unbekannt;
+  }
+}
+
 /* Statuszeilen an Ort und Stelle aktualisieren (Eingaben, Fokus und offene Formulare bleiben unberührt). */
 async function statusZeilenAktualisieren() {
   const r = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
-  if (!r.ok) return false;
+  if (!r.ok) { zeilenUnbekannt(); return false; }
   let abweichung = false;
   for (const kind of r.daten.kinder) {
     for (const t of kind.tage) {
@@ -136,6 +150,7 @@ async function statusZeilenAktualisieren() {
       status.className = "status " + t.status;
       status.textContent = STATUS_TEXT[t.status] || t.status;
       zeile.querySelector(".gericht").textContent = t.keine_ausgabe || t.gericht || "";
+      zeile.querySelector(".preis").textContent = t.preis_cent != null ? " · " + euro(t.preis_cent) : "";
     }
     const stand = document.querySelector(`[data-guthaben="${CSS.escape(kind.id)}"]`);
     if (stand) stand.textContent = guthabenText(kind);
@@ -199,7 +214,7 @@ function zeitraumKarte(kinder) {
     if (!von.value || !bis.value || bis.value < von.value) { zustand.zrMeldung = "Bitte Beginn und Ende angeben (Ende nicht vor Beginn)."; neuLaden(); return; }
     const montagVon = new Date(von.value + "T12:00:00"); montagVon.setDate(montagVon.getDate() - ((montagVon.getDay() + 6) % 7));
     const montagBis = new Date(bis.value + "T12:00:00"); montagBis.setDate(montagBis.getDate() - ((montagBis.getDay() + 6) % 7));
-    const wochen = Math.round((montagBis - montagVon) / (7 * 86400000)) + 1;
+    const wochen = Math.round(kalendertage(montagVon, montagBis) / 7) + 1;
     if (wochen > 8) { zustand.zrMeldung = "Der Zeitraum ist zu lang: höchstens 8 Wochen auf einmal."; neuLaden(); return; }
     zustand.wochen = Math.max(zustand.wochen, wochen);  // alle gewählten Tage sollen sichtbar sein
     zustand.von = von.value;
@@ -232,7 +247,7 @@ function kindKarte(kind) {
         auswahlAktualisieren();
       }});
     return el("div", {klasse: "tag", "data-zeile": schluessel}, box,
-      el("div", {}, el("span", {klasse: "datum"}, datumKurz(t.datum)), " ", el("span", {klasse: "gericht"}, t.keine_ausgabe || t.gericht || ""), t.preis_cent != null ? el("span", {klasse: "muted small"}, " · " + euro(t.preis_cent)) : null),
+      el("div", {}, el("span", {klasse: "datum"}, datumKurz(t.datum)), " ", el("span", {klasse: "gericht"}, t.keine_ausgabe || t.gericht || ""), el("span", {klasse: "muted small preis"}, t.preis_cent != null ? " · " + euro(t.preis_cent) : "")),
       el("span", {klasse: "status " + t.status}, STATUS_TEXT[t.status] || t.status));
   });
   return el("section", {klasse: "karte", "aria-label": kind.name},
@@ -261,7 +276,7 @@ async function abrufen() {
   let wochen = zustand.wochen;
   if (grenze) {
     const montag = new Date(datum + "T12:00:00"); montag.setDate(montag.getDate() - ((montag.getDay() + 6) % 7));
-    wochen = Math.min(wochen, Math.floor((new Date(grenze + "T12:00:00") - montag) / (7 * 86400000)) + 1);
+    wochen = Math.min(wochen, Math.floor(kalendertage(montag, new Date(grenze + "T12:00:00")) / 7) + 1);
   }
   if (wochen < 1) { knopf.disabled = false; $("#abrufstand").textContent = "Diese Woche kann noch nicht abgerufen werden."; return; }
   const teil = wochen < zustand.wochen;
@@ -463,15 +478,18 @@ async function ansichtAutomatik(ziel, gespeichert = null) {
 /* --- Meldungen ---------------------------------------------------------------------------------------------------- */
 async function ansichtMeldungen(ziel) {
   const [s, p] = await Promise.all([api("GET", "status"), api("GET", "protokoll")]);
-  const hinweise = s.daten.hinweise || [];
+  const wiederholen = el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden");
+  const hinweise = s.ok ? (s.daten.hinweise || []) : [];
   const liste = hinweise.map((h) => el("div", {klasse: "meldung"}, el("p", {}, h.text),
     el("button", {klasse: "knopf", type: "button", onclick: async () => { await api("POST", `hinweise/${h.id}/quittieren`, {}); await statusLaden(); neuLaden(); }}, "Gelesen")));
-  const eintraege = (p.daten.protokoll || []).map((e) => el("tr", {}, el("td", {}, zeit(e.zeit)), el("td", {}, (e.ok ? "OK" : "Problem") + " · " + [e.quelle, e.ziel, e.meldung].filter(Boolean).join(" · "))));
+  const eintraege = (p.ok ? (p.daten.protokoll || []) : []).map((e) => el("tr", {}, el("td", {}, zeit(e.zeit)), el("td", {}, (e.ok ? "OK" : "Problem") + " · " + [e.quelle, e.ziel, e.meldung].filter(Boolean).join(" · "))));
   ziel.replaceChildren(el("h2", {}, "Meldungen"),
-    s.daten.seitencheck ? el("p", {klasse: "meldung schlecht"}, "Seite geändert: " + s.daten.seitencheck.text) : null,
-    ...(liste.length ? liste : [el("p", {klasse: "muted"}, "Keine offenen Meldungen.")]),
+    s.ok && s.daten.seitencheck ? el("p", {klasse: "meldung schlecht"}, "Seite geändert: " + s.daten.seitencheck.text) : null,
+    ...(!s.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Meldungen konnten nicht geladen werden: " + s.daten.fehler), wiederholen]
+      : liste.length ? liste : [el("p", {klasse: "muted"}, "Keine offenen Meldungen.")]),
     el("h3", {}, "Letzte Abrufe"),
-    eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe."));
+    ...(!p.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die letzten Abrufe konnten nicht geladen werden: " + p.daten.fehler), s.ok ? wiederholen : null]
+      : [eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe.")]));
 }
 
 /* --- Ansichten ---------------------------------------------------------------------------------------------------- */
@@ -494,6 +512,8 @@ async function neuLadenEinmal() {
 }
 
 window.addEventListener("hashchange", neuLaden);
+// „Zum Inhalt“ fokussiert nur den Inhalt und ändert die Adresse nicht (sonst deutete der Router „#inhalt“ als Ansicht).
+document.querySelector(".skip").addEventListener("click", (e) => { e.preventDefault(); $("#inhalt").focus(); });
 (async () => {
   const ok = await statusLaden();
   if (!ok) { $("#inhalt").replaceChildren(el("p", {klasse: "meldung schlecht"}, "LunchLoop ist nicht verbunden. Bitte LunchLoop über das Symbol neu öffnen.")); return; }
@@ -502,6 +522,7 @@ window.addEventListener("hashchange", neuLaden);
   setInterval(async () => {
     const ok = await statusLaden();
     const inWoche = (location.hash || "#/woche").startsWith("#/woche") || (!location.hash && zustand.status && zustand.status.kinder.length);
+    if (!ok && inWoche) zeilenUnbekannt();
     if (ok && inWoche && !$("#fenster").open && document.querySelector("[data-zeile]")) {
       const unveraendert = await statusZeilenAktualisieren();
       if (!unveraendert && !document.activeElement.closest("details[open]")) neuLaden();  // neue Zeilen nur laden, wenn kein Formular offen ist
