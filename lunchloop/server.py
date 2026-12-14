@@ -44,6 +44,12 @@ def handler_bauen(app: Anwendung):
         server_version = "LunchLoop"
         protocol_version = "HTTP/1.1"
 
+        def handle(self):
+            try:
+                super().handle()
+            except (BrokenPipeError, ConnectionResetError):  # Gegenstelle hat die Verbindung beendet: kein Fehler
+                pass
+
         def log_message(self, *_):  # keine Zugriffsprotokolle (enthalten Adressen mit Token)
             pass
 
