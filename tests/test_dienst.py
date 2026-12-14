@@ -311,6 +311,20 @@ class Siebte(DienstBasis):
         self.assertEqual({k for k, _, _ in self.anbieter.gesendet}, {"anna", "ben", "carla"})
 
 
+class Achte(DienstBasis):
+    def test_vorschau_prueft_die_gemerkte_kontozuordnung(self):
+        self.abrufen()
+        gemerkt = {k: buchen_modul.konto_stand(self.dienst.speicher.mensamax_kennzeichen(), [k]) for k in ("anna", "ben")}
+        tage = [{"kind": "anna", "datum": "2026-12-07"}, {"kind": "ben", "datum": "2026-12-07"}]
+        self.assertEqual(self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": gemerkt})[0], HTTPStatus.OK)
+        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                    "benutzer": "anna-neu", "kennwort": "neues-kennwort"})  # Konto in einem anderen Fenster gewechselt
+        status, antwort = self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": gemerkt})
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(antwort["verworfen"], ["anna"])
+        self.assertEqual(self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": {"anna": 5}})[0], HTTPStatus.BAD_REQUEST)
+
+
 class Kinder(DienstBasis):
     def kind(self, **felder):
         eingabe = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}
