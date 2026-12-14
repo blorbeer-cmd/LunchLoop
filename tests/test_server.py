@@ -73,7 +73,7 @@ class Server(unittest.TestCase):
         for pfad in ("/api/kinder", "/api/status", "/api/uebersicht"):
             self.assertNotIn("geheim-123", json.dumps(self.anfrage("GET", pfad)[1]))
         # ohne Kennwort ändern: bleibt erhalten
-        status, antwort = self.anfrage("PUT", "/api/kinder", {**KIND, "name": "Anna B."})
+        status, antwort = self.aendern({**KIND, "name": "Anna B."})
         self.assertEqual(status, 200, antwort)
         self.assertTrue(antwort["kinder"][0]["kennwort_vorhanden"])
 
@@ -112,10 +112,13 @@ class Server(unittest.TestCase):
         self.assertEqual(self.geheim.alle_loeschen(), 0)
         self.assertEqual(self.anfrage("DELETE", f"/api/kinder/anna?zuordnung={zuordnung}")[0], 404)
 
+    def aendern(self, eingabe):
+        return self.anfrage("PUT", "/api/kinder", {**eingabe, "zuordnung": self.zuordnung()})
+
     def test_kind_entfernen_loescht_kein_inzwischen_geaendertes_oder_neu_angelegtes_konto(self):
         self.anfrage("PUT", "/api/kinder", {**KIND, "kennwort": "a"})
         alt = self.zuordnung()
-        self.anfrage("PUT", "/api/kinder", {**KIND, "benutzer": "anna-ersatz", "kennwort": "b"})  # in einem anderen Fenster gewechselt
+        self.aendern({**KIND, "benutzer": "anna-ersatz", "kennwort": "b"})  # in einem anderen Fenster gewechselt
         self.assertEqual(self.anfrage("DELETE", f"/api/kinder/anna?zuordnung={alt}")[0], 409)
         self.assertEqual([k["benutzer"] for k in self.anfrage("GET", "/api/kinder")[1]["kinder"]], ["anna-ersatz"])
         # gelöscht und mit denselben Kontodaten neu angelegt: die alte Bestätigung trifft den neuen Eintrag nicht
