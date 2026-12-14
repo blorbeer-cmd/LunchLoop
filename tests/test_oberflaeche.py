@@ -662,6 +662,66 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("inzwischen geändert").wait_for()
         self.assertIn("anna", [k["id"] for k in self.dienst.kinder_json()])
 
+    def test_statusfehler_verwirft_ausstehende_uebersichtsantworten(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
+        self.assertEqual(status.text_content(), "Nicht bestellt")
+        gehalten = []
+
+        def halten(route):
+            if not gehalten:
+                gehalten.append((route, route.fetch()))
+            else:
+                route.continue_()
+
+        seite.route("**/api/uebersicht*", halten)
+        seite.evaluate("(() => { window.erste = statusZeilenAktualisieren(); })()")
+        for _ in range(100):
+            if gehalten:
+                break
+            seite.wait_for_timeout(50)
+        self.assertTrue(gehalten)
+        seite.route("**/api/status", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.evaluate("statusLaden().then((ok) => { if (!ok) zeilenUnbekannt(); })")
+        seite.get_by_text("Stand unbekannt").first.wait_for()
+        route, antwort = gehalten[0]
+        route.fulfill(response=antwort)
+        seite.evaluate("window.erste")
+        self.assertEqual(status.text_content(), "Stand unbekannt")
+        seite.unroute_all(behavior="ignoreErrors")
+
+    def test_erstes_kind_erscheint_in_der_geoeffneten_leeren_essensansicht(self):
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Essen").click()
+        seite.get_by_text("Noch kein Kind angelegt").wait_for()
+        self.kinder_anlegen()  # in einem zweiten Fenster
+        seite.evaluate("fensterOeffnen('Test')")  # das Schließen eines Fensters gleicht den Stand ab (wie der Takt)
+        seite.get_by_role("button", name="Fenster schließen").click()
+        seite.locator('[data-zeile="anna|2026-12-07"]').wait_for()
+        self.assertEqual(seite.get_by_text("Noch kein Kind angelegt").count(), 0)
+
+    def test_automatik_speichern_ueberschreibt_keine_inzwischen_gewaehlte_ansicht(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Automatik").click()
+        seite.locator("#auto-preis").fill("4.50")
+        gehalten = []
+        seite.route("**/api/automatik", lambda route: gehalten.append((route, route.fetch())) if route.request.method == "PUT" else route.continue_())
+        seite.get_by_role("button", name="Speichern").click()
+        for _ in range(100):
+            if gehalten:
+                break
+            seite.wait_for_timeout(50)
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()
+        route, antwort = gehalten[0]
+        route.fulfill(response=antwort)
+        seite.wait_for_timeout(500)
+        self.assertEqual(seite.locator("#auto-preis").count(), 0)
+        self.assertEqual(seite.get_by_role("heading", name="Kinder und MensaMax-Konten").count(), 1)
+        seite.unroute_all(behavior="ignoreErrors")
+
     def test_ohne_kind_fuehrt_die_startseite_zur_einrichtung(self):
         seite = self.seite("handy")
         seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()
