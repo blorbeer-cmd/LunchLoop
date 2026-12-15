@@ -1025,6 +1025,8 @@ class Dienst:
                                                 self.buchen_fn or mensamax.buchen, vor_klick, sperre=self.schreib_sperre, anbieter=anbieter)
                     konfig_geaendert = self.anbieter.als_parameter() != anbieter
                     folge = self._automatik_nachbereiten(kennung, letzter, konfig_geaendert)
+                    if folge == "fertig" and not senden and automatik_modul.zielwoche(self.jetzt(), self.automatik.wochen_voraus) != ziel:
+                        folge = "vorlauf"  # leere Planung, aber der Vorlauf änderte sich: die neue Zielwoche bleibt offen, nichts gilt als erledigt
         except Belegt:
             return spaeter("Ein anderer MensaMax-Abruf lief gerade.", automatik_modul.PAUSE_BELEGT, zaehlt=False)
         except buchen_modul.BuchungAbgelehnt as problem:

@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
 
-from lunchloop import abruf, buchen as buchen_modul, einstellungen, geheim, mensamax
+from lunchloop import abruf, automatik as automatik_modul, buchen as buchen_modul, einstellungen, geheim, mensamax
 from lunchloop.dienst import Dienst
 
 from .hilfen import JETZT
@@ -513,6 +513,51 @@ class Automatik(DienstBasis):
         with patch.object(abruf, "mensamax_abrufen", abrufen_und_menue_wechseln):
             self.assertEqual(self.dienst.automatik_pruefen(), "spaeter")
         self.assertEqual(self.anbieter.gesendet, [])
+
+
+class Zwoelfte(DienstBasis):
+    def test_offener_auftrag_aus_vergangener_woche_blockiert_das_entfernen_nicht(self):
+        alt = "2026-11-23"  # Woche vor der laufenden: MensaMax zeigt sie nicht mehr
+        speicher = self.dienst.speicher
+        self.assertIsNone(speicher.buchung_planen("auftrag-alt-01", "bestellen", [("anna", alt, 300)], JETZT, speicher.mensamax_kennzeichen()))
+        speicher.buchung_senden("auftrag-alt-01", "anna", alt, JETZT)
+        self.assertEqual(self.dienst.kind_entfernen("anna", {k["id"]: k["zuordnung"] for k in self.dienst.kinder_json()}["anna"])[0],
+                         HTTPStatus.CONFLICT)
+        self.dienst.buchungen_klaeren()
+        (zeile,) = speicher.buchungen("auftrag-alt-01")
+        self.assertEqual(zeile["zustand"], "nicht_gebucht")  # kein Erfolg behauptet
+        self.assertIn("MensaMax", zeile["grund"])
+        status, _ = self.dienst.kind_entfernen("anna", {k["id"]: k["zuordnung"] for k in self.dienst.kinder_json()}["anna"])
+        self.assertEqual(status, HTTPStatus.OK)
+
+    def test_offener_auftrag_der_laufenden_woche_bleibt_offen(self):
+        speicher = self.dienst.speicher
+        speicher.buchung_planen("auftrag-neu-01", "bestellen", [("anna", MONTAG.isoformat(), 300)], JETZT, speicher.mensamax_kennzeichen())
+        speicher.buchung_senden("auftrag-neu-01", "anna", MONTAG.isoformat(), JETZT)
+        buchen_modul.klaeren(speicher, speicher.daten(), lambda: set(), JETZT)
+        self.assertEqual(speicher.buchungen("auftrag-neu-01")[0]["zustand"], "gesendet")
+
+    def test_vorlaufaenderung_bei_leerer_automatikplanung_laesst_die_neue_zielwoche_offen(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        echt = buchen_modul.planen
+
+        def vorlauf_aendern_und_leer_planen(speicher, kennung, aktion, vorschau, auswahl, *rest):
+            neu = automatik_modul.pruefen(self.dienst.automatik, {"wochen_voraus": 2})  # ein anderer Aufruf, gleich nach der Vorschau
+            speicher.automatik_speichern(automatik_modul.als_json(neu))
+            return echt(speicher, kennung, aktion, vorschau, [], *rest)
+
+        with patch.object(buchen_modul, "planen", vorlauf_aendern_und_leer_planen):
+            self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertFalse(self.dienst.automatik_woche_gelaufen(montag))  # die Woche gilt nicht als erledigt
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [date(2026, 12, 21)])
+        self.dienst._auto["naechster_versuch"] = None
+        self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertTrue(self.anbieter.gesendet)  # die neue Zielwoche wurde bestellt
 
 
 if __name__ == "__main__":

@@ -227,6 +227,15 @@ def klaeren(speicher, daten: dict, laufend_fn, jetzt: datetime) -> int:
                     geklaert += 1
                     betroffen[b["anfrage_id"]] = True
                 continue
+            if date.fromisoformat(b["datum"]) < mensamax.montag(regeln.lokal(jetzt).date()):
+                # Die Woche ist vorbei: MensaMax zeigt sie nicht mehr, ein Nachlesen ist nicht möglich. Der Eintrag schließt ohne
+                # Erfolgsmeldung (Stand unbekannt) und sperrt weder den Tag noch das Entfernen des Kindes.
+                if speicher.buchung_setzen(b["anfrage_id"], b["kind"], b["datum"], "nicht_gebucht",
+                                           "Die Woche ist vorbei und konnte nicht mehr gelesen werden – der Ausgang ist nur in MensaMax "
+                                           "zu klären.", jetzt, nur_aus=("gesendet", "unklar"), manuell=True):
+                    geklaert += 1
+                    betroffen[b["anfrage_id"]] = True
+                continue
             if b["konto"] is None or b["konto"] != kennzeichen.get(b["kind"]):
                 # Zuordnung inzwischen geändert: Abrufe des neuen Kontos sagen nichts über diese Aktion. Der Eintrag schließt ohne
                 # Erfolgsmeldung, damit er den Tag nicht ewig sperrt und kein nutzloses Nachlesen mehr auslöst.

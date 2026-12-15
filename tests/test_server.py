@@ -153,6 +153,15 @@ class Server(unittest.TestCase):
     def test_nur_loopback(self):
         self.assertEqual(self.http.server_address[0], "127.0.0.1")
 
+    def test_kennung_mit_schraegstrich_ist_per_statusroute_wiederzufinden(self):
+        kennung = "woche/2026-12-07"
+        self.dienst.speicher.bestellanfrage_speichern(kennung, {"simulation": False, "aktion": "bestellen", "gebucht": [], "nicht_gebucht": [],
+                                                                "unklar": [], "summe_cent": 0, "lauf_fertig": True}, JETZT)
+        for pfad in ("/api/auftrag/woche/2026-12-07", "/api/auftrag/woche%2F2026-12-07"):
+            with self.subTest(pfad=pfad):
+                status, inhalt = self.anfrage("GET", pfad)
+                self.assertEqual((status, inhalt.get("status")), (200, "fertig"), inhalt)
+
 
 if __name__ == "__main__":
     unittest.main()
