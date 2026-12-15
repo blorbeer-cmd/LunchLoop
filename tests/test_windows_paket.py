@@ -232,9 +232,11 @@ class Aufruf(unittest.TestCase):
     def test_hintergrundstart_bei_laufender_app_beendet_still(self):
         with tempfile.TemporaryDirectory() as ordner, patch.dict(os.environ, {"LUNCHLOOP_DATEN": ordner}):
             sperre = start.ordner_sperren(Path(ordner))
-            self.addCleanup(sperre.close)
-            with self.assertRaises(SystemExit) as e:
-                start.main(["--hintergrund"])
+            try:
+                with self.assertRaises(SystemExit) as e:
+                    start.main(["--hintergrund"])
+            finally:
+                sperre.close()
         self.assertEqual(e.exception.code, 0)
 
     def test_aufgabe_einrichten_meldet_den_ausgang_als_exitcode(self):
