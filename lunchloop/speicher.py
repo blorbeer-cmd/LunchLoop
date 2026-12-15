@@ -382,6 +382,13 @@ class Speicher:
         felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet")
         return [dict(zip(felder, z)) for z in zeilen]
 
+    def letzte_auftraege(self, anzahl: int) -> list[tuple[str, str]]:
+        """Kennungen der zuletzt geplanten Aufträge (neueste zuerst) mit dem Zeitpunkt der Planung (auch Automatik-Kennungen)."""
+        with self._verbindung() as db:
+            zeilen = db.execute("SELECT anfrage_id, MAX(geplant) AS zeit FROM buchungen GROUP BY anfrage_id "
+                                "ORDER BY zeit DESC, anfrage_id DESC LIMIT ?", (anzahl,)).fetchall()
+        return [(a, z) for a, z in zeilen]
+
     def bestellanfrage_ersetzen(self, anfrage_id: str, ergebnis: dict, jetzt: datetime) -> None:
         with self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO bestellanfragen VALUES (?, ?, ?)",
@@ -427,6 +434,20 @@ class Speicher:
     def automatik_speichern(self, werte: dict) -> None:
         with self.sperre, self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik', ?)", (json.dumps(werte),))
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('automatik_rev', ?)", (str(self._revision(db) + 1),))
+
+    def automatik_revision(self) -> int:
+        """Zähler, der bei jedem Speichern der Automatik steigt (erkennt Änderungen aus einem anderen Fenster, auch Ein→Aus→Ein)."""
+        with self._verbindung() as db:
+            return self._revision(db)
+
+    @staticmethod
+    def _revision(db) -> int:
+        zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'automatik_rev'").fetchone()
+        try:
+            return int(zeile[0]) if zeile else 0
+        except (TypeError, ValueError):
+            return 0
 
     def automatik_woche(self) -> dict | None:
         """Lauf der Automatik in der zuletzt bearbeiteten Kalenderwoche: {"woche": Montag, "kennung", "abgeschlossen"}. Wird vor dem
