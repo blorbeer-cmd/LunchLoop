@@ -34,7 +34,7 @@ bei jedem PR aus.
 - `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`)
 - `scripts/`: Prüfbefehl, `homebase_vergleich.py` (Vergleich der übernommenen Dateien mit homebase `main`)
 - `.github/`: CI (`qa.yml`, `homebase-vergleich.yml`), PR-Vorlage
-- Oberfläche und Installer entstehen ab Etappe 4 (`KONZEPT.md`, Abschnitt 8)
+- `lunchloop/dienst.py` (Abruf, Vorschau, Bestellen, Automatik-Lauf) und `lunchloop/server.py` (lokale API auf 127.0.0.1 mit Token): Etappe 4a; Oberfläche (`static/`) und `DESIGN.md` folgen mit 4b, Installer ab Etappe 5 (`KONZEPT.md`, Abschnitt 8)
 
 ## Harte Grenzen (gelten immer)
 
