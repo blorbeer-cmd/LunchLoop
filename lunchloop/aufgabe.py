@@ -1,5 +1,8 @@
 # Neu für LunchLoop (Etappe 5): Windows-Aufgabenplanung für die Automatik.
-"""Aufgabe „LunchLoop Automatik“: montags 6:30 Uhr und bei jeder Anmeldung. Sie startet LunchLoop ohne Fenster (`--hintergrund`); läuft
+"""Kein Zeitlimit der Aufgabe (PT0S): Öffnet die Familie die Oberfläche während eines Hintergrundlaufs, bleibt dieser Prozess als normales LunchLoop
+bestehen und darf nicht nach einer Stunde beendet werden; ein reiner Hintergrundlauf begrenzt sich selbst (`HINTERGRUND_MAX`).
+
+Aufgabe „LunchLoop Automatik“: montags 6:30 Uhr und bei jeder Anmeldung. Sie startet LunchLoop ohne Fenster (`--hintergrund`); läuft
 LunchLoop schon, tut der Zweitstart nichts. „Sobald wie möglich nach einem verpassten Start“ holt eine ausgeschaltete Woche nach."""
 
 import os
@@ -35,7 +38,7 @@ def xml(programm: str, argumente: str, arbeitsordner: str) -> str:
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <StartWhenAvailable>true</StartWhenAvailable>
     <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
-    <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Enabled>true</Enabled>
   </Settings>
   <Actions Context="Author"><Exec><Command>{escape(programm)}</Command><Arguments>{escape(argumente)}</Arguments><WorkingDirectory>{escape(arbeitsordner)}</WorkingDirectory></Exec></Actions>

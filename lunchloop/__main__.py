@@ -67,7 +67,7 @@ def startmeldung(port: int) -> str:
     return f"LunchLoop läuft nur auf diesem PC (Port {port}). Es öffnet sich ein Fenster; Strg+C beendet LunchLoop."
 
 
-HINTERGRUND_MAX = 50 * 60  # Sekunden: so lange wartet ein Hintergrundlauf auf einen späteren Versuch (die Aufgabe darf höchstens 1 Stunde laufen)
+HINTERGRUND_MAX = 50 * 60  # Sekunden: so lange wartet ein Hintergrundlauf auf einen späteren Versuch (danach endet er, außer die Oberfläche ist offen)
 HINTERGRUND_TAKT = 30
 
 
@@ -93,14 +93,12 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
         if not wartet or uhr() >= ende:
             break
         warten(takt)
-    if dienst.speicher.seitencheck_laden():
-        return "Mensahaus hat seine Seite geändert. Bestellen ist pausiert – bitte LunchLoop öffnen."
+    if dienst.speicher.seitencheck_laden() or ergebnis == "pause":
+        return benachrichtigung.TEXTE["pause"]
     if ergebnis == "fertig":
-        return "Die Automatik hat die Wochenbestellung abgearbeitet. Das Ergebnis steht in LunchLoop unter „Automatik“."
+        return benachrichtigung.TEXTE["fertig"]
     if ergebnis in ("spaeter", "fehler") or dienst.speicher.buchungen(nur_offen=True) or dienst.automatik_naechster_versuch() is not None:
-        return "Nicht alles konnte bestellt oder bestätigt werden. Bitte LunchLoop öffnen und nachsehen."
-    if ergebnis == "pause":
-        return "Die Automatik ist pausiert. Bitte LunchLoop öffnen."
+        return benachrichtigung.TEXTE["spaeter"]
     return None
 
 
@@ -139,6 +137,7 @@ def main(argumente: list[str] | None = None) -> None:
         else:
             print(startmeldung(app.port))
             fenster.oeffnen(app.startadresse())
+        dienst.melden = lambda ergebnis: benachrichtigung.zeigen("LunchLoop", benachrichtigung.TEXTE[ergebnis])
         dienst.hintergrund_starten()
         try:
             _dauerhaft_warten()
