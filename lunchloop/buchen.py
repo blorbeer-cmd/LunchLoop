@@ -207,12 +207,14 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
                     "ohne_preis": 0}
 
 
-def klaeren(speicher, daten: dict, laufend_fn, jetzt: datetime) -> int:
+def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
     """Klärt offene Einträge aus gespeicherten Abrufen (E5; laufend_fn liefert die Kennungen der gerade laufenden Aufträge): Ein erfolgreicher Abruf nach dem Senden zeigt, ob MensaMax den
     Zielzustand hat (bestaetigt) oder nicht (nicht_gebucht). Ohne neuen, lesbaren Abruf bleibt es offen. Nie senden.
     "geplant" ohne laufenden Auftrag wurde nie gesendet (Neustart): nicht_gebucht. Gibt die Zahl geklärter Einträge zurück."""
     geklaert, betroffen = 0, {}
     with speicher.eine_transaktion():  # Zeilen und Ergebnis gemeinsam: scheitert eines, bleibt alles offen (E5)
+        if daten is None:  # Tagesstand, Quellenkennung und offene Buchungen aus demselben Datenbankstand (ein Menüwechsel kann nicht dazwischenkommen)
+            daten = speicher.daten()
         kennzeichen = speicher.mensamax_kennzeichen()
         offene = speicher.buchungen(nur_offen=True)
         # Die laufenden Aufträge erst NACH den Zeilen lesen: Jede Zeile gehört zu einem Auftrag, der schon vor ihrem Anlegen als
