@@ -1096,7 +1096,8 @@ class Oberflaeche(unittest.TestCase):
             seite.wait_for_timeout(50)
         self.assertTrue(seite.locator("#darstellung").is_disabled())
         gehalten[0].continue_()
-        seite.wait_for_function("!document.querySelector('#darstellung').disabled")
+        while seite.locator("#darstellung").is_disabled():  # (wait_for_function wertet Text aus und scheitert an der Inhaltsrichtlinie)
+            seite.wait_for_timeout(50)
         seite.unroute_all(behavior="ignoreErrors")
 
     def test_erststart_hinweis_erscheint_und_verschwindet_nach_verstanden(self):

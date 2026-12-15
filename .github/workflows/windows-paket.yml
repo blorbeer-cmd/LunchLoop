@@ -59,9 +59,14 @@ jobs:
         run: |
           $ziel = Join-Path $env:RUNNER_TEMP "LunchLoopTest"
           Start-Process -FilePath build\LunchLoop-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$ziel" -Wait
-          $installiert = & "$ziel\python\python.exe" -c "import lunchloop, win32cred; print(lunchloop.__version__)"
-          if ($LASTEXITCODE -ne 0) { throw "Start nach der Installation fehlgeschlagen" }
-          if ($installiert -ne "${{ steps.version.outputs.wert }}") { throw "Falsche Version im Paket: $installiert" }
+          # Aus dem App-Ordner des Installationsziels starten (wie die Verknüpfung), nie aus dem Repo: sonst würde das Repo-Paket geprüft
+          Push-Location "$ziel\app"
+          $ausgabe = & "$ziel\python\python.exe" -c "import lunchloop, win32cred; print(lunchloop.__version__); print(lunchloop.__file__)"
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw "Start nach der Installation fehlgeschlagen" }
+          if ($ausgabe[0] -ne "${{ steps.version.outputs.wert }}") { throw "Falsche Version im Paket: $($ausgabe[0])" }
+          if (-not $ausgabe[1].StartsWith($ziel)) { throw "LunchLoop stammt nicht aus der Installation: $($ausgabe[1])" }
           schtasks /Query /TN "LunchLoop Automatik"
           if ($LASTEXITCODE -ne 0) { throw "Aufgabenplanung wurde nicht eingerichtet" }
           # Die Aufgabe wirklich starten: Läuft `-m lunchloop --hintergrund` aus dem installierten Paket, legt es seine Sperrdatei an
