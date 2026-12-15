@@ -179,9 +179,9 @@ class DienstPaket(unittest.TestCase):
     def test_automatiklaeufe_der_laufenden_app_werden_einmal_je_aenderung_gemeldet(self):
         gemeldet = []
         self.dienst.melden = gemeldet.append
-        for ergebnis in ("pause", "pause", "pause", "fertig", "spaeter", "spaeter", "fertig"):
+        for ergebnis in ("pause", "pause", "pause", "fertig", "spaeter", "spaeter", "aufgegeben"):
             self.dienst._automatik_gemeldet(ergebnis)
-        self.assertEqual(gemeldet, ["pause", "fertig", "spaeter", "fertig"])  # die Wiederholungen jede Minute melden nichts erneut
+        self.assertEqual(gemeldet, ["pause", "fertig", "spaeter", "aufgegeben"])  # die Wiederholungen jede Minute melden nichts erneut
 
     def test_fehler_der_benachrichtigung_stoeren_die_automatik_nicht(self):
         def kaputt(_):
@@ -255,11 +255,44 @@ class Hintergrund(unittest.TestCase):
     def test_fehler_der_automatik_ist_nie_ein_stiller_erfolg(self):
         self.assertIn("Nicht alles", self.lauf(FalscherDienst([RuntimeError("x")] * 1000), maximal=60))
 
+    def test_aufgegebene_automatik_wird_nie_als_erfolg_gemeldet(self):
+        self.assertEqual(self.lauf(FalscherDienst(["aufgegeben"])), benachrichtigung.TEXTE["aufgegeben"])
+        self.assertNotIn("abgearbeitet", benachrichtigung.TEXTE["aufgegeben"])
+
+    def test_wartezeit_deckt_alle_geplanten_wiederholungen_ab(self):
+        from lunchloop import automatik
+        self.assertGreaterEqual(start.HINTERGRUND_MAX, automatik.VERSUCHE * automatik.PAUSE.total_seconds())
+
     def test_geaenderte_seite_wird_gemeldet(self):
         self.assertIn("Seite geändert", self.lauf(FalscherDienst(["pause"], seitencheck={"text": "x"})))
 
     def test_offene_buchung_nach_ablauf_wird_gemeldet(self):
         self.assertIn("Nicht alles", self.lauf(FalscherDienst([None] * 1000, offen=1), maximal=60))
+
+
+class Bauskript(unittest.TestCase):
+    def laden(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("windows_bauen", Path(__file__).resolve().parent.parent / "scripts" / "windows_bauen.py")
+        modul = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modul)
+        return modul
+
+    def test_version_wird_nur_im_paket_gesetzt(self):
+        modul = self.laden()
+        with tempfile.TemporaryDirectory() as ordner:
+            paket = Path(ordner)
+            (paket / "app" / "lunchloop").mkdir(parents=True)
+            datei = paket / "app" / "lunchloop" / "__init__.py"
+            datei.write_text('# Kopf\n__version__ = "0.1.0"\n', encoding="utf-8")
+            modul.version_setzen(paket, "2.3.4")
+            self.assertIn('__version__ = "2.3.4"', datei.read_text(encoding="utf-8"))
+            with self.assertRaises(SystemExit):
+                modul.version_setzen(paket, '1.0.0"; import os')  # nie beliebiger Text in den Programmcode
+
+    def test_paketversion_im_repo_ist_eine_gueltige_version(self):
+        from lunchloop import __version__
+        self.assertIsNotNone(update.version_tupel(__version__))
 
 
 class Aufruf(unittest.TestCase):

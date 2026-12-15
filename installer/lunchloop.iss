@@ -38,11 +38,30 @@ Name: "{autodesktop}\LunchLoop"; Filename: "{app}\python\pythonw.exe"; Parameter
 Name: "desktopicon"; Description: "Symbol auf dem Desktop anlegen"; Flags: unchecked
 
 [Run]
-; Aufgabenplanung: montags 6:30 Uhr und bei der Anmeldung, ohne Fenster (nur wenn die Automatik in LunchLoop eingeschaltet ist, bestellt sie wirklich)
-Filename: "{app}\python\python.exe"; Parameters: "-m lunchloop --aufgabe einrichten"; WorkingDir: "{app}\app"; Flags: runhidden; StatusMsg: "Aufgabenplanung wird eingerichtet ..."
+; Die Aufgabenplanung (montags 6:30 Uhr und bei der Anmeldung, ohne Fenster) richtet der Abschnitt [Code] ein und meldet einen Fehler sichtbar.
+; Bestellt wird nur, wenn die Automatik in LunchLoop eingeschaltet ist.
 Filename: "{app}\python\pythonw.exe"; Parameters: "-m lunchloop"; WorkingDir: "{app}\app"; Description: "LunchLoop jetzt starten"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
 Filename: "{app}\python\python.exe"; Parameters: "-m lunchloop --aufgabe entfernen"; WorkingDir: "{app}\app"; Flags: runhidden; RunOnceId: "AufgabeEntfernen"
 
 ; Die Daten der Familie (%LOCALAPPDATA%\LunchLoop) und die Kennwörter im Windows-Anmeldespeicher bleiben beim Deinstallieren erhalten.
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Ergebnis: Integer;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    WizardForm.StatusLabel.Caption := 'Aufgabenplanung wird eingerichtet ...';
+    if not Exec(ExpandConstant('{app}\python\python.exe'), '-m lunchloop --aufgabe einrichten', ExpandConstant('{app}\app'),
+                SW_HIDE, ewWaitUntilTerminated, Ergebnis) or (Ergebnis <> 0) then
+    begin
+      Log('Aufgabenplanung nicht eingerichtet, Ergebnis ' + IntToStr(Ergebnis));
+      MsgBox('Die automatische Wochenbestellung konnte in der Windows-Aufgabenplanung nicht eingerichtet werden.' + #13#10 +
+             'LunchLoop läuft trotzdem, bestellt automatisch aber nur, solange die App geöffnet ist.' + #13#10 +
+             'Bitte die Installation später noch einmal ausführen oder den Betreuer fragen.', mbError, MB_OK);
+    end;
+  end;
+end;
