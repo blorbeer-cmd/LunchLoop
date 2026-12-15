@@ -279,18 +279,33 @@ class Dienst:
                 if kennwort:
                     neu_geschrieben = not self.geheim().lesen(konto.geheimnis)
                     self.geheim().schreiben(konto.geheimnis, kennwort)
-                if alt is not None and alt.geheimnis != konto.geheimnis \
-                        and not any(k.geheimnis == alt.geheimnis for k in self.speicher.mensamax_stand()[0] if k.kind != kind):
-                    try:  # Kontowechsel: das alte Kennwort wird entfernt. Scheitert das, wird alles zurückgenommen und lässt sich wiederholen.
+                alter_wert = None
+                alt_entfernt = alt is not None and alt.geheimnis != konto.geheimnis \
+                    and not any(k.geheimnis == alt.geheimnis for k in self.speicher.mensamax_stand()[0] if k.kind != kind)
+
+                def zuruecknehmen() -> None:
+                    """Macht die Änderungen am Anmeldespeicher rückgängig: das alte Kennwort bleibt nutzbar, kein verwaister neuer Eintrag."""
+                    try:
+                        if alter_wert:
+                            self.geheim().schreiben(alt.geheimnis, alter_wert)
+                        if neu_geschrieben:
+                            self.geheim().loeschen(konto.geheimnis)
+                    except geheim_modul.GeheimFehler:
+                        pass
+
+                if alt_entfernt:  # Kontowechsel: das alte Kennwort wird entfernt
+                    try:
+                        alter_wert = self.geheim().lesen(alt.geheimnis)
                         self.geheim().loeschen(alt.geheimnis)
                     except geheim_modul.GeheimFehler as problem:
-                        if neu_geschrieben:
-                            try:
-                                self.geheim().loeschen(konto.geheimnis)
-                            except geheim_modul.GeheimFehler:
-                                pass
+                        alter_wert = None
+                        zuruecknehmen()
                         return fehler(HTTPStatus.CONFLICT, f"{problem} Das Konto wurde nicht geändert. Bitte später noch einmal versuchen.")
-                self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage)
+                try:
+                    self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage)
+                except Exception:  # noqa: BLE001 - die Datenbank lehnt ab: die bisherige Zuordnung muss mit ihrem Kennwort bestehen bleiben
+                    zuruecknehmen()
+                    raise
         except (ValueError, KontoFehler, geheim_modul.GeheimFehler) as problem:
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
@@ -305,12 +320,23 @@ class Dienst:
                 return fehler(HTTPStatus.CONFLICT, "Für dieses Kind ist noch eine Bestellung offen. Bitte erst klären lassen.")
             alle = self.speicher.mensamax_stand()[0]
             konto = next((k for k in alle if k.kind == kind), None)
+            wert = None
             if konto is not None and not any(k.geheimnis == konto.geheimnis for k in alle if k.kind != kind):
                 try:  # erst das Kennwort: Scheitert das, bleibt alles unverändert und die Anfrage lässt sich wiederholen
+                    wert = self.geheim().lesen(konto.geheimnis)
                     self.geheim().loeschen(konto.geheimnis)
                 except geheim_modul.GeheimFehler as problem:
                     return fehler(HTTPStatus.CONFLICT, f"{problem} Das Kind wurde nicht entfernt. Bitte später noch einmal versuchen.")
-            if not self.speicher.kind_entfernen(kind):
+            try:
+                entfernt = self.speicher.kind_entfernen(kind)
+            except Exception:  # noqa: BLE001 - die Datenbank lehnt ab: das Kind behält sein Kennwort
+                if wert:
+                    try:
+                        self.geheim().schreiben(konto.geheimnis, wert)
+                    except geheim_modul.GeheimFehler:
+                        pass
+                raise
+            if not entfernt:
                 return fehler(HTTPStatus.NOT_FOUND, "Dieses Kind gibt es nicht.")
         return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
 
@@ -420,7 +446,7 @@ class Dienst:
         ungelesen = set()  # nichts gesendet, aber der Tagesstand ist nicht lesbar (auch schon vor der Vorschau, ohne Buchungseintrag)
         for z in ergebnis.get("nicht_gebucht", []):
             eintrag = regeln.essen_eintrag(daten, z["kind"], date.fromisoformat(z["datum"]))
-            if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag:
+            if regeln.essensstatus(eintrag, self.jetzt(), self.einstellungen) == regeln.UNBEKANNT:  # dieselbe Prüfung wie die Wochenübersicht
                 ungelesen.add((z["kind"], z["datum"]))
         verschoben = [z for z in ergebnis.get("nicht_gebucht", []) if (z["kind"], z["datum"]) in gesendet | ungelesen]
         if verschoben:

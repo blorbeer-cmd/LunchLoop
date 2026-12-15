@@ -2,10 +2,11 @@
 """Dienst: Vorschau, bestätigtes Bestellen für zwei Kinder, Wiederholung, Änderung seit der Vorschau, Pause bei geänderter Seite.
 Mensahaus wird simuliert, nie angesprochen. Erfundene Daten."""
 
+import sqlite3
 import tempfile
 import threading
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
 
@@ -595,3 +596,27 @@ class Elfte(DienstBasis):
         with patch.object(self.dienst.geheim(), "loeschen", side_effect=nur_alten_nicht_loeschen):
             self.assertEqual(self.aendern(konto)[0], HTTPStatus.CONFLICT)
         self.assertEqual(self.dienst.geheim().werte, vorher)  # weder ein halber Wechsel noch ein verwaister neuer Eintrag
+
+    def test_veralteter_tagesstand_ist_in_der_manuellen_auskunft_stand_unbekannt(self):
+        self.abrufen()
+        self.dienst.jetzt_fest = JETZT + timedelta(days=8)  # beide Abrufe sind inzwischen älter als das eingestellte Höchstalter
+        z = {"kind": "ben", "name": "Ben", "datum": MONTAG.isoformat(), "titel": "Montag", "grund": "nicht gesendet"}
+        e = self.dienst._einordnen("auftrag-alt-0001", {"gebucht": [], "nicht_gebucht": [z], "unklar": []})
+        self.assertEqual(e["nicht_gebucht"], [])
+        self.assertEqual([x["kind"] for x in e["unklar"]], ["ben"])
+
+    def test_lehnt_sqlite_den_kontowechsel_ab_bleibt_die_alte_anmeldung_nutzbar(self):
+        konto = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-ersatz", "kennwort": "neu"}
+        vorher = dict(self.dienst.geheim().werte)
+        with patch.object(self.dienst.speicher, "kind_speichern", side_effect=sqlite3.OperationalError("abgelehnt")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.aendern(konto)
+        self.assertEqual(self.dienst.geheim().werte, vorher)
+        self.assertEqual({k["id"]: k["kennwort_vorhanden"] for k in self.dienst.kinder_json()}["anna"], True)
+
+    def test_lehnt_sqlite_das_loeschen_ab_bleibt_das_kennwort_erhalten(self):
+        vorher = dict(self.dienst.geheim().werte)
+        with patch.object(self.dienst.speicher, "kind_entfernen", side_effect=sqlite3.OperationalError("abgelehnt")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.dienst.kind_entfernen("anna")
+        self.assertEqual(self.dienst.geheim().werte, vorher)
