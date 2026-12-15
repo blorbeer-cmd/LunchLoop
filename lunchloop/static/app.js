@@ -3,7 +3,7 @@
 
 const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt"};
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
-const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null};
+const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, automatikSpeichert: false, zrTage: null};
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, eigenschaften = {}, ...kinder) {
@@ -249,7 +249,7 @@ function zeitraumKarte(kinder) {
   const heute = (zustand.status && zustand.status.jetzt || "").slice(0, 10);
   const von = el("input", {type: "date", id: "zr-von", value: zustand.von || heute});
   const bis = el("input", {type: "date", id: "zr-bis", value: zustand.zrBis || ""});
-  const tage = new Set(["mo", "di", "mi", "do", "fr"]);
+  const tage = zustand.zrTage || (zustand.zrTage = new Set(["mo", "di", "mi", "do", "fr"]));  // die Wahl überlebt den Neuaufbau
   const meldung = el("p", {klasse: "meldung", role: "status", hidden: !zustand.zrMeldung}, zustand.zrMeldung);
   const waehlen = () => {
     zustand.zrMeldung = null;
@@ -270,7 +270,7 @@ function zeitraumKarte(kinder) {
   return el("details", {klasse: "karte", id: "zeitraum", open: Boolean(zustand.zrMeldung || zustand.zrOffen)}, el("summary", {}, "Zeitraum auswählen"),
     el("div", {klasse: "raster"}, el("label", {klasse: "feld"}, "Von", von), el("label", {klasse: "feld"}, "Bis", bis)),
     el("div", {klasse: "zeile"}, WOCHENTAGE.map(([k, name]) => el("label", {klasse: "haken"},
-      el("input", {type: "checkbox", checked: true, onchange: (e) => { e.target.checked ? tage.add(k) : tage.delete(k); }}), name))),
+      el("input", {type: "checkbox", checked: tage.has(k), onchange: (e) => { e.target.checked ? tage.add(k) : tage.delete(k); }}), name))),
     meldung,
     el("div", {klasse: "zeile"}, el("button", {klasse: "knopf", type: "button", id: "zr-waehlen", onclick: waehlen}, "Alle Kinder im Zeitraum ankreuzen"),
       el("button", {klasse: "knopf", type: "button", onclick: () => { zustand.auswahl.clear(); neuLaden(); }}, "Auswahl leeren")),
@@ -537,13 +537,16 @@ function kindFormular(kind) {
       if (aus.length) eingabe.wochentage_aus = aus;
     }
     if (f.get("kennwort")) eingabe.kennwort = f.get("kennwort");
+    const marke = zustand.dialogNr;  // dieser Dialog: eine späte Antwort darf keinen später geöffneten schließen
     const r = await api("PUT", "kinder", eingabe);
     formular.querySelector('[name="kennwort"]').value = "";
-    if (!r.ok) { meldung.hidden = false; meldung.textContent = r.daten.fehler; return; }
+    if (!r.ok) { if (zustand.dialogNr === marke) { meldung.hidden = false; meldung.textContent = r.daten.fehler; } return; }
     // Eine Auswahl gehört zu einem bestimmten MensaMax-Konto: wird es neu angelegt oder geändert, verfällt sie.
     if (neu || ["projekt", "einrichtung", "benutzer"].some((n) => eingabe[n] !== kind[n]) || eingabe.kennwort) auswahlVerwerfen(eingabe.kind);
-    $("#fenster").close();
-    location.hash = "#/kinder";  // nach dem Speichern bei den Kindern bleiben
+    if (zustand.dialogNr === marke) {
+      $("#fenster").close();
+      location.hash = "#/kinder";  // nach dem Speichern bei den Kindern bleiben
+    }
     await statusLaden();
     neuLaden();
   });
@@ -583,10 +586,12 @@ function kindEntfernen(kind) {
   fensterOeffnen(`${kind.name} entfernen?`, el("p", {}, "Das Konto und das gespeicherte Kennwort werden von diesem PC gelöscht. Bestellungen bei MensaMax bleiben bestehen."), meldung,
     el("div", {klasse: "zeile"},
       el("button", {klasse: "knopf gefahr", type: "button", onclick: async () => {
+        const marke = zustand.dialogNr;  // dieser Dialog: eine späte Antwort darf keinen später geöffneten schließen
         const r = await api("DELETE", "kinder/" + encodeURIComponent(kind.id) + "?zuordnung=" + encodeURIComponent(kind.zuordnung));  // genau die bestätigte Zuordnung
-        if (!r.ok) { meldung.hidden = false; meldung.textContent = r.daten.fehler; return; }
+        if (!r.ok) { if (zustand.dialogNr === marke) { meldung.hidden = false; meldung.textContent = r.daten.fehler; } return; }
         auswahlVerwerfen(kind.id);
-        $("#fenster").close(); await statusLaden(); neuLaden();
+        if (zustand.dialogNr === marke) $("#fenster").close();
+        await statusLaden(); neuLaden();
       }}, "Entfernen"),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
 }
@@ -606,22 +611,26 @@ async function ansichtAutomatik(ziel, gespeichert = null) {
   const ein = el("input", {type: "checkbox", id: "auto-ein", checked: a.ein});
   const wochen = el("input", {type: "number", id: "auto-wochen", min: 1, max: 8, value: a.wochen_voraus});
   const preis = el("input", {type: "number", id: "auto-preis", min: 0.5, max: 20, step: 0.1, value: a.preis_max_cent ? (a.preis_max_cent / 100).toFixed(2) : ""});
-  let speichertGerade = false;
+  const knopf = el("button", {klasse: "knopf haupt", type: "button", id: "auto-speichern", onclick: () => speichern()}, "Speichern");
+  const felder = [ein, wochen, preis, knopf];
+  // Der laufende Speichervorgang gilt für die ganze Seite, nicht nur für dieses Formular: auch nach einem Ansichtswechsel kann keine
+  // zweite Anfrage die ältere überholen (eine verspätete ältere würde die Einstellung sonst wieder umstellen).
+  const sperren = (gesperrt) => { for (const f of felder) f.disabled = gesperrt; };
+  if (zustand.automatikSpeichert) sperren(true);
   const speichern = async () => {
-    if (speichertGerade) return;  // nie zwei Speicheranfragen gleichzeitig: eine ältere dürfte sonst die jüngere überschreiben
-    speichertGerade = true;
-    const felder = [ein, wochen, preis, $("#auto-speichern")];
-    for (const f of felder) f.disabled = true;
-    try { await speichernAusfuehren(); } finally { for (const f of felder) f.disabled = false; speichertGerade = false; }
-  };
-  const speichernAusfuehren = async () => {
+    if (zustand.automatikSpeichert) return;
+    zustand.automatikSpeichert = true;
+    sperren(true);
     const eingabe = {ein: ein.checked, wochen_voraus: Number(wochen.value),
       preis_max_cent: preis.value ? Math.round(Number(preis.value.replace(",", ".")) * 100) : null};
-    const s = await api("PUT", "automatik", eingabe);
+    let s;
+    try { s = await api("PUT", "automatik", eingabe); } finally { zustand.automatikSpeichert = false; sperren(false); }
     if (s.ok) { await statusLaden(); await ansichtAutomatik(ziel, "Gespeichert."); return; }  // gespeicherten Stand neu anzeigen
     meldung.hidden = false;
     meldung.className = "meldung schlecht";
     meldung.textContent = s.daten.fehler;
+    const aktuell = $("#auto-speichern");  // eine inzwischen neu aufgebaute Ansicht wurde während des Speicherns gesperrt: wieder freigeben
+    if (aktuell && aktuell.disabled && (location.hash || "").startsWith("#/automatik")) await ansichtAutomatik(ziel);
   };
   const ergebnisse = (a.ergebnisse || []).map((e) => el("div", {klasse: "karte"}, el("h3", {}, "Woche ab " + datumKurz(e.woche)),
     e.fehler ? el("p", {klasse: "meldung schlecht"}, e.fehler) : null,
@@ -636,7 +645,7 @@ async function ansichtAutomatik(ziel, gespeichert = null) {
       el("label", {klasse: "feld"}, "Wochen im Voraus (1 bis 8)", wochen),
       el("label", {klasse: "feld"}, "Höchstpreis je Essen in Euro (Pflicht zum Einschalten)", preis),
       meldung,
-      el("div", {klasse: "zeile"}, el("button", {klasse: "knopf haupt", type: "button", id: "auto-speichern", onclick: speichern}, "Speichern")),
+      el("div", {klasse: "zeile"}, knopf),
       a.ein ? el("p", {klasse: "muted small"}, a.naechster_lauf ? `Nächster Lauf: ${zeit(a.naechster_lauf)} für die Woche ab ${datumKurz(a.zielwoche)}.` : "Kein Lauf geplant.") : el("p", {klasse: "muted small"}, "Die Automatik ist aus.")),
     ...ergebnisse);
 }
