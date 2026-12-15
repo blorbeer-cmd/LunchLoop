@@ -673,7 +673,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.get_by_role("button", name="Auswahl abbestellen").click()
         seite.get_by_role("button", name="1 Essen abbestellen").click()
-        seite.get_by_text("Abbestellung fehlgeschlagen").wait_for()
+        seite.get_by_text("Abbestellung nicht bestätigt").wait_for()
         self.assertEqual(seite.get_by_text("Nicht gebucht", exact=True).count(), 0)
         self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
 
@@ -786,6 +786,46 @@ class Oberflaeche(unittest.TestCase):
         self.assertFalse(seite.get_by_label("Mo", exact=True).is_checked())
         seite.locator("#zr-waehlen").click()
         seite.get_by_text("8 Tag(e) gewählt").wait_for()  # die Wiederholung fügt keinen ausgeschlossenen Tag hinzu
+
+    def test_abbestellergebnis_behauptet_nie_weiterhin_bestellt_ohne_nachweis(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        self.anbieter.bestellt = set()  # inzwischen direkt in MensaMax abbestellt: der Dienst findet den Zielzustand vor
+        seite.get_by_role("button", name="1 Essen abbestellen").click()
+        seite.get_by_text("Ergebnis", exact=True).wait_for()
+        self.assertEqual(seite.get_by_text("weiterhin bestellt").count(), 0)
+
+    def test_ausgelassene_tage_stehen_im_abbestellergebnis(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}  # Ben hat nichts bestellt
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.get_by_role("button", name="1 Essen abbestellen").click()
+        seite.get_by_text("Übersprungen (nichts gesendet)").wait_for()
+        self.assertIn("Ben", seite.locator("#fenster").inner_text())
+
+    def test_abbestellen_ist_waehrend_der_pause_gesperrt(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", JETZT)
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        self.assertTrue(seite.get_by_role("button", name="1 Essen abbestellen").is_disabled())
+
+    def test_fehler_beim_speichern_der_darstellung_wird_gezeigt_und_zurueckgesetzt(self):
+        seite = self.seite("pc")
+        seite.route("**/api/darstellung", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.locator("#darstellung").select_option("dunkel")
+        seite.get_by_text("Darstellung konnte nicht gespeichert werden").wait_for()
+        self.assertEqual(seite.locator("#darstellung").input_value(), "system")
+        self.assertIsNone(seite.evaluate("document.documentElement.dataset.theme"))
+        seite.unroute_all(behavior="ignoreErrors")
 
     def test_im_zweiten_fenster_entferntes_kind_blockiert_die_vorschau_nicht(self):
         self.kinder_anlegen()

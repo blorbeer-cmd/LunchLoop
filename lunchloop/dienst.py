@@ -657,6 +657,10 @@ class Dienst:
                         if self.speicher.anfrage_verworfen(anfrage_id):
                             raise AuftragVerworfen(anfrage_id)
                         ergebnis, senden = buchen_modul.planen(self.speicher, anfrage_id, aktion, vorschau, bestaetigt[0], self.jetzt(), konten)
+                        # Tage, die die Vorschau kannte, aber nicht sendete (schon bestellt, bereits unbestellt, kein Essen), stehen mit Grund im Ergebnis
+                        ergebnis["uebersprungen"] = automatik_modul.ergebnis_zusatz(vorschau, ergebnis)["uebersprungen"]
+                        if not senden:
+                            self.speicher.bestellanfrage_ersetzen(anfrage_id, ergebnis, self.jetzt())
                 if senden:  # ohne Schreibsperre: der Browserlauf dauert
                     ergebnis = buchen_modul.ausfuehren(
                         self.speicher, geheim, anfrage_id, aktion, ergebnis, senden, self.jetzt, self.kanal,
