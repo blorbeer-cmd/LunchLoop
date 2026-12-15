@@ -3,6 +3,7 @@
 
 const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt"};
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
+const WOCHENTAGE_ALLE = [...WOCHENTAGE, ["sa", "Sa"], ["so", "So"]];  // Kinderformular: ein gespeicherter Sa/So bleibt sichtbar und änderbar
 const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, automatikSpeichert: false, zrTage: null};
 const $ = (sel) => document.querySelector(sel);
 
@@ -62,7 +63,9 @@ function darstellungWaehler() {
   const auswahl = el("select", {id: "darstellung", onchange: async (e) => {
     const wert = e.target.value;
     darstellungSetzen(wert);
-    const r = await api("PUT", "darstellung", {wert});
+    auswahl.disabled = true;  // ein Speichervorgang nach dem anderen: eine verspätete ältere Antwort darf die neuere Wahl nie überholen
+    let r;
+    try { r = await api("PUT", "darstellung", {wert}); } finally { auswahl.disabled = false; }
     if (r.ok) { bestaetigt = wert; fehler.hidden = true; return; }
     // Nicht gespeichert: Auswahl und Anzeige gehen auf den gespeicherten Wert zurück, der Fehler bleibt sichtbar.
     auswahl.value = bestaetigt;
@@ -526,7 +529,7 @@ function kindFormular(kind) {
     feld("benutzer", "Benutzername", kind ? kind.benutzer : "", "text", {required: true, autocomplete: "off"}),
     feld("kennwort", neu ? "Kennwort" : "Kennwort (leer lassen = unverändert)", "", "password", {autocomplete: "new-password"}),
     el("fieldset", {klasse: "feld"}, el("legend", {}, "Bestellen an diesen Wochentagen"),
-      el("div", {klasse: "zeile"}, WOCHENTAGE.map(([k, name]) => el("label", {klasse: "haken"}, el("input", {type: "checkbox", name: "tag-" + k, checked: tage.has(k)}), name)))),
+      el("div", {klasse: "zeile"}, WOCHENTAGE_ALLE.map(([k, name]) => el("label", {klasse: "haken"}, el("input", {type: "checkbox", name: "tag-" + k, checked: tage.has(k)}), name)))),
     meldung,
     el("div", {klasse: "zeile"}, el("button", {klasse: "knopf haupt", type: "submit"}, "Speichern"),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
@@ -535,7 +538,7 @@ function kindFormular(kind) {
     const f = new FormData(formular);
     const eingabe = {kind: f.get("kind").trim(), name: f.get("name").trim(), projekt: f.get("projekt").trim(), einrichtung: f.get("einrichtung").trim(),
       benutzer: f.get("benutzer").trim()};
-    const gewaehlt = WOCHENTAGE.map(([k]) => k).filter((k) => f.get("tag-" + k));
+    const gewaehlt = WOCHENTAGE_ALLE.map(([k]) => k).filter((k) => f.get("tag-" + k));
     if (neu) eingabe.neu = true;  // ein schon vergebenes Kürzel wird nicht überschrieben
     else eingabe.zuordnung = kind.zuordnung;  // das Konto darf sich seit dem Öffnen nicht geändert haben
     if (!gewaehlt.length) { meldung.hidden = false; meldung.textContent = "Bitte mindestens einen Wochentag wählen."; return; }
@@ -608,7 +611,7 @@ function kindEntfernen(kind) {
 }
 
 /* --- Automatik ---------------------------------------------------------------------------------------------------- */
-async function ansichtAutomatik(ziel, gespeichert = null) {
+async function ansichtAutomatik(ziel, gespeichert = null, konflikt = null) {
   const r = await api("GET", "automatik");
   if (!(location.hash || "").startsWith("#/automatik")) return;  // die Ansicht wurde inzwischen gewechselt: nichts überschreiben
   if (!r.ok) {
@@ -618,7 +621,8 @@ async function ansichtAutomatik(ziel, gespeichert = null) {
     return;
   }
   const a = r.daten;
-  const meldung = el("p", {klasse: "meldung" + (gespeichert ? " gut" : ""), role: "status", hidden: !gespeichert}, gespeichert);
+  const meldung = konflikt ? el("p", {klasse: "meldung schlecht", role: "alert"}, konflikt)
+    : el("p", {klasse: "meldung" + (gespeichert ? " gut" : ""), role: "status", hidden: !gespeichert}, gespeichert);
   const ein = el("input", {type: "checkbox", id: "auto-ein", checked: a.ein});
   const wochen = el("input", {type: "number", id: "auto-wochen", min: 1, max: 8, value: a.wochen_voraus});
   const preis = el("input", {type: "number", id: "auto-preis", min: 0.5, max: 20, step: 0.1, value: a.preis_max_cent ? (a.preis_max_cent / 100).toFixed(2) : ""});
@@ -632,11 +636,12 @@ async function ansichtAutomatik(ziel, gespeichert = null) {
     if (zustand.automatikSpeichert) return;
     zustand.automatikSpeichert = true;
     sperren(true);
-    const eingabe = {ein: ein.checked, wochen_voraus: Number(wochen.value),
+    const eingabe = {revision: a.revision, ein: ein.checked, wochen_voraus: Number(wochen.value),
       preis_max_cent: preis.value ? Math.round(Number(preis.value.replace(",", ".")) * 100) : null};
     let s;
     try { s = await api("PUT", "automatik", eingabe); } finally { zustand.automatikSpeichert = false; sperren(false); }
     if (s.ok) { await statusLaden(); await ansichtAutomatik(ziel, "Gespeichert."); return; }  // gespeicherten Stand neu anzeigen
+    if (s.status === 409) { await ansichtAutomatik(ziel, null, s.daten.fehler); return; }  // anderes Fenster war schneller: aktuellen Stand zeigen
     meldung.hidden = false;
     meldung.className = "meldung schlecht";
     meldung.textContent = s.daten.fehler;
@@ -663,16 +668,22 @@ async function ansichtAutomatik(ziel, gespeichert = null) {
 
 /* --- Meldungen ---------------------------------------------------------------------------------------------------- */
 async function ansichtMeldungen(ziel) {
-  const [s, p] = await Promise.all([api("GET", "status"), api("GET", "protokoll")]);
+  const [s, p, au] = await Promise.all([api("GET", "status"), api("GET", "protokoll"), api("GET", "auftraege")]);
   const wiederholen = el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden");
   const hinweise = s.ok ? (s.daten.hinweise || []) : [];
   const liste = hinweise.map((h) => el("div", {klasse: "meldung"}, el("p", {}, h.text),
     el("button", {klasse: "knopf", type: "button", onclick: async () => { await api("POST", `hinweise/${h.id}/quittieren`, {}); await statusLaden(); neuLaden(); }}, "Gelesen")));
   const eintraege = (p.ok ? (p.daten.protokoll || []) : []).map((e) => el("tr", {}, el("td", {}, zeit(e.zeit)), el("td", {}, (e.ok ? "OK" : "Problem") + " · " + [e.quelle, e.ziel, e.meldung].filter(Boolean).join(" · "))));
+  const auftraege = (au.ok ? au.daten.auftraege : []).map((a) => el("tr", {}, el("td", {}, zeit(a.zeit)),
+    el("td", {}, a.status === "fertig" ? (a.ergebnis.aktion === "abbestellen" ? "Abbestellung" : "Bestellung") : a.status === "laeuft" ? "Läuft noch" : "Ergebnis unbekannt"),
+    el("td", {}, a.status === "fertig" ? el("button", {klasse: "knopf", type: "button", onclick: () => ergebnisZeigen(a.ergebnis)}, "Ansehen") : "")));
   ziel.replaceChildren(el("h2", {}, "Meldungen"),
     s.ok && s.daten.seitencheck ? el("p", {klasse: "meldung schlecht"}, "Seite geändert: " + s.daten.seitencheck.text) : null,
     ...(!s.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Meldungen konnten nicht geladen werden: " + s.daten.fehler), wiederholen]
       : liste.length ? liste : [el("p", {klasse: "muted"}, "Keine offenen Meldungen.")]),
+    el("h3", {}, "Letzte Bestellungen"),
+    ...(!au.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die letzten Bestellungen konnten nicht geladen werden: " + au.daten.fehler)]
+      : [auftraege.length ? el("table", {id: "auftraege"}, el("tbody", {}, auftraege)) : el("p", {klasse: "muted"}, "Noch keine Bestellungen.")]),
     el("h3", {}, "Letzte Abrufe"),
     ...(!p.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die letzten Abrufe konnten nicht geladen werden: " + p.daten.fehler), s.ok ? wiederholen : null]
       : [eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe.")]));

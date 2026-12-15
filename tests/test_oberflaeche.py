@@ -1045,6 +1045,59 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("handy")
         seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()
 
+    def test_automatik_aus_veraltetem_fenster_wird_abgelehnt_und_aktueller_stand_gezeigt(self):
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Automatik").click()
+        seite.locator("#auto-speichern").wait_for()
+        # anderes Fenster: Ein, dann wieder Aus (gleicher Inhalt wie vorher, aber neuer Zähler)
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 2})
+        self.dienst.automatik_speichern({"ein": False})
+        seite.locator("#auto-wochen").fill("3")
+        seite.locator("#auto-speichern").click()
+        seite.get_by_text("in einem anderen Fenster geändert").wait_for()
+        self.assertNotEqual(self.dienst.automatik_als_json()["wochen_voraus"], 3)  # nichts Veraltetes gespeichert
+        self.assertEqual(seite.locator("#auto-wochen").input_value(), str(self.dienst.automatik_als_json()["wochen_voraus"]))  # Ansicht zeigt den aktuellen Stand
+
+    def test_kind_mit_nur_samstag_laesst_sich_umbenennen(self):
+        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test",
+                                    "kennwort": "kennwort-anna", "wochentage": ["sa"]})
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Ändern").first.click()
+        self.assertTrue(seite.locator('[name="tag-sa"]').is_checked())
+        seite.get_by_label("Name des Kindes").fill("Anni")
+        seite.get_by_role("button", name="Speichern").click()
+        seite.locator("#fenster").wait_for(state="hidden")
+        kind = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
+        self.assertEqual((kind["name"], kind["wochentage"]), ("Anni", ["sa"]))
+
+    def test_ergebnis_einer_bestellung_ist_ueber_meldungen_wieder_erreichbar(self):
+        self.kinder_anlegen()
+        speicher = self.dienst.speicher
+        kennung = "auftrag-meldung-01"
+        speicher.buchung_planen(kennung, "bestellen", [("anna", "2026-12-08", 300)], JETZT, speicher.mensamax_kennzeichen())
+        speicher.buchung_setzen(kennung, "anna", "2026-12-08", "nicht_gebucht", "Kein Angebot an diesem Tag.", JETZT)
+        speicher.bestellanfrage_ersetzen(kennung, {"simulation": False, "aktion": "bestellen", "gebucht": [], "unklar": [], "summe_cent": 0,
+                                                   "nicht_gebucht": [{"kind": "anna", "datum": "2026-12-08", "grund": "Kein Angebot an diesem Tag."}],
+                                                   "lauf_fertig": True}, JETZT)
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Meldungen").click()
+        seite.locator("#auftraege").get_by_role("button", name="Ansehen").click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertIn("Kein Angebot an diesem Tag.", seite.locator("#fenster").inner_text())
+
+    def test_darstellung_ist_waehrend_des_speicherns_gesperrt(self):
+        seite = self.seite("pc")
+        gehalten = []
+        seite.route("**/api/darstellung", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        seite.locator("#darstellung").select_option("dunkel")
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        self.assertTrue(seite.locator("#darstellung").is_disabled())
+        gehalten[0].continue_()
+        seite.wait_for_function("!document.querySelector('#darstellung').disabled")
+        seite.unroute_all(behavior="ignoreErrors")
+
 
 if __name__ == "__main__":
     unittest.main()
