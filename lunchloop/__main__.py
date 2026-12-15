@@ -104,6 +104,10 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
     return None
 
 
+def _dauerhaft_warten() -> None:
+    threading.Event().wait()  # bis Strg+C oder das Ende des Prozesses
+
+
 def main(argumente: list[str] | None = None) -> None:
     argumente = sys.argv[1:] if argumente is None else argumente
     if argumente[:1] == ["--aufgabe"] and argumente[1:2] in (["einrichten"], ["entfernen"]):
@@ -122,23 +126,24 @@ def main(argumente: list[str] | None = None) -> None:
             raise SystemExit(0) from None
         raise SystemExit("LunchLoop läuft schon auf diesem PC. Bitte das vorhandene Fenster benutzen.") from None
     dienst = Dienst(ordner, geheim=geheim.standard())
-    if hintergrund:
-        try:
-            text = hintergrund_lauf(dienst)
-        finally:
-            sperre.close()
-        if text:
-            benachrichtigung.zeigen("LunchLoop", text)
-        return
-    dienst.hintergrund_starten()
     http, app, _ = server.starten(dienst, port=int(os.environ.get("LUNCHLOOP_PORT", "0")))
-    print(startmeldung(app.port))
-    adresse_merken(ordner, app.startadresse())
-    fenster.oeffnen(app.startadresse())
+    adresse_merken(ordner, app.startadresse())  # auch im Hintergrundlauf: ein Klick auf die Verknüpfung öffnet dann dessen Oberfläche
     try:
-        threading.Event().wait()
-    except KeyboardInterrupt:
-        pass
+        if hintergrund:
+            text = hintergrund_lauf(dienst)
+            if text:
+                benachrichtigung.zeigen("LunchLoop", text)
+            if not app.geoeffnet:
+                return  # niemand hat die Oberfläche geöffnet: fertig
+            # Die Familie hat die Oberfläche während des Laufs geöffnet: LunchLoop bleibt wie bei einem normalen Start bestehen.
+        else:
+            print(startmeldung(app.port))
+            fenster.oeffnen(app.startadresse())
+        dienst.hintergrund_starten()
+        try:
+            _dauerhaft_warten()
+        except KeyboardInterrupt:
+            pass
     finally:
         try:
             (ordner / ADRESSDATEI).unlink()
@@ -146,6 +151,8 @@ def main(argumente: list[str] | None = None) -> None:
             pass
         dienst.hintergrund_beenden()
         http.shutdown()
+        http.server_close()
+        sperre.close()
 
 
 if __name__ == "__main__":

@@ -258,6 +258,48 @@ class Aufruf(unittest.TestCase):
         self.assertEqual(e.exception.code, 0)
         offen.assert_called_once_with("http://127.0.0.1:4711/?token=abc")
 
+    def _hintergrundstart(self, lauf):
+        """main(["--hintergrund"]) mit echtem Dienst und Server im Testordner; `lauf` ersetzt den eigentlichen Hintergrundlauf."""
+        warten = []
+
+        def ende():
+            warten.append(True)
+            raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as ordner, patch.dict(os.environ, {"LUNCHLOOP_DATEN": ordner}):
+            with patch.object(start.geheim, "standard", geheim.Speicherintern), patch.object(start, "hintergrund_lauf", lauf), \
+                    patch.object(start.benachrichtigung, "zeigen"), patch.object(start, "_dauerhaft_warten", ende):
+                start.main(["--hintergrund"])
+            uebrig = (Path(ordner) / start.ADRESSDATEI).exists()
+        return warten, uebrig
+
+    def test_hintergrundlauf_stellt_die_oberflaeche_bereit_und_beendet_sich_ohne_nutzung(self):
+        gesehen = []
+
+        def lauf(dienst):
+            gesehen.append((Path(os.environ["LUNCHLOOP_DATEN"]) / start.ADRESSDATEI).read_text(encoding="utf-8"))  # Adresse liegt schon bereit
+        warten, uebrig = self._hintergrundstart(lauf)
+        self.assertTrue(gesehen[0].startswith("http://127.0.0.1:"))
+        self.assertEqual(warten, [])  # niemand hat die Oberfläche geöffnet: der Prozess endet
+        self.assertFalse(uebrig)
+
+    def test_oeffnet_die_familie_waehrend_des_hintergrundlaufs_die_oberflaeche_bleibt_lunchloop_bestehen(self):
+        import urllib.request
+
+        class KeinFolgen(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k):
+                return None
+
+        def lauf(dienst):
+            adresse = (Path(os.environ["LUNCHLOOP_DATEN"]) / start.ADRESSDATEI).read_text(encoding="utf-8")
+            try:
+                urllib.request.build_opener(KeinFolgen).open(adresse, timeout=5)
+            except urllib.error.HTTPError:
+                pass  # 303 mit Cookie ist die erwartete Antwort
+        warten, uebrig = self._hintergrundstart(lauf)
+        self.assertEqual(warten, [True])  # wie ein normaler Start: es wartet weiter, bis es beendet wird
+        self.assertFalse(uebrig)  # beim Beenden ist die Adresse wieder weg
+
     def test_fremde_adresse_in_der_datei_wird_nie_geoeffnet(self):
         with tempfile.TemporaryDirectory() as ordner:
             start.adresse_merken(Path(ordner), "https://boese.example/")
