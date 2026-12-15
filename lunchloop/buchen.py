@@ -207,12 +207,14 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
                     "ohne_preis": 0}
 
 
-def klaeren(speicher, daten: dict, laufend_fn, jetzt: datetime) -> int:
+def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
     """Klärt offene Einträge aus gespeicherten Abrufen (E5; laufend_fn liefert die Kennungen der gerade laufenden Aufträge): Ein erfolgreicher Abruf nach dem Senden zeigt, ob MensaMax den
     Zielzustand hat (bestaetigt) oder nicht (nicht_gebucht). Ohne neuen, lesbaren Abruf bleibt es offen. Nie senden.
     "geplant" ohne laufenden Auftrag wurde nie gesendet (Neustart): nicht_gebucht. Gibt die Zahl geklärter Einträge zurück."""
     geklaert, betroffen = 0, {}
     with speicher.eine_transaktion():  # Zeilen und Ergebnis gemeinsam: scheitert eines, bleibt alles offen (E5)
+        if daten is None:  # Tagesstand, Quellenkennung und offene Buchungen aus demselben Datenbankstand (ein Menüwechsel kann nicht dazwischenkommen)
+            daten = speicher.daten()
         kennzeichen = speicher.mensamax_kennzeichen()
         offene = speicher.buchungen(nur_offen=True)
         # Die laufenden Aufträge erst NACH den Zeilen lesen: Jede Zeile gehört zu einem Auftrag, der schon vor ihrem Anlegen als
@@ -227,19 +229,22 @@ def klaeren(speicher, daten: dict, laufend_fn, jetzt: datetime) -> int:
                     geklaert += 1
                     betroffen[b["anfrage_id"]] = True
                 continue
-            if b["konto"] is None or b["konto"] != kennzeichen.get(b["kind"]):
-                # Zuordnung inzwischen geändert: Abrufe des neuen Kontos sagen nichts über diese Aktion. Der Eintrag schließt ohne
-                # Erfolgsmeldung, damit er den Tag nicht ewig sperrt und kein nutzloses Nachlesen mehr auslöst.
-                if speicher.buchung_setzen(b["anfrage_id"], b["kind"], b["datum"], "nicht_gebucht",
-                                           "Das MensaMax-Konto des Kindes wurde nach dem Senden geändert – der Ausgang ist nur in MensaMax "
-                                           "(altes Konto) zu klären.", jetzt, nur_aus=("gesendet", "unklar"), manuell=True):
-                    geklaert += 1
-                    betroffen[b["anfrage_id"]] = True
-                continue
             eintrag = regeln.essen_eintrag(daten, b["kind"], date.fromisoformat(b["datum"]))
             gesendet = datetime.fromisoformat(b["gesendet"]) if b["gesendet"] else None
-            if (eintrag is None or eintrag.get("abruf_fehler") or gesendet is None or "status" not in eintrag
-                    or not eintrag["abgerufen"] > gesendet):
+            konto_gleich = b["konto"] is not None and b["konto"] == kennzeichen.get(b["kind"])
+            nachweis = (konto_gleich and eintrag is not None and not eintrag.get("abruf_fehler") and gesendet is not None
+                        and "status" in eintrag and eintrag["abgerufen"] > gesendet)  # lesbarer Abruf desselben Kontos NACH dem Senden
+            if not nachweis:
+                vorbei = date.fromisoformat(b["datum"]) < mensamax.montag(regeln.lokal(jetzt).date())
+                if vorbei or not konto_gleich:
+                    # Die Woche ist vorbei (MensaMax zeigt sie nicht mehr) oder die Zuordnung wurde geändert (Abrufe des neuen Kontos sagen
+                    # nichts über diese Aktion): Der Eintrag schließt ohne Erfolgsmeldung, damit er den Tag nicht ewig sperrt.
+                    grund = ("Die Woche ist vorbei und konnte nicht mehr gelesen werden – der Ausgang ist nur in MensaMax zu klären." if vorbei else
+                             "Das MensaMax-Konto des Kindes wurde nach dem Senden geändert – der Ausgang ist nur in MensaMax (altes Konto) zu klären.")
+                    if speicher.buchung_setzen(b["anfrage_id"], b["kind"], b["datum"], "nicht_gebucht", grund, jetzt,
+                                               nur_aus=("gesendet", "unklar"), manuell=True):
+                        geklaert += 1
+                        betroffen[b["anfrage_id"]] = True
                 continue
             ziel = regeln.BESTELLT if b["aktion"] == "bestellen" else regeln.NICHT_BESTELLT
             if b["manuell"]:
