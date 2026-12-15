@@ -192,6 +192,8 @@ def handler_bauen(app: Anwendung):
                     return dienst.darstellung_speichern(eingabe)
                 if muster == ("GET", "protokoll"):
                     return antwort(HTTPStatus.OK, {"protokoll": dienst.protokoll()})
+                if muster == ("GET", "auftraege"):
+                    return antwort(HTTPStatus.OK, {"auftraege": dienst.auftraege()})
                 if muster == ("GET", "kinder"):
                     return antwort(HTTPStatus.OK, {"kinder": dienst.kinder_json()})
                 if muster == ("PUT", "kinder"):

@@ -853,3 +853,27 @@ class Elfte(DienstBasis):
             self.assertEqual(self.aendern({**basis, feld: ["dienstag"]})[0], HTTPStatus.BAD_REQUEST, feld)
         self.assertEqual(self.aendern({**basis, "wochentage_aus": ["di", 5]})[0], HTTPStatus.BAD_REQUEST)
         self.assertEqual({k["id"]: k["wochentage"] for k in self.dienst.kinder_json()}["anna"], ["mo", "di", "mi", "do", "fr"])
+
+
+class Dreizehnte(DienstBasis):
+    def test_automatik_speichern_mit_veralteter_revision_wird_abgelehnt_auch_nach_ein_aus_ein(self):
+        alt = self.dienst.automatik_als_json()["revision"]
+        self.assertEqual(self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 2, "revision": alt})[0], HTTPStatus.OK)
+        self.assertEqual(self.dienst.automatik_speichern({"ein": False, "revision": self.dienst.automatik_als_json()["revision"]})[0], HTTPStatus.OK)
+        self.assertEqual(self.dienst.automatik_speichern({"ein": True, "revision": self.dienst.automatik_als_json()["revision"]})[0], HTTPStatus.OK)
+        # Fenster A kennt nur den Stand von vorher: gleicher Inhalt wie jetzt, aber andere Revision
+        status, antwort_ = self.dienst.automatik_speichern({"ein": False, "revision": alt})
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort_)
+        self.assertTrue(self.dienst.automatik_als_json()["ein"])
+
+    def test_automatik_speichern_ohne_revision_bleibt_moeglich(self):
+        self.assertEqual(self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 2})[0], HTTPStatus.OK)
+
+    def test_auftraege_liste_zeigt_manuelle_bestellung_und_ihr_ergebnis(self):
+        self.abrufen()
+        status, _ = self.bestellen(("anna", MONTAG), kennung="auftrag-liste-01")
+        self.assertEqual(status, HTTPStatus.CREATED)
+        liste = self.dienst.auftraege()
+        self.assertEqual([a["id"] for a in liste], ["auftrag-liste-01"])
+        self.assertEqual(liste[0]["status"], "fertig")
+        self.assertIn("ergebnis", liste[0])
