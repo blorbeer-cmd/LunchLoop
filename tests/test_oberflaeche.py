@@ -590,6 +590,81 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(any(m == "GET" and u.startswith("auftrag/auftrag-") for m, u in anfragen))
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
+    def test_nie_angekommener_auftrag_wird_als_nicht_gesendet_gemeldet_und_nicht_elfmal_abgefragt(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        anfragen = []
+        seite.on("request", lambda a: anfragen.append(a.url.split("/api/")[-1]) if "/api/auftrag/" in a.url else None)
+        seite.route("**/api/bestellen", lambda route: route.abort())  # der POST erreicht den Dienst nie
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.get_by_role("button", name="1 Essen bestellen").click()
+        seite.get_by_text("bei LunchLoop nicht angekommen").wait_for(timeout=15000)
+        self.assertEqual(seite.get_by_text("Nicht erneut bestellen").count(), 0)
+        self.assertEqual(len(anfragen), 1)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertTrue(seite.locator('[id="w-anna|2026-12-07"]').is_checked())  # die Auswahl bleibt für einen neuen Versuch
+
+    def test_hinweis_bei_geschlossenem_dialog_nennt_den_unklaren_ausgang_nicht_fertig(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.route("**/api/bestellen", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.route("**/api/auftrag/*", lambda route: route.fulfill(status=200, body='{"status": "laeuft"}', content_type="application/json"))
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.get_by_role("button", name="1 Essen bestellen").click()
+        seite.get_by_text("Ausgang unklar").first.wait_for()
+        seite.evaluate("document.querySelector('#fenster').close()")
+        seite.evaluate("ergebnisAnzeigen({marke: -1}, () => {}, 'Der Ausgang einer Bestellung ist unklar. ')")
+        self.assertIn("unklar", seite.locator("#ergebnis-hinweis").inner_text())
+        self.assertNotIn("fertig", seite.locator("#ergebnis-hinweis").inner_text())
+        seite.unroute_all(behavior="ignoreErrors")
+
+    def test_uebersprungene_tage_stehen_im_automatikverlauf(self):
+        self.kinder_anlegen()
+        self.dienst.speicher.bestellanfrage_speichern("auto-2026-12-07-1", {
+            "simulation": False, "aktion": "bestellen", "gebucht": [], "nicht_gebucht": [], "unklar": [], "summe_cent": 0,
+            "uebersprungen": [{"kind": "anna", "name": "Anna", "datum": "2026-12-08", "titel": "Di 08.12.", "grund": "schon bestellt"}],
+            "lauf_fertig": True}, JETZT)
+        seite = self.seite("pc")
+        seite.goto(self.app.startadresse() + "#/automatik")
+        seite.get_by_text("Übersprungen (nichts gesendet)").wait_for()
+        self.assertIn("schon bestellt", seite.locator("main").inner_text())
+
+    def test_verspaetete_vorschau_ersetzt_kein_geoeffnetes_kinderformular(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        freigeben = []
+        seite.route("**/api/vorschau", lambda route: freigeben.append(route))  # die Antwort wird zurückgehalten
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator("#bestellen").click()
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Kind hinzufügen").click()
+        seite.get_by_label("Name des Kindes").fill("Entwurf")
+        while not freigeben:
+            seite.wait_for_timeout(50)
+        for route in freigeben:
+            route.continue_()
+        seite.wait_for_timeout(500)  # kein Ereignis, auf das sich warten ließe: es darf gerade nichts passieren
+        self.assertEqual(seite.get_by_label("Name des Kindes").input_value(), "Entwurf")
+        seite.unroute_all(behavior="ignoreErrors")
+
+    def test_verspaetete_statusantwort_ueberschreibt_keinen_neueren_fehler(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        wartend = []
+        seite.route("**/api/status", lambda route: wartend.append(route))
+        seite.evaluate("() => { window.erste = statusLaden(); }")
+        seite.evaluate("() => { window.zweite = statusLaden(); }")
+        while len(wartend) < 2:
+            seite.wait_for_timeout(50)
+        wartend[1].fulfill(status=500, body="{}", content_type="application/json")  # die jüngere Abfrage scheitert ...
+        self.assertFalse(seite.evaluate("() => window.zweite"))
+        wartend[0].continue_()  # ... danach trifft die ältere, erfolgreiche Antwort ein
+        self.assertFalse(seite.evaluate("() => window.erste"))
+        self.assertTrue(seite.evaluate("document.body.classList.contains('ohneverbindung')"))
+        seite.unroute_all(behavior="ignoreErrors")
+
     def test_im_zweiten_fenster_entferntes_kind_blockiert_die_vorschau_nicht(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
