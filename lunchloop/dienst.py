@@ -393,6 +393,18 @@ class Dienst:
     def protokoll(self) -> list[dict]:
         return self.speicher.protokoll(50)
 
+    def auftraege(self) -> list[dict]:
+        """Die letzten von Hand gestarteten Bestellungen und Abbestellungen mit ihrem Stand (für „Meldungen“)."""
+        liste = []
+        for kennung, zeit in self.speicher.letzte_auftraege(100):
+            if ist_automatik_kennung(kennung):
+                continue
+            if len(liste) >= 15:
+                break
+            status, ergebnis = self.auftrag_klaeren(kennung)
+            liste.append({"id": kennung, "zeit": zeit, "status": status, **({"ergebnis": ergebnis} if status == "fertig" else {})})
+        return liste
+
     # --- Aufträge ---------------------------------------------------------------------------------------------------
     @contextmanager
     def auftrag_laufend(self, anfrage_id: str, paare: list[tuple[str, date]]):
@@ -828,6 +840,10 @@ class Dienst:
     # --- Automatisch bestellen (automatik.py) ---------------------------------------------------------------------
     def automatik_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
         with self.schreib_sperre:  # Lesen, Prüfen und Schreiben gehören zusammen (kein gleichzeitiges Ein/Aus überschreibt das andere)
+            if isinstance(eingabe, dict) and "revision" in eingabe:
+                eingabe = dict(eingabe)
+                if eingabe.pop("revision") != self.speicher.automatik_revision():
+                    return fehler(HTTPStatus.CONFLICT, "Die Einstellung wurde inzwischen in einem anderen Fenster geändert. Bitte die Seite neu laden.")
             try:
                 neu = automatik_modul.pruefen(self.automatik, eingabe)
             except ValueError as problem:
@@ -1119,7 +1135,7 @@ class Dienst:
         with self._auto_sperre:
             laufend = self._auto.get("ziel") if self._auto["laeuft"] else None
             meldung, naechster = self._auto["meldung"], self._auto["naechster_versuch"]
-        ergebnis = {**automatik_modul.als_json(einst), "laeuft": laufend is not None, "laufende_zielwoche": laufend.isoformat() if laufend else None,
+        ergebnis = {**automatik_modul.als_json(einst), "revision": self.speicher.automatik_revision(), "laeuft": laufend is not None, "laufende_zielwoche": laufend.isoformat() if laufend else None,
                     "meldung": meldung, "naechster_lauf": None, "zielwoche": None, "pause": automatik_modul.pause_grund(self.speicher),
                     "ergebnisse": []}
         termin = self.automatik_termin(jetzt, einst) if einst.ein else None
