@@ -106,6 +106,20 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
     return None
 
 
+def update_beim_start(dienst, hintergrund: bool) -> None:
+    """Fällige Update-Prüfung gleich beim Start (nicht erst nach der ersten Minute der Hintergrundschleife). Höchstens einmal je 24 h, Fehler stören nie.
+    Im Hintergrundlauf (kurzlebig) vor dem Lauf, sonst nebenher."""
+    def pruefen():
+        try:
+            dienst.update_pruefen()
+        except Exception:  # noqa: BLE001 - eine fehlgeschlagene Prüfung darf den Start nie verhindern
+            pass
+    if hintergrund:
+        pruefen()
+    else:
+        threading.Thread(target=pruefen, name="update", daemon=True).start()
+
+
 def _dauerhaft_warten() -> None:
     threading.Event().wait()  # bis Strg+C oder das Ende des Prozesses
 
@@ -131,6 +145,7 @@ def main(argumente: list[str] | None = None) -> None:
     http, app, _ = server.starten(dienst, port=int(os.environ.get("LUNCHLOOP_PORT", "0")))
     adresse_merken(ordner, app.startadresse())  # auch im Hintergrundlauf: ein Klick auf die Verknüpfung öffnet dann dessen Oberfläche
     try:
+        update_beim_start(dienst, hintergrund)
         if hintergrund:
             text = hintergrund_lauf(dienst)
             if text:

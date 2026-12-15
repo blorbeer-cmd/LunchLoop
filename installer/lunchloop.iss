@@ -59,9 +59,9 @@ begin
                 SW_HIDE, ewWaitUntilTerminated, Ergebnis) or (Ergebnis <> 0) then
     begin
       Log('Aufgabenplanung nicht eingerichtet, Ergebnis ' + IntToStr(Ergebnis));
-      MsgBox('Die automatische Wochenbestellung konnte in der Windows-Aufgabenplanung nicht eingerichtet werden.' + #13#10 +
+      SuppressibleMsgBox('Die automatische Wochenbestellung konnte in der Windows-Aufgabenplanung nicht eingerichtet werden.' + #13#10 +
              'LunchLoop läuft trotzdem, bestellt automatisch aber nur, solange die App geöffnet ist.' + #13#10 +
-             'Bitte die Installation später noch einmal ausführen oder den Betreuer fragen.', mbError, MB_OK);
+             'Bitte die Installation später noch einmal ausführen oder den Betreuer fragen.', mbError, MB_OK, IDOK);
     end;
   end;
 end;

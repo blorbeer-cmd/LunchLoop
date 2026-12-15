@@ -10,7 +10,7 @@ from unittest.mock import patch
 from lunchloop import abruf, geheim, mensamax, server
 from lunchloop.dienst import Dienst
 
-from .hilfen import JETZT, browser_starten, sync_playwright
+from .hilfen import JETZT, browser_starten, expect, sync_playwright
 from .test_buchen import Anbieter, MONTAG
 
 BREITEN = {"handy": {"width": 375, "height": 760}, "pc": {"width": 1280, "height": 800}}
@@ -1096,8 +1096,7 @@ class Oberflaeche(unittest.TestCase):
             seite.wait_for_timeout(50)
         self.assertTrue(seite.locator("#darstellung").is_disabled())
         gehalten[0].continue_()
-        while seite.locator("#darstellung").is_disabled():  # (wait_for_function wertet Text aus und scheitert an der Inhaltsrichtlinie)
-            seite.wait_for_timeout(50)
+        expect(seite.locator("#darstellung")).to_be_enabled(timeout=5000)
         seite.unroute_all(behavior="ignoreErrors")
 
     def test_erststart_hinweis_erscheint_und_verschwindet_nach_verstanden(self):

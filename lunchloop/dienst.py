@@ -1044,7 +1044,8 @@ class Dienst:
             with self.browser_belegen():
                 konten_vorher = self.speicher.mensamax_stand()[0]  # die Zuordnungen, die der Abruf liest
                 meldungen = abruf_modul.mensamax_abrufen(self.speicher, geheim, self.jetzt(), self.kanal, [ziel], anbieter=anbieter)
-                if any("Stand unbekannt" in m for m in meldungen) and not letzter:
+                unbekannt = any("Stand unbekannt" in m for m in meldungen)
+                if unbekannt and not letzter:
                     return spaeter("MensaMax war beim Lesen der Zielwoche nicht vollständig lesbar.")
                 pause = automatik_modul.pause_grund(self.speicher)
                 if pause:  # die Seite hat sich geändert: nichts senden, ohne den Versuch zu verbrauchen
@@ -1134,6 +1135,9 @@ class Dienst:
                     leer = self.speicher.bestellanfrage_laden(kennung) or {}
                     self.speicher.bestellanfrage_ersetzen(kennung, {**leer, "wiederholen": True}, self.jetzt())  # diese Zielwoche bleibt später wiederholbar
                     return abschliessen(abgeschlossen=False)
+                if unbekannt:  # letzter Versuch, der Stand blieb unlesbar und nichts wurde gesendet: das ist kein „abgearbeitet“
+                    with self._auto_sperre:
+                        self._auto["aufgegeben"] = True
                 return abschliessen()
         return abschliessen()
 
