@@ -734,6 +734,59 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator("#abrufstand").inner_text(), "Abruf fertig: 2 Wochen.")
         seite.unroute_all(behavior="ignoreErrors")
 
+    def test_automatik_speichern_bleibt_auch_nach_einem_ansichtswechsel_gesperrt(self):
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Automatik").click()
+        gehalten = []
+        seite.route("**/api/automatik", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        seite.locator("#auto-preis").fill("4.50")
+        seite.locator("#auto-ein").check()
+        seite.locator("#auto-speichern").click()
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("link", name="Automatik").click()
+        seite.locator("#auto-speichern").wait_for()
+        self.assertTrue(seite.locator("#auto-speichern").is_disabled())  # das ältere Speichern läuft noch: kein zweites möglich
+        gehalten[0].continue_()
+        seite.wait_for_function("() => !document.querySelector('#auto-speichern').disabled")
+        self.assertTrue(self.dienst.automatik.ein)
+        seite.unroute_all(behavior="ignoreErrors")
+
+    def test_spaete_kontoantwort_schliesst_keinen_neu_geoeffneten_dialog(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Kinder").click()
+        gehalten = []
+        seite.route("**/api/kinder", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        seite.get_by_role("button", name="Ändern").first.click()
+        seite.get_by_role("button", name="Speichern").click()
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        seite.evaluate("() => document.querySelector('#fenster').close()")
+        seite.locator("#kind-neu").click()
+        seite.get_by_label("Name des Kindes").fill("Entwurf")
+        gehalten[0].continue_()
+        seite.wait_for_function("() => true")
+        seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()
+        self.assertTrue(seite.evaluate("() => document.querySelector('#fenster').open"))
+        self.assertEqual(seite.get_by_label("Name des Kindes").input_value(), "Entwurf")
+        seite.unroute_all(behavior="ignoreErrors")
+
+    def test_zeitraum_behaelt_abgewaehlte_wochentage_beim_neuaufbau(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_text("Zeitraum auswählen").click()
+        seite.get_by_label("Mo", exact=True).uncheck()
+        seite.locator("#zr-von").fill("2026-12-07")
+        seite.locator("#zr-bis").fill("2026-12-11")
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("8 Tag(e) gewählt").wait_for()
+        seite.get_by_text("Zeitraum auswählen").click()
+        self.assertFalse(seite.get_by_label("Mo", exact=True).is_checked())
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("8 Tag(e) gewählt").wait_for()  # die Wiederholung fügt keinen ausgeschlossenen Tag hinzu
+
     def test_im_zweiten_fenster_entferntes_kind_blockiert_die_vorschau_nicht(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
