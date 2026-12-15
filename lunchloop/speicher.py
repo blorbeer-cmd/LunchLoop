@@ -422,6 +422,18 @@ class Speicher:
         with self.sperre, self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('einstellungen', ?)", (json.dumps(werte),))
 
+    def darstellung_laden(self) -> str:
+        """Gewählte Darstellung: "system", "hell" oder "dunkel" (Standard "system")."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'darstellung'").fetchone()
+        return zeile[0] if zeile and zeile[0] in ("system", "hell", "dunkel") else "system"
+
+    def darstellung_speichern(self, wert: str) -> None:
+        if wert not in ("system", "hell", "dunkel"):
+            raise ValueError("Darstellung: system, hell oder dunkel.")
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('darstellung', ?)", (wert,))
+
     def automatik_laden(self) -> dict | None:
         """Einstellung „Automatisch bestellen“ (eigener Eintrag, damit ältere Versionen die übrigen Einstellungen weiter lesen)."""
         with self._verbindung() as db:
