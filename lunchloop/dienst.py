@@ -455,6 +455,17 @@ class Dienst:
                 paare.add((b["kind"], b["datum"]))
         return paare
 
+    def _daten_belegt(self) -> dict:
+        """Der gelesene Stand für Vorschau und Bestätigung: Ein Tag, dessen gesendete Aktion ohne Nachweis nach dem Senden geschlossen wurde,
+        gilt wie in der Wochenübersicht als „Stand unbekannt“, bis ein neuer Abruf ihn belegt."""
+        with self.speicher.eine_transaktion():
+            daten = self.speicher.daten()
+            for kind, datum in self._ohne_nachweis(daten):
+                eintrag = regeln.essen_eintrag(daten, kind, date.fromisoformat(datum))
+                if eintrag is not None:
+                    eintrag["abruf_fehler"] = "Kein Abruf nach dem Senden – der Stand ist nur in MensaMax zu klären."
+        return daten
+
     def buchung_ergebnis(self, anfrage_id: str) -> dict:
         ergebnis = self.speicher.bestellanfrage_laden(anfrage_id)
         if ergebnis is None or any(b["zustand"] in ("geplant", "gesendet") for b in self.speicher.buchungen(anfrage_id)):
@@ -571,7 +582,7 @@ class Dienst:
             if geaendert:
                 return antwort(HTTPStatus.CONFLICT, {"fehler": "Das MensaMax-Konto eines gewählten Kindes wurde geändert. Die Auswahl dafür "
                                                      "wurde verworfen. Bitte die Tage neu ankreuzen.", "verworfen": geaendert})
-            vorschau = ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
+            vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
         vorschau["konto_stand"] = buchen_modul.konto_stand(kennzeichen, [k["kind"] for k in vorschau["kinder"]])
         if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
             return fehler(HTTPStatus.BAD_REQUEST, f"{vorschau['anzahl']} Essen auf einmal sind zu viel für MensaMax (höchstens "
@@ -643,7 +654,7 @@ class Dienst:
                     if pause:
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
                     anbieter = self.anbieter.als_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
-                    vorschau = ansicht.bestell_vorschau(self.speicher.daten(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
+                    vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
                     aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
                                        if t["art"] == aktion}
                     konten = self.speicher.mensamax_kennzeichen()
@@ -998,7 +1009,8 @@ class Dienst:
                                        automatik_modul.PAUSE, zaehlt=False)
                     jetzt = self.jetzt()
                     konten = self.speicher.mensamax_kennzeichen()
-                    daten = self.speicher.daten()
+                    daten = self._daten_belegt()
+                    plan_kinder = [(k["id"], tuple(k["wochentage"])) for k in daten["kinder"]]  # Stand der Planung: Kinder und ihre Wochentage
                     kinder = [k.kind for k in konten_liste]
                     vorschau = ansicht.bestell_vorschau(daten, automatik_modul.paare(daten, kinder, ziel), jetzt, self.einstellungen,
                                                         "bestellen", echt=True)
@@ -1057,8 +1069,10 @@ class Dienst:
             with self.schreib_sperre:  # Vorlaufprüfung und Abschluss unteilbar: ein geänderter Vorlauf kann nicht dazwischenkommen
                 aktuell = self.automatik
                 if (automatik_modul.zielwoche(self.jetzt(), aktuell.wochen_voraus) != ziel or aktuell.preis_max_cent != einst.preis_max_cent
-                        or self.anbieter.als_parameter() != anbieter):
-                    # Vorlauf, Preisgrenze oder Quelle (Adresse, Menü) änderten sich nach der Auswahl: der leere Lauf gilt nicht, die Woche wird neu geplant
+                        or self.anbieter.als_parameter() != anbieter or self.speicher.mensamax_stand()[0] != konten_liste
+                        or [(k["id"], tuple(k["wochentage"])) for k in self.speicher.daten()["kinder"]] != plan_kinder):
+                    # Vorlauf, Preisgrenze, Quelle (Adresse, Menü), Konten oder Wochentage der Kinder änderten sich nach der Auswahl: der leere Lauf
+                    # gilt nicht, die Woche wird neu geplant
                     leer = self.speicher.bestellanfrage_laden(kennung) or {}
                     self.speicher.bestellanfrage_ersetzen(kennung, {**leer, "wiederholen": True}, self.jetzt())  # diese Zielwoche bleibt später wiederholbar
                     return abschliessen(abgeschlossen=False)
