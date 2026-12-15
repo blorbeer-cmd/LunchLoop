@@ -21,6 +21,7 @@ from http import HTTPStatus
 from . import abruf as abruf_modul
 from . import ansicht, automatik as automatik_modul, buchen as buchen_modul, einstellungen, geheim as geheim_modul, mensamax, regeln
 from . import speicher as speicher_modul
+from . import update as update_modul
 from .konto import KontoFehler, pruefen as konto_pruefen
 from .regeln import Einstellungen
 from .speicher import Speicher
@@ -148,8 +149,9 @@ def vorhandene_ids(speicher) -> set[str]:
 
 
 class Dienst:
-    def __init__(self, ordner, geheim: geheim_modul.Speicher | None = None, jetzt_fn=None, kanal="msedge", buchen_fn=None):
+    def __init__(self, ordner, geheim: geheim_modul.Speicher | None = None, jetzt_fn=None, kanal="msedge", buchen_fn=None, update_fn=None):
         self.ordner = ordner
+        self.update_fn = update_fn or update_modul.abrufen
         self.speicher = Speicher(ordner)
         self._geheim = geheim
         self.jetzt_fest = None
@@ -389,8 +391,36 @@ class Dienst:
         return {"kinder": self.kinder_json(), "seitencheck": pause, "hinweise": self.speicher.hinweise(),
                 "abruf": self.abruf_status()[1], "automatik": self.automatik_als_json(), "einstellungen": self.einstellungen_json(),
                 "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds"),
-                "darstellung": self.speicher.darstellung_laden(),
+                "darstellung": self.speicher.darstellung_laden(), "erststart": not self.erststart_gelesen(), "update": self.update_hinweis(),
                 "abrufbar_bis": (mensamax.montag(regeln.lokal(self.jetzt()).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)).isoformat()}
+
+    # --- Erster Start und Updates ---------------------------------------------------------------------------------
+    def erststart_gelesen(self) -> bool:
+        return bool((self.speicher.meta_json("erststart") or {}).get("gelesen"))
+
+    def erststart_quittieren(self) -> tuple[HTTPStatus, dict]:
+        self.speicher.meta_json_speichern("erststart", {"gelesen": True, "zeit": self.jetzt().isoformat(timespec="seconds")})
+        return antwort(HTTPStatus.OK, {"erststart": False})
+
+    def update_hinweis(self) -> dict | None:
+        """Neuere Version laut letzter Prüfung ({"version", "adresse"}) oder None."""
+        stand = self.speicher.meta_json("update") or {}
+        gefunden = stand.get("version")
+        if isinstance(gefunden, str) and update_modul.neuer(gefunden) and isinstance(stand.get("adresse"), str) \
+                and update_modul.ERLAUBT.match(stand["adresse"]):
+            return {"version": gefunden, "adresse": stand["adresse"]}
+        return None
+
+    def update_pruefen(self) -> None:
+        """Höchstens einmal am Tag nach einer neueren Version fragen (Fehler und Funde werden gemerkt; installiert wird nie von selbst)."""
+        stand = self.speicher.meta_json("update") or {}
+        jetzt = self.jetzt()
+        if not update_modul.faellig(stand.get("geprueft"), jetzt.replace(tzinfo=None)):
+            return
+        gefunden = self.update_fn() or {}
+        self.speicher.meta_json_speichern("update", {"geprueft": jetzt.replace(tzinfo=None).isoformat(timespec="seconds"),
+                                                     "version": gefunden.get("version") or stand.get("version"),
+                                                     "adresse": gefunden.get("adresse") or stand.get("adresse")})
 
     def darstellung_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
         wert = eingabe.get("wert") if isinstance(eingabe, dict) and set(eingabe) == {"wert"} else None
@@ -1197,7 +1227,7 @@ class Dienst:
 
         def lauf() -> None:
             while not self._beenden.wait(intervall):
-                for schritt in (self.buchungen_klaeren, self.automatik_pruefen):
+                for schritt in (self.buchungen_klaeren, self.automatik_pruefen, self.update_pruefen):
                     try:
                         schritt()
                     except Exception:  # noqa: BLE001 - der nächste Durchgang versucht es erneut

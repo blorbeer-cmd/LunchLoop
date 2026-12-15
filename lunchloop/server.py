@@ -188,6 +188,8 @@ def handler_bauen(app: Anwendung):
                                 or mensamax.montag(von) + timedelta(days=7 * wochen - 1) > LETZTES_DATUM:  # letzter angezeigter Tag
                             return fehler(HTTPStatus.BAD_REQUEST, "Bitte ein gültiges Datum im Format JJJJ-MM-TT angeben.")
                     return antwort(HTTPStatus.OK, dienst.uebersicht(von, wochen))
+                if muster == ("POST", "erststart"):
+                    return dienst.erststart_quittieren()
                 if muster == ("PUT", "darstellung"):
                     return dienst.darstellung_speichern(eingabe)
                 if muster == ("GET", "protokoll"):

@@ -1,0 +1,248 @@
+# Neu für LunchLoop (Etappe 5): Windows-Paket (Fenster, Benachrichtigung, Aufgabenplanung, Update-Prüfung, Hintergrundlauf). Nur erfundene Daten.
+import base64
+import io
+import json
+import os
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from http import HTTPStatus
+from pathlib import Path
+from unittest.mock import patch
+
+from lunchloop import __main__ as start
+from lunchloop import aufgabe, benachrichtigung, fenster, geheim, update
+from lunchloop.dienst import Dienst
+
+JETZT = datetime(2026, 12, 14, 7, 0)
+
+
+class Fenster(unittest.TestCase):
+    def test_befehl_nutzt_app_modus_und_gibt_die_adresse_als_ein_argument(self):
+        adresse = "http://127.0.0.1:5000/#t=geheim&x=1 2"
+        liste = fenster.befehl(adresse, Path("C:/Edge/msedge.exe"))
+        self.assertIn(f"--app={adresse}", liste)
+        self.assertEqual(len(liste), 3)
+
+    def test_ohne_edge_oeffnet_der_standardbrowser(self):
+        with patch.object(fenster, "edge_pfad", return_value=None), patch.object(fenster.webbrowser, "open") as offen:
+            self.assertEqual(fenster.oeffnen("http://127.0.0.1:1/"), "browser")
+        offen.assert_called_once_with("http://127.0.0.1:1/")
+
+    def test_mit_edge_startet_ein_app_fenster(self):
+        with tempfile.NamedTemporaryFile(suffix=".exe") as datei, patch.dict(os.environ, {"LUNCHLOOP_EDGE": datei.name}):
+            with patch.object(fenster.subprocess, "Popen") as start_:
+                self.assertEqual(fenster.oeffnen("http://127.0.0.1:1/"), "edge")
+        self.assertEqual(start_.call_args.args[0][0], datei.name)
+
+    def test_start_scheitert_der_standardbrowser_springt_ein(self):
+        with tempfile.NamedTemporaryFile(suffix=".exe") as datei, patch.dict(os.environ, {"LUNCHLOOP_EDGE": datei.name}):
+            with patch.object(fenster.subprocess, "Popen", side_effect=OSError), patch.object(fenster.webbrowser, "open") as offen:
+                self.assertEqual(fenster.oeffnen("http://127.0.0.1:1/"), "browser")
+        offen.assert_called_once()
+
+    def test_falscher_edge_pfad_wird_ignoriert(self):
+        with patch.dict(os.environ, {"LUNCHLOOP_EDGE": "/gibt/es/nicht.exe"}):
+            self.assertIsNone(fenster.edge_pfad())
+
+
+class Benachrichtigung(unittest.TestCase):
+    def test_text_steht_nie_im_skript_sondern_nur_in_umgebungsvariablen(self):
+        liste = benachrichtigung.befehl()
+        skript = base64.b64decode(liste[-1]).decode("utf-16-le")
+        self.assertIn("-EncodedCommand", liste)
+        self.assertIn("$env:LUNCHLOOP_TEXT", skript)
+        self.assertNotIn("Anna", skript)
+
+    def test_ausserhalb_von_windows_passiert_nichts(self):
+        with patch.object(benachrichtigung, "windows", return_value=False), patch.object(benachrichtigung.subprocess, "run") as lauf:
+            self.assertFalse(benachrichtigung.zeigen("LunchLoop", "Text"))
+        lauf.assert_not_called()
+
+    def test_unter_windows_gehen_titel_und_text_als_umgebung_mit_und_fehler_werden_geschluckt(self):
+        with patch.object(benachrichtigung, "windows", return_value=True), patch.object(benachrichtigung.subprocess, "run") as lauf:
+            lauf.return_value.returncode = 0
+            self.assertTrue(benachrichtigung.zeigen("Titel", "Text'; Remove-Item *"))
+            self.assertEqual(lauf.call_args.kwargs["env"]["LUNCHLOOP_TEXT"], "Text'; Remove-Item *")
+            lauf.side_effect = OSError
+            self.assertFalse(benachrichtigung.zeigen("Titel", "Text"))
+
+
+class Aufgabenplanung(unittest.TestCase):
+    def test_xml_ist_gueltig_montags_mit_nachholen_ohne_adminrechte(self):
+        wurzel = ET.fromstring(aufgabe.xml(r"C:\Users\A & B\py\pythonw.exe", "-m lunchloop --hintergrund"))
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        self.assertIsNotNone(wurzel.find(".//t:Monday", ns))
+        self.assertTrue(wurzel.find(".//t:StartBoundary", ns).text.endswith("06:30:00"))
+        self.assertEqual(wurzel.find(".//t:StartWhenAvailable", ns).text, "true")
+        self.assertEqual(wurzel.find(".//t:RunLevel", ns).text, "LeastPrivilege")
+        self.assertEqual(wurzel.find(".//t:MultipleInstancesPolicy", ns).text, "IgnoreNew")
+        self.assertEqual(wurzel.find(".//t:Command", ns).text, r"C:\Users\A & B\py\pythonw.exe")  # Sonderzeichen sind maskiert
+
+    def test_pythonw_statt_python_damit_kein_konsolenfenster_aufgeht(self):
+        self.assertEqual(aufgabe.programm_und_argumente("python.exe")[0], "pythonw.exe")
+        self.assertEqual(aufgabe.programm_und_argumente("pythonw.exe")[0], "pythonw.exe")
+
+    def test_ausserhalb_von_windows_wird_nichts_eingerichtet(self):
+        with patch.object(aufgabe, "windows", return_value=False), patch.object(aufgabe.subprocess, "run") as lauf:
+            self.assertFalse(aufgabe.einrichten("python.exe"))
+            self.assertFalse(aufgabe.entfernen())
+        lauf.assert_not_called()
+
+    def test_unter_windows_ruft_schtasks_mit_der_xml_datei_auf(self):
+        with patch.object(aufgabe, "windows", return_value=True), patch.object(aufgabe.subprocess, "run") as lauf:
+            lauf.return_value.returncode = 0
+            self.assertTrue(aufgabe.einrichten("python.exe"))
+        liste = lauf.call_args.args[0]
+        self.assertEqual(liste[:2], ["schtasks", "/Create"])
+        self.assertIn("/XML", liste)
+        self.assertIn("/F", liste)
+
+
+class Aktualisierung(unittest.TestCase):
+    def test_versionsvergleich(self):
+        self.assertTrue(update.neuer("v0.2.0", "0.1.0"))
+        self.assertTrue(update.neuer("0.10.0", "0.9.5"))
+        self.assertFalse(update.neuer("0.1.0", "0.1.0"))
+        self.assertFalse(update.neuer("kaputt", "0.1.0"))
+
+    def _oeffnen(self, inhalt):
+        class Antwort(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        return lambda anfrage, timeout=None: Antwort(json.dumps(inhalt).encode())
+
+    def test_abrufen_liest_version_und_adresse(self):
+        daten = {"tag_name": "v0.2.0", "html_url": "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v0.2.0"}
+        self.assertEqual(update.abrufen(self._oeffnen(daten)), {"version": "0.2.0", "adresse": daten["html_url"]})
+
+    def test_fremde_adresse_und_unlesbare_antwort_werden_verworfen(self):
+        self.assertIsNone(update.abrufen(self._oeffnen({"tag_name": "v0.2.0", "html_url": "https://boese.example/x"})))
+        self.assertIsNone(update.abrufen(self._oeffnen({"tag_name": "neu", "html_url": "https://github.com/blorbeer-cmd/LunchLoop/x"})))
+
+        def kaputt(anfrage, timeout=None):
+            raise OSError("kein Netz")
+        self.assertIsNone(update.abrufen(kaputt))
+
+    def test_anfrage_enthaelt_keine_persoenlichen_daten(self):
+        gesehen = []
+
+        def oeffnen(anfrage, timeout=None):
+            gesehen.append(anfrage)
+            raise OSError
+        update.abrufen(oeffnen)
+        self.assertEqual(gesehen[0].full_url, update.ADRESSE)
+        self.assertEqual(gesehen[0].data, None)
+        self.assertEqual(sorted(gesehen[0].headers), ["Accept", "User-agent"])
+
+
+class DienstPaket(unittest.TestCase):
+    def setUp(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        self.gefunden = {"version": "9.0.0", "adresse": "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"}
+        self.fragen = 0
+
+        def abfrage():
+            self.fragen += 1
+            return self.gefunden
+        self.dienst = Dienst(ordner.name, geheim=geheim.Speicherintern(), jetzt_fn=lambda: JETZT, update_fn=abfrage)
+
+    def test_erststart_zeigt_hinweis_bis_er_gelesen_wurde(self):
+        self.assertTrue(self.dienst.status()["erststart"])
+        self.assertEqual(self.dienst.erststart_quittieren()[0], HTTPStatus.OK)
+        self.assertFalse(self.dienst.status()["erststart"])
+
+    def test_update_wird_hoechstens_einmal_am_tag_geprueft_und_gemeldet(self):
+        self.assertIsNone(self.dienst.status()["update"])
+        self.dienst.update_pruefen()
+        self.dienst.update_pruefen()
+        self.assertEqual(self.fragen, 1)
+        self.assertEqual(self.dienst.status()["update"], self.gefunden)
+
+    def test_fehlgeschlagene_pruefung_behaelt_den_letzten_bekannten_stand(self):
+        self.dienst.update_pruefen()
+        self.dienst.speicher.meta_json_speichern("update", {**self.dienst.speicher.meta_json("update"), "geprueft": "2026-12-01T07:00:00"})
+        self.dienst.update_fn = lambda: None
+        self.dienst.update_pruefen()
+        self.assertEqual(self.dienst.status()["update"], self.gefunden)
+
+    def test_manipulierte_adresse_im_speicher_wird_nicht_angezeigt(self):
+        self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": "https://boese.example/"})
+        self.assertIsNone(self.dienst.status()["update"])
+
+
+class FalscherDienst:
+    """Minimaler Ersatz für den Dienst im Hintergrundlauf."""
+    def __init__(self, antworten, offen=0, seitencheck=None):
+        self.antworten, self.offen, self.aufrufe = list(antworten), offen, 0
+        self.speicher = self
+        self._seitencheck = seitencheck
+
+    def buchungen_klaeren(self): pass
+    def seitencheck_laden(self): return self._seitencheck
+    def buchungen(self, nur_offen=False): return [1] * self.offen
+
+    def automatik_pruefen(self):
+        self.aufrufe += 1
+        antwort = self.antworten.pop(0) if self.antworten else None
+        if isinstance(antwort, Exception):
+            raise antwort
+        return antwort
+
+
+class Hintergrund(unittest.TestCase):
+    def lauf(self, dienst, **kw):
+        uhr = iter(range(0, 10_000, 30))
+        return start.hintergrund_lauf(dienst, warten=lambda s: None, uhr=lambda: next(uhr), **kw)
+
+    def test_nichts_zu_tun_beendet_sofort_ohne_meldung(self):
+        dienst = FalscherDienst([None])
+        self.assertIsNone(self.lauf(dienst))
+        self.assertEqual(dienst.aufrufe, 1)
+
+    def test_spaeterer_versuch_wird_abgewartet_dann_gemeldet(self):
+        dienst = FalscherDienst(["spaeter", "fertig"])
+        self.assertIn("abgearbeitet", self.lauf(dienst))
+        self.assertEqual(dienst.aufrufe, 2)
+
+    def test_dauerhaft_spaeter_endet_nach_der_hoechstzeit_mit_warnung(self):
+        dienst = FalscherDienst(["spaeter"] * 1000)
+        text = self.lauf(dienst, maximal=120)
+        self.assertIn("Nicht alles", text)
+        self.assertLess(dienst.aufrufe, 10)
+
+    def test_fehler_der_automatik_ist_nie_ein_stiller_erfolg(self):
+        self.assertIn("Nicht alles", self.lauf(FalscherDienst([RuntimeError("x")] * 1000), maximal=60))
+
+    def test_geaenderte_seite_wird_gemeldet(self):
+        self.assertIn("Seite geändert", self.lauf(FalscherDienst(["pause"], seitencheck={"text": "x"})))
+
+    def test_offene_buchung_nach_ablauf_wird_gemeldet(self):
+        self.assertIn("Nicht alles", self.lauf(FalscherDienst([None] * 1000, offen=1), maximal=60))
+
+
+class Aufruf(unittest.TestCase):
+    def test_unbekannte_angabe_wird_abgelehnt(self):
+        with self.assertRaises(SystemExit) as e:
+            start.main(["--quatsch"])
+        self.assertIn("Unbekannte Angabe", str(e.exception))
+
+    def test_hintergrundstart_bei_laufender_app_beendet_still(self):
+        with tempfile.TemporaryDirectory() as ordner, patch.dict(os.environ, {"LUNCHLOOP_DATEN": ordner}):
+            sperre = start.ordner_sperren(Path(ordner))
+            self.addCleanup(sperre.close)
+            with self.assertRaises(SystemExit) as e:
+                start.main(["--hintergrund"])
+        self.assertEqual(e.exception.code, 0)
+
+    def test_aufgabe_einrichten_meldet_den_ausgang_als_exitcode(self):
+        for ok, code in ((True, 0), (False, 1)):
+            with patch.object(start.aufgabe, "einrichten", return_value=ok), self.assertRaises(SystemExit) as e:
+                start.main(["--aufgabe", "einrichten"])
+            self.assertEqual(e.exception.code, code)
+
+
+if __name__ == "__main__":
+    unittest.main()
