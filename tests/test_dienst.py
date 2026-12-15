@@ -620,3 +620,11 @@ class Elfte(DienstBasis):
             with self.assertRaises(sqlite3.OperationalError):
                 self.dienst.kind_entfernen("anna")
         self.assertEqual(self.dienst.geheim().werte, vorher)
+
+    def test_wochentage_aenderungen_werden_auf_den_aktuellen_stand_angewendet(self):
+        basis = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}
+        self.aendern({**basis, "wochentage": ["di", "mi", "do", "fr"]})  # Fenster B: Montag aus
+        status, _ = self.aendern({**basis, "wochentage_aus": ["di"]})  # Fenster A (älterer Stand): Dienstag aus
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual({k["id"]: k["wochentage"] for k in self.dienst.kinder_json()}["anna"], ["mi", "do", "fr"])  # Montag bleibt aus
+        self.assertEqual(self.aendern({**basis, "wochentage_aus": ["mi", "do", "fr"]})[0], HTTPStatus.BAD_REQUEST)  # nie alle Tage weg
