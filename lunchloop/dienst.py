@@ -260,8 +260,9 @@ class Dienst:
                 if ("wochentage_an" in eingabe or "wochentage_aus" in eingabe) and "wochentage" not in eingabe:
                     # Änderungen werden auf den aktuellen Stand angewendet: Eine gleichzeitige Änderung in einem anderen Fenster bleibt erhalten.
                     an, aus = eingabe.get("wochentage_an", []), eingabe.get("wochentage_aus", [])
-                    if not isinstance(an, list) or not isinstance(aus, list) or vorhanden is None:
-                        raise ValueError("Wochentage: ungültige Änderung.")
+                    if not isinstance(an, list) or not isinstance(aus, list) or vorhanden is None \
+                            or not all(isinstance(t, str) and t in regeln.WOCHENTAGE for t in [*an, *aus]):
+                        raise ValueError("Wochentage: nur mo bis so.")  # ungültige Kürzel werden nie stillschweigend ignoriert
                     aktuell = list(vorhanden["wochentage"])
                     wochentage = tuple(t for t in regeln.WOCHENTAGE if (t in aktuell or t in an) and t not in aus)
                     if not wochentage:
@@ -285,8 +286,10 @@ class Dienst:
                 if not kennwort and (alt is None or alt.geheimnis != konto.geheimnis) and not self.geheim().lesen(konto.geheimnis):
                     raise ValueError("Bitte das Kennwort des MensaMax-Kontos angeben.")
                 neu_geschrieben = False
+                vorher_neu = None  # bisheriger Wert des überschriebenen Eintrags (z. B. beim Bearbeiten desselben Kontos)
                 if kennwort:
-                    neu_geschrieben = not self.geheim().lesen(konto.geheimnis)
+                    vorher_neu = self.geheim().lesen(konto.geheimnis)
+                    neu_geschrieben = not vorher_neu
                     self.geheim().schreiben(konto.geheimnis, kennwort)
                 alter_wert = None
                 alt_entfernt = alt is not None and alt.geheimnis != konto.geheimnis \
@@ -299,6 +302,8 @@ class Dienst:
                             self.geheim().schreiben(alt.geheimnis, alter_wert)
                         if neu_geschrieben:
                             self.geheim().loeschen(konto.geheimnis)
+                        elif vorher_neu:  # derselbe Eintrag wurde überschrieben: der bisherige Wert kommt zurück
+                            self.geheim().schreiben(konto.geheimnis, vorher_neu)
                     except geheim_modul.GeheimFehler:
                         pass
 
