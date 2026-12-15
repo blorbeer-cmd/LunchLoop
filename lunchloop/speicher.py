@@ -1,4 +1,4 @@
-# Herkunft: homebase homebase/speicher.py @ db3d6a5ace599602f6f680738840e3ea269cd370 (Methoden _verbindung, eine_transaktion, protokollieren,
+# Herkunft: homebase homebase/speicher.py @ c6956083eb4034806f3462d0a48732bf44a184a1 (Methoden _verbindung, eine_transaktion, protokollieren,
 # protokoll, sim_*, bestellanfrage*, anfrage_*, buchung_*, buchungen, einstellungen_*, automatik_*, bestellanfragen, essen_speichern, Klasse _Transaktion)
 # Angepasst für LunchLoop: eigenes, kleineres Schema (Kinder mit MensaMax-Konto statt Familiendatei, kein Wochenrhythmus, keine Kalender
 # und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen und Entwerten eines Abrufs von vor einem offenen Senden; Adresse und Menü gehören zum Kennzeichen der Quelle; daten() liest in einer Transaktion.
@@ -388,6 +388,17 @@ class Speicher:
             zeilen = db.execute("SELECT anfrage_id, MAX(geplant) AS zeit FROM buchungen GROUP BY anfrage_id "
                                 "ORDER BY zeit DESC, anfrage_id DESC LIMIT ?", (anzahl,)).fetchall()
         return [(a, z) for a, z in zeilen]
+
+    def frist_gemeldet(self, grund_anfang: str) -> frozenset[tuple[str, str]]:
+        """(Kind, ISO-Datum) aller Abbestellungen, die MensaMax mit der Rückfrage zur abgelaufenen Bestellfrist beantwortet hat
+        (LunchLoop wählte „Nein“, Grund beginnt mit grund_anfang). Maßgeblich ist nur der letzte Abbestellversuch je Kind und Tag:
+        Blieb danach ein „Ja“ ohne Wirkung, empfiehlt LunchLoop kein weiteres „Trotzdem abbestellen“, sondern einen Blick in MensaMax."""
+        with self._verbindung() as db:
+            zeilen = db.execute("SELECT kind, datum, zustand, grund FROM buchungen WHERE aktion = 'abbestellen' "
+                                "ORDER BY geplant, rowid").fetchall()
+        letzter = {(k, d): (z, g or "") for k, d, z, g in zeilen}
+        return frozenset(schluessel for schluessel, (z, g) in letzter.items()
+                         if z == "nicht_gebucht" and g.startswith(grund_anfang))
 
     def bestellanfrage_ersetzen(self, anfrage_id: str, ergebnis: dict, jetzt: datetime) -> None:
         with self._verbindung() as db:

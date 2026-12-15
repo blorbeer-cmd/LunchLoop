@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_buchen.py @ db3d6a5ace599602f6f680738840e3ea269cd370: Funktion auswertung und Klasse Anbieter (simulierter MensaMax-Dienst)
+# Herkunft: homebase tests/test_buchen.py @ c6956083eb4034806f3462d0a48732bf44a184a1: Funktion auswertung und Klasse Anbieter (simulierter MensaMax-Dienst)
 # Neu für LunchLoop: Tests von Planen, Ausführen und Klären ohne Server, mit zwei erfundenen Kindern gegen den Simulator.
 """Buchungsweg: Vorschau, Planen, Senden, erneut Lesen und Klären. Mensamax wird simuliert (Anbieter), nie angesprochen."""
 
@@ -47,9 +47,14 @@ class Anbieter:
         self.nebenwirkung: set[tuple[str, date]] = set()  # Klick ändert auch andere Tage: Ergebnis "unklar" mit Warnung (manuell)
         self.vor_hook = None  # optional: wird unmittelbar vor dem Speichern von "gesendet" gerufen (Kind, Tag)
         self.beim_klick = None  # optional: nach dem Speichern von "gesendet", unmittelbar vor dem Klick (Kind, Tag)
+        self.frist_meldung: set[tuple[str, date]] = set()  # Stornieren nur nach „Ja“ auf die Fristmeldung (trotz_frist, aus homebase)
+        self.trotz: list[list[date]] = []  # trotz_frist (Tage) je Aufruf
 
-    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, start_url=None, menue=None):
+    def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, start_url=None, menue=None,
+                 trotz_frist=frozenset()):
         self.aufrufe.append({"aktion": aktion, "auftraege": auftraege, "start_url": start_url, "menue": menue})
+        self.trotz.append(sorted(trotz_frist))
+        frist_nein: set[tuple[str, date]] = set()
         ergebnis = {}
         for konto in konten:
             je_woche = {}
@@ -89,7 +94,9 @@ class Anbieter:
                             gesendet.append(tag)
                             if self.absturz_nach_senden:
                                 raise ConnectionResetError("Verbindung abgebrochen")
-                            if schluessel not in self.ablehnen:
+                            if schluessel in self.frist_meldung and not (tag in trotz_frist and aktion == "abbestellen"):
+                                frist_nein.add(schluessel)  # wie das Portal: Meldung mit „Nein“ geschlossen
+                            elif schluessel not in self.ablehnen:
                                 (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
                         ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
                 woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind)
@@ -100,7 +107,8 @@ class Anbieter:
                     else:
                         gebucht = ((konto.kind, tag) in self.bestellt) == ziel_bestellt
                         ergebnis_tage[tag].update(ergebnis="bestaetigt" if gebucht else "nicht_gebucht",
-                                                  grund=None if gebucht else "MensaMax zeigt nach dem Senden keine Änderung.")
+                                                  grund=None if gebucht else mensamax.FRIST_NEIN if (konto.kind, tag) in frist_nein
+                                                  else "MensaMax zeigt nach dem Senden keine Änderung.")
                         if (konto.kind, tag) in self.nebenwirkung:
                             ergebnis_tage[tag].update(ergebnis="unklar", manuell=True,
                                                       grund="In MensaMax haben sich auch nicht gesendete Tage geändert (08.12.) – bitte dort prüfen.")

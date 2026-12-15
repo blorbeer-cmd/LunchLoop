@@ -391,20 +391,37 @@ async function vorschau(aktion) {
   if (!r.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)); return; }
   const v = r.daten;
   const verb = aktion === "bestellen" ? "bestellen" : "abbestellen";
+  const trotz = fristTrotz(v);
   const zeilen = v.kinder.flatMap((k) => k.tage.map((t) => el("tr", {},
     el("td", {}, k.name), el("td", {}, datumKurz(t.datum)),
-    el("td", {}, t.art === aktion ? (aktion === "bestellen" ? "Bestellen" : "Abbestellen") : "Nichts tun", el("br"), el("span", {klasse: "muted small"}, t.text)),
+    el("td", {}, t.art === aktion ? (aktion === "bestellen" ? "Bestellen" : "Abbestellen") : "Nichts tun", el("br"), el("span", {klasse: "muted small"}, t.text),
+      trotz.includes(t.datum) && t.art === "abbestellen" ? el("span", {klasse: "small warnung-frist"}, " · Bestellfrist vorbei, danach kein erneutes Bestellen") : null),
     el("td", {}, t.art === aktion ? euro(t.preis_cent) : ""))));
   const gewaehlt = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === aktion).map((t) => ({kind: k.kind, datum: t.datum, preis_cent: t.preis_cent})));
   const hinweise = [];
   if (v.pause) hinweise.push(el("p", {klasse: "meldung schlecht"}, v.pause));  // der Seitencheck stoppt alle Klicks, auch Abbestellungen
   if (v.ohne_preis) hinweise.push(el("p", {klasse: "meldung"}, `${v.ohne_preis} Essen ohne erkennbaren Preis.`));
+  if (trotz.length) hinweise.push(fristWarnung(v, trotz));
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: v.anzahl === 0 || Boolean(v.pause),
-    onclick: () => senden(v, aktion, tage, gewaehlt, ok)}, `${v.anzahl} Essen ${verb} (${euro(v.summe_cent)})`);
+    onclick: () => senden(v, aktion, tage, gewaehlt, ok, trotz)}, `${v.anzahl} Essen ${trotz.length ? "trotzdem abbestellen" : verb} (${euro(v.summe_cent)})`);
   fensterOeffnen(`Vorschau: ${verb}`, ...hinweise,
     el("table", {}, el("tbody", {}, zeilen)),
     el("p", {klasse: "small muted"}, "Es wird nur gesendet, was hier mit „" + (aktion === "bestellen" ? "Bestellen" : "Abbestellen") + "“ steht. Danach liest LunchLoop MensaMax erneut und meldet je Kind und Tag, ob es angekommen ist."),
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+}
+
+/* Abbestellen nach Ablauf der Bestellfrist (aus homebase, Entscheidung des Nutzers vom 14.12.2026): MensaMax löscht dann nur nach
+   Rückfrage, und danach geht kein erneutes Bestellen. Die Vorschau nennt das vorher; erst die Bestätigung sendet trotz_frist, und nur
+   für diese Tage beantwortet LunchLoop die Rückfrage mit „Ja“. */
+function fristTrotz(v) {
+  if (v?.aktion !== "abbestellen") return [];
+  return [...new Set(v.kinder.flatMap((k) => k.tage.filter((t) => t.art === "abbestellen" && t.bestellfrist_vorbei).map((t) => t.datum)))].sort();
+}
+
+function fristWarnung(v, tage) {
+  const titel = (d) => v.kinder.flatMap((k) => k.tage).find((t) => t.datum === d)?.titel || datumKurz(d);
+  return el("p", {klasse: "meldung schlecht warnung-frist", id: "frist-warnung"},
+    `Bestellfrist vorbei für ${tage.map(titel).join(", ")}: MensaMax fragt beim Abbestellen nach, und LunchLoop antwortet mit „Ja“. Danach ist kein erneutes Bestellen für ${tage.length > 1 ? "diese Tage" : "diesen Tag"} möglich.`);
 }
 
 /* Rückgabe: "fertig" (Ergebnis gezeigt), "verworfen" (der Dienst hat den Auftrag nie angenommen: endgültig nichts gesendet) oder "offen". */
@@ -442,13 +459,14 @@ function auswahlAbziehen(gewaehlt) {
   for (const g of gewaehlt) zustand.auswahl.delete(g.kind + "|" + g.datum);
 }
 
-async function senden(v, aktion, tage, gewaehlt, knopf) {
+async function senden(v, aktion, tage, gewaehlt, knopf, trotz = []) {
   knopf.disabled = true;
   knopf.textContent = "Wird gesendet …";
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const ctx = {marke: zustand.dialogNr, id};
   const r = await api("POST", "bestellen", {anfrage_id: id, aktion, tage,
-    bestaetigt: {aktion: v.aktion, tage: gewaehlt.map(({kind, datum}) => ({kind, datum})), summe_cent: v.summe_cent, preise: gewaehlt, konto_stand: v.konto_stand}});
+    bestaetigt: {aktion: v.aktion, tage: gewaehlt.map(({kind, datum}) => ({kind, datum})), summe_cent: v.summe_cent, preise: gewaehlt, konto_stand: v.konto_stand},
+    ...(trotz.length ? {trotz_frist: trotz} : {})});
   const sicherNichtGesendet = !r.ok && r.status >= 400 && r.status < 500 && !r.daten.gebucht;
   if (!r.ok && !sicherNichtGesendet) {
     const unklar = "Der Ausgang einer Bestellung ist unklar. ";
