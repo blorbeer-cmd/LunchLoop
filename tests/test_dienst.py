@@ -636,6 +636,51 @@ class Zwoelfte(DienstBasis):
         self.assertEqual(speicher.buchungen("auftrag-nw-0001")[0]["zustand"], "bestaetigt")
 
 
+    def test_klaeren_liest_tagesstand_und_quelle_aus_einer_transaktion(self):
+        speicher = self.dienst.speicher
+        menue_a = self.dienst.anbieter.als_parameter()["menue"]
+        freitag = JETZT.replace(day=4, hour=7)
+        speicher.buchung_planen("auftrag-mq-0001", "bestellen", [("anna", "2026-12-04", 300)], freitag, speicher.mensamax_kennzeichen())
+        speicher.buchung_senden("auftrag-mq-0001", "anna", "2026-12-04", freitag)  # gesendet im Menü A
+        self.dienst.einstellungen_speichern({"menue": "Mittag Kita"})  # jetzt Menü B: dort ist der Tag bestellt, in A nicht
+        self.anbieter.bestellt = {("anna", date(2026, 12, 4))}
+        abruf.mensamax_abrufen(speicher, self.dienst.geheim(), freitag.replace(hour=12), None, [date(2026, 11, 30)])
+        self.dienst.jetzt_fest = freitag.replace(hour=13)
+        echt, wechsler = speicher.daten, []
+
+        def daten_lesen_dann_zurueckwechseln(*args, **kwargs):
+            ergebnis = echt(*args, **kwargs)  # Stand aus Menü B ...
+            if not wechsler:  # ... dann wechselt ein anderer Aufruf zurück auf Menü A
+                wechsler.append(threading.Thread(target=self.dienst.einstellungen_speichern, args=({"menue": menue_a},)))
+                wechsler[0].start()
+                wechsler[0].join(0.5)  # bei einer Transaktion um alles bleibt der Wechsel gesperrt, bis das Klären fertig ist
+            return ergebnis
+
+        with patch.object(speicher, "daten", daten_lesen_dann_zurueckwechseln):
+            self.dienst.buchungen_klaeren()
+        wechsler[0].join(5)
+        self.assertNotEqual(speicher.buchungen("auftrag-mq-0001")[0]["zustand"], "bestaetigt")  # Menü B sagt nichts über Menü A
+
+    def test_leerer_lauf_mit_menuewechsel_gilt_nicht_als_erledigt(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        menue_a = self.dienst.anbieter.als_parameter()["menue"]
+        self.anbieter.bestellt = {(k, ziel + timedelta(days=i)) for k in ("anna", "ben") for i in range(5)}  # im alten Menü ist alles bestellt
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        echt = buchen_modul.planen
+
+        def menue_wechseln_und_planen(speicher, *args):
+            self.dienst.einstellungen_speichern({"menue": "Mittag Kita"})
+            return echt(speicher, *args)
+
+        with patch.object(buchen_modul, "planen", menue_wechseln_und_planen):
+            self.dienst.automatik_pruefen()
+        self.assertFalse(self.dienst.automatik_woche_gelaufen(montag))
+        self.assertIsNotNone(self.dienst.automatik_ziel(ziel))
+
+
 if __name__ == "__main__":
     unittest.main()
 

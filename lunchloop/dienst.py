@@ -801,7 +801,7 @@ class Dienst:
         """Klärt offene Buchungen aus den neuesten Abrufen und lässt sie, solange welche offen sind, alle fünf Minuten nachlesen.
         Eine Buchung wird dabei nie erneut gesendet."""
         if self.speicher.buchungen(nur_offen=True):
-            buchen_modul.klaeren(self.speicher, self.speicher.daten(), self.laufende_auftraege, self.jetzt())
+            buchen_modul.klaeren(self.speicher, None, self.laufende_auftraege, self.jetzt())  # Tagesstand, Quelle und Buchungen aus einer Transaktion
         laufend = self.laufende_auftraege()
         offen = [b for b in self.speicher.buchungen(nur_offen=True) if b["anfrage_id"] not in laufend]
         if offen and (self._nachlesen_zeit is None or zeit.monotonic() - self._nachlesen_zeit > 300):
@@ -1042,8 +1042,9 @@ class Dienst:
         if not senden:
             with self.schreib_sperre:  # Vorlaufprüfung und Abschluss unteilbar: ein geänderter Vorlauf kann nicht dazwischenkommen
                 aktuell = self.automatik
-                if automatik_modul.zielwoche(self.jetzt(), aktuell.wochen_voraus) != ziel or aktuell.preis_max_cent != einst.preis_max_cent:
-                    # Vorlauf oder Preisgrenze änderten sich nach der Auswahl: der leere Lauf gilt nicht, die Woche wird neu geplant
+                if (automatik_modul.zielwoche(self.jetzt(), aktuell.wochen_voraus) != ziel or aktuell.preis_max_cent != einst.preis_max_cent
+                        or self.anbieter.als_parameter() != anbieter):
+                    # Vorlauf, Preisgrenze oder Quelle (Adresse, Menü) änderten sich nach der Auswahl: der leere Lauf gilt nicht, die Woche wird neu geplant
                     leer = self.speicher.bestellanfrage_laden(kennung) or {}
                     self.speicher.bestellanfrage_ersetzen(kennung, {**leer, "wiederholen": True}, self.jetzt())  # diese Zielwoche bleibt später wiederholbar
                     return abschliessen(abgeschlossen=False)
