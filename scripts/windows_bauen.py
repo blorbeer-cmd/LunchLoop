@@ -8,7 +8,7 @@ from pathlib import Path
 
 WURZEL = Path(__file__).resolve().parent.parent
 PAKET = WURZEL / "build" / "paket"
-UEBERSPRINGEN = shutil.ignore_patterns("__pycache__", "*.pyc", "test", "tests", "idlelib", "turtledemo", "site-packages", "ensurepip")
+UEBERSPRINGEN = shutil.ignore_patterns("__pycache__", "*.pyc", "test", "tests", "idlelib", "turtledemo", "site-packages")
 
 
 def main() -> None:
