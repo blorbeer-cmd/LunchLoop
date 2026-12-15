@@ -162,6 +162,10 @@ class Server(unittest.TestCase):
                 status, inhalt = self.anfrage("GET", pfad)
                 self.assertEqual((status, inhalt.get("status")), (200, "fertig"), inhalt)
 
+    def test_auftraege_route_liefert_die_letzten_bestellungen(self):
+        status, inhalt = self.anfrage("GET", "/api/auftraege")
+        self.assertEqual((status, inhalt), (200, {"auftraege": []}))
+
 
 if __name__ == "__main__":
     unittest.main()
