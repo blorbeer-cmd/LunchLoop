@@ -595,6 +595,47 @@ class Zwoelfte(DienstBasis):
         self.assertEqual(self.dienst.kind_entfernen("anna", zuordnung)[0], HTTPStatus.OK)
 
 
+    def test_leerer_lauf_mit_erhoehter_preisgrenze_gilt_nicht_als_erledigt(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 1, "wochen_voraus": 1})  # 0,01 €: die Vorschau schließt alles aus
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [date(2026, 12, 14)])
+        echt = buchen_modul.planen
+
+        def grenze_erhoehen_und_planen(speicher, *args):
+            speicher.automatik_speichern(automatik_modul.als_json(automatik_modul.pruefen(self.dienst.automatik, {"preis_max_cent": 450})))
+            return echt(speicher, *args)
+
+        with patch.object(buchen_modul, "planen", grenze_erhoehen_und_planen):
+            self.dienst.automatik_pruefen()
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertFalse(self.dienst.automatik_woche_gelaufen(montag))
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [date(2026, 12, 14)])
+        self.dienst._auto["naechster_versuch"] = None
+        self.dienst.automatik_pruefen()
+        self.assertTrue(self.anbieter.gesendet)  # mit der erhöhten Grenze wird bestellt
+
+    def test_gespeichertes_ergebnis_ohne_buchungszeilen_zeigt_ungelesene_tage_als_unklar(self):
+        ergebnis = {"simulation": False, "aktion": "bestellen", "gebucht": [], "unklar": [], "summe_cent": 0,
+                    "nicht_gebucht": [{"kind": "anna", "name": "Anna", "datum": MONTAG.isoformat(), "titel": "Mo", "grund": "x"}]}
+        self.dienst.speicher.bestellanfrage_speichern("auftrag-roh-01", ergebnis, JETZT)  # ohne Abruf: der Tag ist ungelesen
+        status, antwort = self.dienst.auftrag_status("auftrag-roh-01")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(antwort["ergebnis"]["nicht_gebucht"], [])
+        self.assertEqual([z["kind"] for z in antwort["ergebnis"]["unklar"]], ["anna"])
+
+    def test_gelesener_nachweis_nach_dem_senden_gilt_auch_nach_dem_wochenwechsel(self):
+        speicher = self.dienst.speicher
+        freitag = JETZT.replace(day=4, hour=7)
+        self.anbieter.bestellt = {("anna", date(2026, 12, 4))}  # MensaMax zeigt die Bestellung
+        speicher.buchung_planen("auftrag-nw-0001", "bestellen", [("anna", "2026-12-04", 300)], freitag, speicher.mensamax_kennzeichen())
+        speicher.buchung_senden("auftrag-nw-0001", "anna", "2026-12-04", freitag)
+        abruf.mensamax_abrufen(speicher, self.dienst.geheim(), freitag.replace(hour=12), None, [date(2026, 11, 30)])  # Nachweis NACH dem Senden
+        self.dienst.jetzt_fest = JETZT.replace(day=7, hour=8)  # Montag: Wochenwechsel
+        self.dienst.buchungen_klaeren()
+        self.assertEqual(speicher.buchungen("auftrag-nw-0001")[0]["zustand"], "bestaetigt")
+
+
 if __name__ == "__main__":
     unittest.main()
 
