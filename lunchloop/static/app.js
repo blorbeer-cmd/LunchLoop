@@ -3,7 +3,7 @@
 
 const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt"};
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
-const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0};
+const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null};
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, eigenschaften = {}, ...kinder) {
@@ -80,7 +80,18 @@ function bannerZeigen(status) {
 }
 
 async function statusLaden() {
+  // Nur die jüngste Statusabfrage zählt: eine verspätete Antwort darf einen neueren Fehler nie wieder überschreiben.
+  const nr = ++zustand.statusNr;
+  const lauf = statusAnwenden(nr);
+  zustand.statusLauf = lauf;
+  let ergebnis = await lauf;
+  while (ergebnis === null) ergebnis = await zustand.statusLauf;  // überholt: das Ergebnis der jüngsten Abfrage gilt
+  return ergebnis;
+}
+
+async function statusAnwenden(nr) {
   const r = await api("GET", "status");
+  if (nr !== zustand.statusNr) return null;
   if (r.ok) { zustand.status = r.daten; bannerZeigen(r.daten); document.body.classList.remove("ohneverbindung"); }
   else {
     // Keine Verbindung oder Fehler: sichtbare Essenszeilen gelten nicht mehr als aktuell.
@@ -331,7 +342,10 @@ function auswahlTage() {
 }
 
 async function vorschau(aktion) {
+  const marke = zustand.dialogNr, adresse = location.hash;
+  const verfallen = () => zustand.dialogNr !== marke || location.hash !== adresse;  // inzwischen andere Ansicht oder anderes Fenster: Antwort nicht mehr zeigen
   const aktuell = await api("GET", `uebersicht?wochen=${zustand.wochen}` + (zustand.von ? `&von=${zustand.von}` : ""));
+  if (verfallen()) return;
   if (!aktuell.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, "Der aktuelle Stand konnte nicht geladen werden. Es wurde nichts gesendet. " + aktuell.daten.fehler)); return; }
   const verworfen = auswahlPruefen(aktuell.daten.kinder);
   if (verworfen.length) {
@@ -345,10 +359,12 @@ async function vorschau(aktion) {
   const r = await api("POST", "vorschau", {aktion, tage, konten});  // der Dienst prüft die beim Ankreuzen gemerkte Zuordnung
   if (r.status === 409 && r.daten.verworfen) {
     for (const id of r.daten.verworfen) auswahlVerwerfen(id);
+    if (verfallen()) return;
     fensterOeffnen("Auswahl verworfen", el("p", {}, r.daten.fehler));
     neuLaden();
     return;
   }
+  if (verfallen()) return;
   if (!r.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)); return; }
   const v = r.daten;
   const verb = aktion === "bestellen" ? "bestellen" : "abbestellen";
@@ -368,15 +384,17 @@ async function vorschau(aktion) {
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
 }
 
+/* Rückgabe: "fertig" (Ergebnis gezeigt), "verworfen" (der Dienst hat den Auftrag nie angenommen: endgültig nichts gesendet) oder "offen". */
 async function auftragNachlesen(id, ctx, versuch = 0) {
   const s = await api("GET", "auftrag/" + encodeURIComponent(id));
-  if (s.ok && s.daten.status === "fertig") { ergebnisAnzeigen(ctx, () => ergebnisZeigen(s.daten.ergebnis)); return true; }
+  if (s.ok && s.daten.status === "fertig") { ergebnisAnzeigen(ctx, () => ergebnisZeigen(s.daten.ergebnis)); return "fertig"; }
+  if (s.ok && s.daten.status === "unbekannt") return "verworfen";
   if (versuch < 10) { await new Promise((fertig) => setTimeout(fertig, 2000)); return auftragNachlesen(id, ctx, versuch + 1); }
-  return false;
+  return "offen";
 }
 
 /* Ergebnisfenster nur zeigen, wenn das Fenster der Bestellung noch offen ist; sonst bleibt ein Hinweis (offene Formulare nie überschreiben). */
-function ergebnisAnzeigen(ctx, bauen) {
+function ergebnisAnzeigen(ctx, bauen, hinweis = "Eine Bestellung ist fertig. ") {
   const f = $("#fenster");
   if (f.open && zustand.dialogNr === ctx.marke) { bauen(); ctx.marke = zustand.dialogNr; return; }
   let h = $("#ergebnis-hinweis");
@@ -384,7 +402,7 @@ function ergebnisAnzeigen(ctx, bauen) {
     h = el("div", {id: "ergebnis-hinweis", klasse: "banner", role: "status"});
     $("#banner").after(h);
   }
-  h.replaceChildren(el("span", {}, "Eine Bestellung ist fertig. "),
+  h.replaceChildren(el("span", {}, hinweis),
     el("button", {klasse: "knopf", type: "button", onclick: () => { h.remove(); if ($("#fenster").open) $("#fenster").close(); bauen(); }}, "Ansehen"));
   h.hidden = false;
 }
@@ -403,17 +421,25 @@ async function senden(v, aktion, tage, gewaehlt, knopf) {
     bestaetigt: {aktion: v.aktion, tage: gewaehlt.map(({kind, datum}) => ({kind, datum})), summe_cent: v.summe_cent, preise: gewaehlt, konto_stand: v.konto_stand}});
   const sicherNichtGesendet = !r.ok && r.status >= 400 && r.status < 500 && !r.daten.gebucht;
   if (!r.ok && !sicherNichtGesendet) {
-    ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "LunchLoop hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.")));
-    const fertig = await auftragNachlesen(id, ctx);
-    if (!fertig) ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder LunchLoop später unter „Meldungen“ ansehen. Nicht erneut bestellen."),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")));
+    const unklar = "Der Ausgang einer Bestellung ist unklar. ";
+    ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "LunchLoop hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.")), unklar);
+    const stand = await auftragNachlesen(id, ctx);
+    if (stand === "verworfen") {  // der Dienst hat den Auftrag nie erhalten: nichts gesendet, die Auswahl bleibt, erneut bestellen ist erlaubt
+      ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, "Die Bestellung ist bei LunchLoop nicht angekommen. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen."),
+        el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
+      await statusLaden();
+      neuLaden();
+      return;
+    }
+    if (stand === "offen") ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder LunchLoop später unter „Meldungen“ ansehen. Nicht erneut bestellen."),
+      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), unklar);
     auswahlAbziehen(gewaehlt);
     await statusLaden();
     neuLaden();
     return;
   }
   if (sicherNichtGesendet) {
-    ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)));
+    ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)), "Eine Bestellung wurde nicht gesendet. ");
     return;
   }
   ergebnisAnzeigen(ctx, () => ergebnisZeigen(r.daten));
@@ -573,6 +599,7 @@ async function ansichtAutomatik(ziel, gespeichert = null) {
   const ergebnisse = (a.ergebnisse || []).map((e) => el("div", {klasse: "karte"}, el("h3", {}, "Woche ab " + datumKurz(e.woche)),
     e.fehler ? el("p", {klasse: "meldung schlecht"}, e.fehler) : null,
     ergebnisListe("Bestellt", e.gebucht, "gut"), ergebnisListe("Nicht bestellt", e.nicht_gebucht, "schlecht"), ergebnisListe("Stand unbekannt", e.unklar, ""),
+    ergebnisListe("Übersprungen (nichts gesendet)", e.uebersprungen, ""),
     el("p", {klasse: "muted small"}, "Summe " + euro(e.summe_cent))));
   ziel.replaceChildren(el("h2", {}, "Automatisch bestellen"),
     a.pause ? el("p", {klasse: "meldung schlecht"}, a.pause) : null,
