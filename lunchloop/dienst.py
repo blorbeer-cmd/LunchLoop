@@ -242,7 +242,7 @@ class Dienst:
     def kind_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Legt ein Kind mit MensaMax-Konto an oder ändert es. Das Kennwort wird nur geschrieben (leer: unverändert)."""
         if not isinstance(eingabe, dict) or not {"kind", "name", "projekt", "einrichtung", "benutzer"} <= set(eingabe) \
-                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage", "neu", "zuordnung"}:
+                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage", "wochentage_an", "wochentage_aus", "neu", "zuordnung"}:
             return fehler(HTTPStatus.BAD_REQUEST, "Bitte Kürzel, Name, Projekt, Einrichtung und Benutzer angeben.")
         try:
             kind = eingabe["kind"]
@@ -257,7 +257,16 @@ class Dienst:
                     return fehler(HTTPStatus.CONFLICT, "Das Konto dieses Kindes wurde inzwischen geändert. Bitte die Kinderliste neu laden und erneut bearbeiten.")
                 if eingabe.get("neu") is True and kind in vorhandene_ids(self.speicher):
                     return fehler(HTTPStatus.CONFLICT, "Dieses Kürzel ist schon vergeben. Bitte ein anderes wählen oder das Kind ändern.")
-                if "wochentage" in eingabe:
+                if ("wochentage_an" in eingabe or "wochentage_aus" in eingabe) and "wochentage" not in eingabe:
+                    # Änderungen werden auf den aktuellen Stand angewendet: Eine gleichzeitige Änderung in einem anderen Fenster bleibt erhalten.
+                    an, aus = eingabe.get("wochentage_an", []), eingabe.get("wochentage_aus", [])
+                    if not isinstance(an, list) or not isinstance(aus, list) or vorhanden is None:
+                        raise ValueError("Wochentage: ungültige Änderung.")
+                    aktuell = list(vorhanden["wochentage"])
+                    wochentage = tuple(t for t in regeln.WOCHENTAGE if (t in aktuell or t in an) and t not in aus)
+                    if not wochentage:
+                        raise ValueError("Bitte mindestens einen Wochentag wählen.")
+                elif "wochentage" in eingabe:
                     wochentage = eingabe["wochentage"]
                     if not isinstance(wochentage, list) or not wochentage:
                         raise ValueError("Bitte mindestens einen Wochentag wählen.")
