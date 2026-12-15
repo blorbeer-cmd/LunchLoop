@@ -665,6 +665,75 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(seite.evaluate("document.body.classList.contains('ohneverbindung')"))
         seite.unroute_all(behavior="ignoreErrors")
 
+    def test_gescheiterte_abbestellung_heisst_nicht_nicht_gebucht(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.anbieter.ablehnen = {("anna", MONTAG)}  # MensaMax führt die Abbestellung nicht aus
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.get_by_role("button", name="1 Essen abbestellen").click()
+        seite.get_by_text("Abbestellung fehlgeschlagen").wait_for()
+        self.assertEqual(seite.get_by_text("Nicht gebucht", exact=True).count(), 0)
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
+
+    def test_zwei_verspaetete_ergebnisse_bleiben_beide_ueber_ansehen_erreichbar(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        gehalten = []
+        seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+        for kind in ("anna", "ben"):
+            seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
+            seite.get_by_role("button", name="Auswahl bestellen").click()
+            seite.get_by_role("button", name="1 Essen bestellen").click()
+            while len(gehalten) < (2 if kind == "ben" else 1):
+                seite.wait_for_timeout(50)
+            seite.evaluate("() => document.querySelector('#fenster').close()")
+            if kind == "anna":
+                seite.locator('[id="w-anna|2026-12-07"]').uncheck()
+        for route in gehalten:
+            route.continue_()
+        seite.locator("#ergebnis-hinweis .banner").nth(1).wait_for()
+        self.assertEqual(seite.get_by_role("button", name="Ansehen").count(), 2)
+        seite.unroute_all(behavior="ignoreErrors")
+
+    def test_automatik_speichern_sperrt_das_formular_bis_zur_antwort(self):
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Automatik").click()
+        gehalten = []
+        seite.route("**/api/automatik", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
+        seite.locator("#auto-preis").fill("4.50")
+        seite.locator("#auto-ein").check()
+        seite.locator("#auto-speichern").click()
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        self.assertTrue(seite.locator("#auto-speichern").is_disabled())
+        self.assertTrue(seite.locator("#auto-ein").is_disabled())  # kein zweites, überholtes Speichern möglich
+        gehalten[0].continue_()
+        seite.get_by_text("Gespeichert.").wait_for()
+        self.assertFalse(seite.locator("#auto-ein").is_disabled())
+        seite.unroute_all(behavior="ignoreErrors")
+
+    def test_abrufstand_folgt_dem_dienst_auch_ohne_eigenen_abruf(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator("#abrufen").wait_for()
+        zustand_abruf = {"wert": {"zustand": "laeuft"}}
+
+        def status_mit_abruf(route):
+            antwort = route.fetch()
+            inhalt = antwort.json()
+            inhalt["abruf"] = zustand_abruf["wert"]
+            route.fulfill(response=antwort, json=inhalt)
+
+        seite.route("**/api/status", status_mit_abruf)
+        seite.evaluate("() => statusLaden()")
+        self.assertIn("gelesen", seite.locator("#abrufstand").inner_text())
+        zustand_abruf["wert"] = {"zustand": "fertig", "text": "Abruf fertig: 2 Wochen."}  # ein anderes Fenster hat den Abruf beendet
+        seite.evaluate("() => statusLaden()")
+        self.assertEqual(seite.locator("#abrufstand").inner_text(), "Abruf fertig: 2 Wochen.")
+        seite.unroute_all(behavior="ignoreErrors")
+
     def test_im_zweiten_fenster_entferntes_kind_blockiert_die_vorschau_nicht(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
