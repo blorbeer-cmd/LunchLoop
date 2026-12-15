@@ -4,13 +4,13 @@
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from lunchloop import abruf, geheim, mensamax, server
 from lunchloop.dienst import Dienst
 
-from .hilfen import JETZT, browser_starten, sync_playwright
+from .hilfen import JETZT, browser_starten, expect, sync_playwright
 from .test_buchen import Anbieter, MONTAG
 
 BREITEN = {"handy": {"width": 375, "height": 760}, "pc": {"width": 1280, "height": 800}}
@@ -665,6 +665,36 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(seite.evaluate("document.body.classList.contains('ohneverbindung')"))
         seite.unroute_all(behavior="ignoreErrors")
 
+    def test_trotzdem_abbestellen_nach_nein_auf_die_fristmeldung(self):
+        # aus homebase (56c8ef7..00299cb): MensaMax fragt nach Ablauf der Bestellfrist, LunchLoop sagt „Nein“; danach warnt die Vorschau
+        # und sendet erst nach „Trotzdem abbestellen“ die Freigabe für genau diesen Tag.
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.anbieter.frist_meldung = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        self.assertEqual(seite.locator("#frist-warnung").count(), 0)  # noch nichts bekannt: keine Warnung
+        seite.get_by_role("button", name="1 Essen abbestellen").click()
+        seite.get_by_text("Bestellfrist in MensaMax abgelaufen", exact=False).wait_for()
+        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[]], {("anna", MONTAG), ("ben", MONTAG)}))
+        # Neuer Abruf eine Minute später (erst er belegt den gesendeten Tag wieder)
+        spaeter = JETZT + timedelta(minutes=1)
+        self.dienst.jetzt_fest = spaeter
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), spaeter, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
+        seite.reload()
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        warnung = seite.locator("#frist-warnung")
+        warnung.wait_for()
+        self.assertIn("kein erneutes Bestellen", warnung.inner_text())
+        self.kein_seitwaerts_scrollen(seite)
+        with seite.expect_request(lambda a: a.url.endswith("/api/bestellen")) as anfrage:
+            seite.get_by_role("button", name="1 Essen trotzdem abbestellen").click()
+        self.assertEqual(anfrage.value.post_data_json["trotz_frist"], ["2026-12-07"])
+        seite.get_by_text("Abbestellung von MensaMax bestätigt").wait_for()
+        self.assertEqual((self.anbieter.trotz[-1], self.anbieter.bestellt), ([MONTAG], {("ben", MONTAG)}))
+
     def test_gescheiterte_abbestellung_heisst_nicht_nicht_gebucht(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.anbieter.ablehnen = {("anna", MONTAG)}  # MensaMax führt die Abbestellung nicht aus
@@ -1095,7 +1125,7 @@ class Oberflaeche(unittest.TestCase):
             seite.wait_for_timeout(50)
         self.assertTrue(seite.locator("#darstellung").is_disabled())
         gehalten[0].continue_()
-        seite.wait_for_function("!document.querySelector('#darstellung').disabled")
+        expect(seite.locator("#darstellung")).to_be_enabled(timeout=5000)
         seite.unroute_all(behavior="ignoreErrors")
 
 

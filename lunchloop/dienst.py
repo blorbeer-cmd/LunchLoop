@@ -11,6 +11,7 @@ einsetzbar (jetzt_fn, buchen_fn), damit Tests gegen Simulator und erfundene Seit
 from __future__ import annotations
 
 import os
+import sqlite3
 import threading
 import time as zeit
 from contextlib import contextmanager
@@ -103,6 +104,23 @@ def bestell_aktion(eingabe) -> str:
     return aktion
 
 
+def trotz_frist_eingabe(eingabe, aktion: str, bestaetigt: frozenset) -> frozenset[date]:
+    """Tage, für die die Person „Trotzdem abbestellen“ nach Ablauf der Bestellfrist bestätigt hat (Liste von Daten, nur beim
+    Abbestellen, nur bestätigte Tage). Nur für diese Tage darf das Portal die Fristmeldung mit „Ja“ beantworten."""
+    roh = eingabe.get("trotz_frist", [])
+    if not isinstance(roh, list) or len(roh) > 62 or not all(isinstance(d, str) and len(d) == 10 for d in roh):
+        raise ValueError("Ungültige Angabe zu „Trotzdem abbestellen“.")
+    if roh and aktion != "abbestellen":
+        raise ValueError("„Trotzdem abbestellen“ gilt nur beim Abbestellen.")
+    try:
+        tage = frozenset(date.fromisoformat(d) for d in roh)
+    except ValueError:
+        raise ValueError("Ungültige Angabe zu „Trotzdem abbestellen“.") from None
+    if not {d.isoformat() for d in tage} <= {datum for _, datum in bestaetigt}:
+        raise ValueError("„Trotzdem abbestellen“ nennt einen Tag, der nicht bestätigt ist.")
+    return tage
+
+
 def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
     """Die bestätigte Vorschau: Kind-Tag-Paare und Summe (muss zur aktuellen Vorschau passen)."""
     b = eingabe.get("bestaetigt") if isinstance(eingabe, dict) else None
@@ -125,6 +143,9 @@ def ist_automatik_kennung(kennung: str) -> bool:
 
 
 ANBIETER_GEAENDERT = "Adresse oder Menü wurden inzwischen geändert – nichts gesendet."
+# Anfang des Grundes, wenn LunchLoop die Rückfrage von MensaMax zur abgelaufenen Bestellfrist mit „Nein“ beantwortet hat
+# (mensamax.FRIST_NEIN; aus homebase server.py übernommen).
+FRIST_NEIN_ANFANG = "Bestellfrist in MensaMax abgelaufen"
 
 
 def bestaetigte_preise(eingabe) -> dict | None:
@@ -594,7 +615,8 @@ class Dienst:
             if geaendert:
                 return antwort(HTTPStatus.CONFLICT, {"fehler": "Das MensaMax-Konto eines gewählten Kindes wurde geändert. Die Auswahl dafür "
                                                      "wurde verworfen. Bitte die Tage neu ankreuzen.", "verworfen": geaendert})
-            vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
+            vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
+                                                frist_gemeldet=self.frist_gemeldet())
         vorschau["konto_stand"] = buchen_modul.konto_stand(kennzeichen, [k["kind"] for k in vorschau["kinder"]])
         if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
             return fehler(HTTPStatus.BAD_REQUEST, f"{vorschau['anzahl']} Essen auf einmal sind zu viel für MensaMax (höchstens "
@@ -618,7 +640,8 @@ class Dienst:
             konto = eingabe["bestaetigt"].get("konto_stand")
             if preise is None or konto is None:
                 raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
-            paare = self.bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt"})
+            trotz_frist = trotz_frist_eingabe(eingabe, aktion, bestaetigt[0])
+            paare = self.bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt", "trotz_frist"})
         except ValueError as problem:
             # Eine schon bekannte Kennung liefert ihr gespeichertes Ergebnis, auch wenn ein Kind inzwischen entfernt wurde.
             if isinstance(anfrage_id, str) and 8 <= len(anfrage_id) <= 64 and not ist_automatik_kennung(anfrage_id):
@@ -634,10 +657,18 @@ class Dienst:
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
         try:
             with self.auftrag_laufend(anfrage_id, betroffen) as versuch:
-                return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch)
+                return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist)
         except AuftragVerworfen:
             return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. Es wurde "
                           "nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+
+    def frist_gemeldet(self) -> frozenset[tuple[str, str]]:
+        """(Kind, ISO-Datum), für die MensaMax beim Abbestellen nach der abgelaufenen Bestellfrist gefragt hat: Die Vorschau warnt
+        dann auch ohne hinterlegte Bestellfrist und bietet „Trotzdem abbestellen“ an."""
+        try:
+            return self.speicher.frist_gemeldet(FRIST_NEIN_ANFANG)
+        except sqlite3.Error:  # ohne lesbares Protokoll nur keine zusätzliche Warnung; die Prüfung beim Senden bleibt
+            return frozenset()
 
     def _frueherer_auftrag(self, anfrage_id, versuch=None) -> tuple[HTTPStatus, dict] | None:
         """Antwort auf eine schon bekannte Kennung (sendet nie ein zweites Mal), sonst None."""
@@ -649,7 +680,8 @@ class Dienst:
             return antwort(HTTPStatus.OK, {**self.buchung_ergebnis(anfrage_id), "wiederholt": True})
         return None
 
-    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch) -> tuple[HTTPStatus, dict]:
+    def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch,
+                        trotz_frist: frozenset = frozenset()) -> tuple[HTTPStatus, dict]:
         with self.schreib_sperre:
             beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
         if beantwortet:
@@ -666,7 +698,8 @@ class Dienst:
                     if pause:
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
                     anbieter = self.anbieter.als_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
-                    vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True)
+                    vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
+                                                        frist_gemeldet=self.frist_gemeldet())
                     aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
                                        if t["art"] == aktion}
                     konten = self.speicher.mensamax_kennzeichen()
@@ -689,7 +722,7 @@ class Dienst:
                         self.speicher, geheim, anfrage_id, aktion, ergebnis, senden, self.jetzt, self.kanal,
                         self.buchen_fn or mensamax.buchen,
                         lambda kind, tag: self._vor_klick_manuell(aktion, kind, tag, anbieter), sperre=self.schreib_sperre,
-                        anbieter=anbieter)
+                        anbieter=anbieter, trotz_frist=trotz_frist)
         except buchen_modul.BuchungAbgelehnt as problem:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as problem:

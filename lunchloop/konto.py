@@ -1,4 +1,4 @@
-# Herkunft: homebase homebase/quellen/konfiguration.py @ db3d6a5ace599602f6f680738840e3ea269cd370: _MENSAMAX_FELD, MensaMaxKonto
+# Herkunft: homebase homebase/quellen/konfiguration.py @ c6956083eb4034806f3462d0a48732bf44a184a1: _MENSAMAX_FELD, MensaMaxKonto
 # Angepasst für LunchLoop: nur das MensaMax-Konto; Prüfung der Angaben als eigene Funktion statt aus der Familiendatei.
 """MensaMax-Konto eines Kindes: Projekt, Einrichtung und Benutzer. Das Kennwort liegt nur im Windows-Anmeldespeicher."""
 

@@ -1,4 +1,4 @@
-# Herkunft: homebase homebase/buchen.py @ db3d6a5ace599602f6f680738840e3ea269cd370
+# Herkunft: homebase homebase/buchen.py @ c6956083eb4034806f3462d0a48732bf44a184a1
 # Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte.
 """Bestellen und Abbestellen bei MensaMax. Ablauf: KONZEPT.md, Abschnitt 4 („Ablauf einer Bestellung“).
 
@@ -88,7 +88,8 @@ def frist_grund(einst, aktion: str, tag: date, jetzt: datetime) -> str | None:
 
 
 def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, senden: list[dict], jetzt_fn,
-               kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None, sperre=None, anbieter: dict | None = None) -> dict:
+               kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None, sperre=None, anbieter: dict | None = None,
+               trotz_frist: frozenset = frozenset()) -> dict:
     """Sendet die geplanten Tage, liest nach und speichert Zustand, Ergebnis und gelesenen Stand. Es gibt immer ein
     Ergebnis, auch nach Fehlern: gesendet ohne Lesen heißt "unklar", nie "gebucht". anbieter: start_url und menue."""
     from . import abruf as abruf_modul  # spät: abruf importiert den Lesedienst
@@ -128,6 +129,8 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
         try:
             zusatz = {"klick_sperre": sperre} if sperre is not None else {}
             zusatz.update(anbieter or {})  # start_url und menue aus den Einstellungen (einstellungen.Anbieter)
+            if trotz_frist and aktion == "abbestellen":  # nur für diese Tage darf das Portal die Fristmeldung mit „Ja“ bestätigen
+                zusatz["trotz_frist"] = frozenset(trotz_frist)
             ergebnisse = buchen_fn([konten[k] for k in auftraege], geheim, auftraege, aktion, vor_senden, kanal, **zusatz)
         except ImportError:
             fehler_text = f"Playwright fehlt. {abruf_modul.INSTALLIEREN}"

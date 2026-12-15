@@ -1,4 +1,4 @@
-# Herkunft: homebase homebase/ansicht.py @ db3d6a5ace599602f6f680738840e3ea269cd370: datum_lang, zeitraum_paare, bestell_vorschau, _abbestell_vorschau, bestell_auswahl,
+# Herkunft: homebase homebase/ansicht.py @ c6956083eb4034806f3462d0a48732bf44a184a1: datum_lang, zeitraum_paare, bestell_vorschau, _abbestell_vorschau, bestell_auswahl,
 # bestell_ergebnis_start, bestellen, frist_regel, _frist_text, uhr
 # Angepasst für LunchLoop: ohne Wochenrhythmus, Ausnahmen und Kalender. Welche Tage bestellt werden, bestimmen die festen
 # Wochentage je Kind (daten["kinder"][..]["wochentage"]); Bestellen gibt es nur bei echtem MensaMax.
@@ -30,13 +30,13 @@ def zeitraum_paare(kinder: list[str], von: date, bis: date, wochentage: list[str
 
 
 def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
-                     aktion: str = "bestellen", echt: bool = True) -> dict:
+                     aktion: str = "bestellen", echt: bool = True, frist_gemeldet: frozenset = frozenset()) -> dict:
     """Welche Essen zu bestellen bzw. abzubestellen wären, je Kind, mit Preis und Grund für Auslassungen.
 
     echt=True (immer in LunchLoop): Bestellt wird nur, was MensaMax als Gericht mit bekanntem Preis anzeigt; ohne Gericht
     oder Preis ist ein Klick nicht möglich bzw. nicht prüfbar."""
     if aktion == "abbestellen":
-        return _abbestell_vorschau(daten, paare, jetzt, einst)
+        return _abbestell_vorschau(daten, paare, jetzt, einst, frist_gemeldet)
     namen = {k["id"]: k["name"] for k in daten["kinder"]}
     wochentage = {k["id"]: k["wochentage"] for k in daten["kinder"]}
     reihenfolge = [k["id"] for k in daten["kinder"]]
@@ -90,8 +90,12 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
     }
 
 
-def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen) -> dict:
-    """Abbestellen ist unabhängig von den gewählten Wochentagen möglich (z. B. Urlaub); nur bestellte Essen zählen."""
+def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
+                        frist_gemeldet: frozenset = frozenset()) -> dict:
+    """Abbestellen ist unabhängig von den gewählten Wochentagen möglich (z. B. Urlaub); nur bestellte Essen zählen.
+
+    frist_gemeldet: (Kind, ISO-Datum), für die MensaMax beim letzten Abbestellen „Bestellfrist ist bereits abgelaufen“ gemeldet hat
+    (speicher.frist_gemeldet). Sie gelten auch ohne hinterlegte Bestellfrist als „Bestellfrist vorbei“."""
     namen = {k["id"]: k["name"] for k in daten["kinder"]}
     reihenfolge = [k["id"] for k in daten["kinder"]]
     ergebnis = []
@@ -120,8 +124,14 @@ def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datet
                 else:
                     summe += preis
             zaehler[art] += 1
+            # Ist die Bestellfrist schon vorbei, fragt MensaMax beim Stornieren nach (danach kein erneutes Bestellen): Die
+            # Bestätigung in LunchLoop nennt das vorher.
+            best_grenze = regeln.frist(tag_, einst.bestellen_tage_vorher, einst.bestellen_bis)
             tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "art": art, "text": text, "preis_cent": preis,
-                         "frist": _frist_text(tag_, "abbestellen", jetzt, einst)})
+                         "frist": _frist_text(tag_, "abbestellen", jetzt, einst),
+                         "bestellfrist_vorbei": art == "abbestellen" and (
+                             (best_grenze is not None and regeln.frist_abgelaufen(jetzt, best_grenze))
+                             or (kind_id, tag_.isoformat()) in frist_gemeldet)})
         ergebnis.append({"kind": kind_id, "name": namen[kind_id], "summe_cent": summe, "ohne_preis": ohne_preis,
                          **zaehler, "tage": tage})
     return {

@@ -1,5 +1,5 @@
-# Herkunft: homebase tests/test_quellen.py @ db3d6a5ace599602f6f680738840e3ea269cd370: zelle, woche, woche_geschlossen, MO
-# Herkunft: homebase tests/test_buchen.py @ db3d6a5ace599602f6f680738840e3ea269cd370: browser_starten
+# Herkunft: homebase tests/test_quellen.py @ c6956083eb4034806f3462d0a48732bf44a184a1: zelle, woche, woche_geschlossen, MO
+# Herkunft: homebase tests/test_buchen.py @ c6956083eb4034806f3462d0a48732bf44a184a1: browser_starten
 # Angepasst für LunchLoop: eigene Datei für gemeinsame Testhilfen, Pflicht-Variable LUNCHLOOP_UI_PFLICHT, Speicher mit zwei Kindern (neu).
 """Gemeinsame Hilfen der Tests: erfundene Wochenseiten (Auswertung) und der Browser. Nur erfundene Daten."""
 
@@ -10,9 +10,9 @@ from datetime import date, timedelta
 from lunchloop import mensamax
 
 try:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 except ImportError:  # pragma: no cover - abhängig von der Umgebung
-    sync_playwright = None
+    expect = sync_playwright = None
 
 # In der CI sind Playwright und Microsoft Edge Pflicht; lokal werden Browsertests ohne sie übersprungen.
 PFLICHT = os.environ.get("LUNCHLOOP_UI_PFLICHT") == "1"
