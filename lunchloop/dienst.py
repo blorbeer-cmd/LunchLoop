@@ -363,6 +363,7 @@ class Dienst:
             daten = self.speicher.daten()
             jetzt, einst = self.jetzt(), self.einstellungen
             konten = self.speicher.mensamax_kennzeichen()
+            offen |= self._ohne_nachweis(daten)
         erster = mensamax.montag(von)
         tage = [erster + timedelta(days=i) for i in range(7 * wochen)]
         kinder = []
@@ -441,6 +442,18 @@ class Dienst:
         with self._laufend_sperre:
             paare = {paar for versuche in self._laufend.values() for versuch in versuche for paar in versuch}
         return paare | {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)}
+
+    def _ohne_nachweis(self, daten: dict) -> set[tuple[str, str]]:
+        """Tage, an denen gesendet wurde, der Eintrag aber ohne belastbaren Abruf NACH dem Senden geschlossen wurde (z. B. Woche vorbei):
+        Der ältere Abruf zeigt den Stand vor dem Senden und darf nie als „nicht bestellt“ gelten."""
+        paare = set()
+        for b in self.speicher.buchungen():
+            if b["zustand"] != "nicht_gebucht" or not b["gesendet"]:
+                continue
+            eintrag = regeln.essen_eintrag(daten, b["kind"], date.fromisoformat(b["datum"]))
+            if eintrag is None or eintrag.get("abruf_fehler") or "status" not in eintrag or eintrag["abgerufen"] <= datetime.fromisoformat(b["gesendet"]):
+                paare.add((b["kind"], b["datum"]))
+        return paare
 
     def buchung_ergebnis(self, anfrage_id: str) -> dict:
         ergebnis = self.speicher.bestellanfrage_laden(anfrage_id)
@@ -1025,8 +1038,6 @@ class Dienst:
                                                 self.buchen_fn or mensamax.buchen, vor_klick, sperre=self.schreib_sperre, anbieter=anbieter)
                     konfig_geaendert = self.anbieter.als_parameter() != anbieter
                     folge = self._automatik_nachbereiten(kennung, letzter, konfig_geaendert)
-                    if folge == "fertig" and not senden and automatik_modul.zielwoche(self.jetzt(), self.automatik.wochen_voraus) != ziel:
-                        folge = "vorlauf"  # leere Planung, aber der Vorlauf änderte sich: die neue Zielwoche bleibt offen, nichts gilt als erledigt
         except Belegt:
             return spaeter("Ein anderer MensaMax-Abruf lief gerade.", automatik_modul.PAUSE_BELEGT, zaehlt=False)
         except buchen_modul.BuchungAbgelehnt as problem:
@@ -1037,6 +1048,13 @@ class Dienst:
             return spaeter(ANBIETER_GEAENDERT, automatik_modul.PAUSE, zaehlt=False)
         if folge == "wiederholen":
             return spaeter("MensaMax hat die Bestellung nicht angenommen (Seite nicht erreichbar oder nicht lesbar), es wurde nichts gesendet.")
+        if not senden:
+            with self.schreib_sperre:  # Vorlaufprüfung und Abschluss unteilbar: ein geänderter Vorlauf kann nicht dazwischenkommen
+                if automatik_modul.zielwoche(self.jetzt(), self.automatik.wochen_voraus) != ziel:
+                    leer = self.speicher.bestellanfrage_laden(kennung) or {}
+                    self.speicher.bestellanfrage_ersetzen(kennung, {**leer, "wiederholen": True}, self.jetzt())  # diese Zielwoche bleibt später wiederholbar
+                    return abschliessen(abgeschlossen=False)
+                return abschliessen()
         return abschliessen()
 
     def _automatik_nachbereiten(self, kennung: str, letzter: bool, konfig_geaendert: bool = False) -> str:
