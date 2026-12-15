@@ -57,11 +57,20 @@ function darstellungWaehler() {
   // Gespeichert wird im Dienst (nicht im Browser): Der Port wechselt bei jedem Start, und damit der Speicher des Browsers.
   const gespeichert = (zustand.status && zustand.status.darstellung) || "system";
   darstellungSetzen(gespeichert);
+  let bestaetigt = gespeichert;  // zuletzt erfolgreich gespeicherter Wert
+  const fehler = el("span", {klasse: "small meldung schlecht", role: "alert", hidden: true});
   const auswahl = el("select", {id: "darstellung", onchange: async (e) => {
-    darstellungSetzen(e.target.value);
-    await api("PUT", "darstellung", {wert: e.target.value});
+    const wert = e.target.value;
+    darstellungSetzen(wert);
+    const r = await api("PUT", "darstellung", {wert});
+    if (r.ok) { bestaetigt = wert; fehler.hidden = true; return; }
+    // Nicht gespeichert: Auswahl und Anzeige gehen auf den gespeicherten Wert zurück, der Fehler bleibt sichtbar.
+    auswahl.value = bestaetigt;
+    darstellungSetzen(bestaetigt);
+    fehler.textContent = "Die Darstellung konnte nicht gespeichert werden. Bitte noch einmal versuchen.";
+    fehler.hidden = false;
   }}, [["system", "System"], ["hell", "Hell"], ["dunkel", "Dunkel"]].map(([w, t]) => el("option", {value: w, selected: w === gespeichert}, t)));
-  $(".leiste").append(el("label", {klasse: "zeile small darstellung"}, "Darstellung", auswahl));
+  $(".leiste").append(el("label", {klasse: "zeile small darstellung"}, "Darstellung", auswahl), fehler);
 }
 
 /* --- Banner: Pause, offene Aufträge, Fehler ----------------------------------------------------------------------- */
@@ -385,9 +394,9 @@ async function vorschau(aktion) {
     el("td", {}, t.art === aktion ? euro(t.preis_cent) : ""))));
   const gewaehlt = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === aktion).map((t) => ({kind: k.kind, datum: t.datum, preis_cent: t.preis_cent})));
   const hinweise = [];
-  if (v.pause && aktion === "bestellen") hinweise.push(el("p", {klasse: "meldung schlecht"}, v.pause));
+  if (v.pause) hinweise.push(el("p", {klasse: "meldung schlecht"}, v.pause));  // der Seitencheck stoppt alle Klicks, auch Abbestellungen
   if (v.ohne_preis) hinweise.push(el("p", {klasse: "meldung"}, `${v.ohne_preis} Essen ohne erkennbaren Preis.`));
-  const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: v.anzahl === 0 || (v.pause && aktion === "bestellen"),
+  const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: v.anzahl === 0 || Boolean(v.pause),
     onclick: () => senden(v, aktion, tage, gewaehlt, ok)}, `${v.anzahl} Essen ${verb} (${euro(v.summe_cent)})`);
   fensterOeffnen(`Vorschau: ${verb}`, ...hinweise,
     el("table", {}, el("tbody", {}, zeilen)),
@@ -473,11 +482,13 @@ function ergebnisListe(titel, liste, klasse) {
 }
 
 function ergebnisZeigen(e) {
-  const ab = e.aktion === "abbestellen";  // bei einer Abbestellung heißt „nicht gebucht“: das Essen ist weiterhin bestellt
+  // Bei einer Abbestellung steht hier nur, was LunchLoop belegen kann: nicht bestätigt, nie „weiterhin bestellt“ (der Grund steht je Tag dabei).
+  const ab = e.aktion === "abbestellen";
   fensterOeffnen("Ergebnis",
     ergebnisListe(ab ? "Abbestellung von MensaMax bestätigt" : "Von MensaMax bestätigt", e.gebucht, "gut"),
-    ergebnisListe(ab ? "Abbestellung fehlgeschlagen – das Essen ist weiterhin bestellt" : "Nicht gebucht", e.nicht_gebucht, "schlecht"),
+    ergebnisListe(ab ? "Abbestellung nicht bestätigt – bitte in MensaMax prüfen" : "Nicht gebucht", e.nicht_gebucht, "schlecht"),
     ergebnisListe("Unklar – bitte in MensaMax prüfen", e.unklar, ""),
+    ergebnisListe("Übersprungen (nichts gesendet)", e.uebersprungen, ""),
     el("p", {}, "Summe: " + euro(e.summe_cent)),
     el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
 }
