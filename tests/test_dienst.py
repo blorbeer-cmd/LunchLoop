@@ -628,3 +628,18 @@ class Elfte(DienstBasis):
         self.assertEqual(status, HTTPStatus.OK)
         self.assertEqual({k["id"]: k["wochentage"] for k in self.dienst.kinder_json()}["anna"], ["mi", "do", "fr"])  # Montag bleibt aus
         self.assertEqual(self.aendern({**basis, "wochentage_aus": ["mi", "do", "fr"]})[0], HTTPStatus.BAD_REQUEST)  # nie alle Tage weg
+
+    def test_lehnt_sqlite_die_bearbeitung_desselben_kontos_ab_bleibt_das_bisherige_kennwort(self):
+        konto = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test", "kennwort": "vertippt"}
+        vorher = dict(self.dienst.geheim().werte)
+        with patch.object(self.dienst.speicher, "kind_speichern", side_effect=sqlite3.OperationalError("gesperrt")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.aendern(konto)
+        self.assertEqual(self.dienst.geheim().werte, vorher)
+
+    def test_ungueltige_wochentagsaenderungen_werden_abgelehnt_nicht_ignoriert(self):
+        basis = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}
+        for feld in ("wochentage_aus", "wochentage_an"):
+            self.assertEqual(self.aendern({**basis, feld: ["dienstag"]})[0], HTTPStatus.BAD_REQUEST, feld)
+        self.assertEqual(self.aendern({**basis, "wochentage_aus": ["di", 5]})[0], HTTPStatus.BAD_REQUEST)
+        self.assertEqual({k["id"]: k["wochentage"] for k in self.dienst.kinder_json()}["anna"], ["mo", "di", "mi", "do", "fr"])
