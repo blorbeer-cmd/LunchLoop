@@ -165,6 +165,7 @@ async function statusZeilenAktualisieren() {
       const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
       const sichtbar = t.datum >= heute && (t.gewaehlt || t.status === "bestellt");  // dieselbe Regel wie in kindKarte
       if (!!zeile !== sichtbar) abweichung = true;  // fehlende oder nicht mehr erwartete Zeile: Ansicht neu aufbauen
+      if (!sichtbar) zustand.auswahl.delete(kind.id + "|" + t.datum);  // ein nicht mehr wählbarer Tag bleibt nicht in der Auswahl
       if (!zeile) continue;
       const status = zeile.querySelector(".status");
       status.className = "status " + t.status;
@@ -388,6 +389,11 @@ function ergebnisAnzeigen(ctx, bauen) {
   h.hidden = false;
 }
 
+/* Nach einem Auftrag verfallen nur dessen Tage; später hinzugekommene Markierungen bleiben. */
+function auswahlAbziehen(gewaehlt) {
+  for (const g of gewaehlt) zustand.auswahl.delete(g.kind + "|" + g.datum);
+}
+
 async function senden(v, aktion, tage, gewaehlt, knopf) {
   knopf.disabled = true;
   knopf.textContent = "Wird gesendet …";
@@ -401,7 +407,7 @@ async function senden(v, aktion, tage, gewaehlt, knopf) {
     const fertig = await auftragNachlesen(id, ctx);
     if (!fertig) ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder LunchLoop später unter „Meldungen“ ansehen. Nicht erneut bestellen."),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")));
-    zustand.auswahl.clear();
+    auswahlAbziehen(gewaehlt);
     await statusLaden();
     neuLaden();
     return;
@@ -411,7 +417,7 @@ async function senden(v, aktion, tage, gewaehlt, knopf) {
     return;
   }
   ergebnisAnzeigen(ctx, () => ergebnisZeigen(r.daten));
-  zustand.auswahl.clear();
+  auswahlAbziehen(gewaehlt);
   await statusLaden();
   neuLaden();
 }
@@ -477,8 +483,14 @@ function kindFormular(kind) {
     if (neu) eingabe.neu = true;  // ein schon vergebenes Kürzel wird nicht überschrieben
     else eingabe.zuordnung = kind.zuordnung;  // das Konto darf sich seit dem Öffnen nicht geändert haben
     if (!gewaehlt.length) { meldung.hidden = false; meldung.textContent = "Bitte mindestens einen Wochentag wählen."; return; }
-    // Wochentage nur senden, wenn sie hier geändert wurden: Ein älteres Formular macht Änderungen aus einem anderen Fenster nie rückgängig.
-    if (neu || gewaehlt.join() !== WOCHENTAGE.map(([k]) => k).filter((k) => kind.wochentage.includes(k)).join()) eingabe.wochentage = gewaehlt;
+    // Nur die hier geänderten Wochentage senden: Der Dienst wendet sie auf den aktuellen Stand an, Änderungen aus einem anderen Fenster bleiben.
+    if (neu) eingabe.wochentage = gewaehlt;
+    else {
+      const an = gewaehlt.filter((k) => !kind.wochentage.includes(k));
+      const aus = kind.wochentage.filter((k) => !gewaehlt.includes(k));
+      if (an.length) eingabe.wochentage_an = an;
+      if (aus.length) eingabe.wochentage_aus = aus;
+    }
     if (f.get("kennwort")) eingabe.kennwort = f.get("kennwort");
     const r = await api("PUT", "kinder", eingabe);
     formular.querySelector('[name="kennwort"]').value = "";

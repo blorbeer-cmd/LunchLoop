@@ -256,6 +256,10 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#abrufen").click()
         seite.get_by_text("nur 3 von 4 angezeigten Wochen").first.wait_for()
         self.assertTrue(anfragen and json.loads(anfragen[0])["wochen"] == 3)
+        for _ in range(200):  # der Hintergrundabruf arbeitet noch mit der Datenbank: erst danach aufräumen
+            if self.dienst.abruf_status()[1].get("zustand") != "laeuft":
+                break
+            seite.wait_for_timeout(50)
 
     def test_zum_inhalt_springen_behaelt_die_ansicht(self):
         self.kinder_anlegen()
@@ -326,9 +330,9 @@ class Oberflaeche(unittest.TestCase):
         seite.goto(self.app.startadresse())
         seite.locator("#abrufen").wait_for()
         seite.evaluate("zustand.status.abrufbar_bis = '2026-03-30'; zustand.von = '2026-03-23'; zustand.wochen = 2")
-        seite.evaluate("abrufen()")
-        seite.get_by_text("ok").first.wait_for()
-        self.assertEqual(json.loads(anfragen[0])["wochen"], 2)
+        with seite.expect_request(lambda a: a.url.endswith("/api/abruf") and a.method == "POST") as gesendet:
+            seite.evaluate("abrufen()")
+        self.assertEqual(json.loads(gesendet.value.post_data)["wochen"], 2)
 
     def test_guthabenstand_gehoert_zum_betrag_nicht_zu_den_sichtbaren_wochen(self):
         seite = self.seite("pc")
@@ -751,6 +755,54 @@ class Oberflaeche(unittest.TestCase):
         self.assertFalse(seite.evaluate("statusLaden().then(() => statusZeilenAktualisieren())"))
         seite.evaluate("neuLaden()")
         seite.locator('[data-zeile="anna|2026-12-07"]').wait_for(state="detached")
+
+    def test_gleichzeitige_wochentagsaenderungen_zweier_fenster_bleiben_beide_erhalten(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Ändern").first.click()  # Fenster A mit dem alten Stand
+        anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
+        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
+                                    "benutzer": anna["benutzer"], "zuordnung": anna["zuordnung"], "wochentage": ["di", "mi", "do", "fr"]})  # B: Montag aus
+        seite.locator('dialog [name="tag-di"]').uncheck()  # A: Dienstag aus
+        seite.get_by_role("button", name="Speichern").click()
+        seite.get_by_role("heading", name="Anna").first.wait_for()
+        for _ in range(100):
+            if {k["id"]: k["wochentage"] for k in self.dienst.kinder_json()}["anna"] == ["mi", "do", "fr"]:
+                break
+            seite.wait_for_timeout(50)
+        self.assertEqual({k["id"]: k["wochentage"] for k in self.dienst.kinder_json()}["anna"], ["mi", "do", "fr"])
+
+    def test_nicht_mehr_waehlbarer_tag_verlaesst_die_auswahl(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
+        self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
+                                    "benutzer": anna["benutzer"], "zuordnung": anna["zuordnung"], "wochentage": ["di", "mi", "do", "fr"]})
+        self.assertFalse(seite.evaluate("statusLaden().then(() => statusZeilenAktualisieren())"))
+        self.assertNotIn("anna|2026-12-07", seite.evaluate("[...zustand.auswahl]"))
+
+    def test_spaetes_bestellergebnis_loescht_keine_neue_markierung(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator("#bestellen").click()
+        gehalten = []
+        seite.route("**/api/bestellen", lambda route: gehalten.append((route, route.fetch())))
+        seite.get_by_role("button", name="1 Essen bestellen").click()
+        for _ in range(100):
+            if gehalten:
+                break
+            seite.wait_for_timeout(50)
+        self.assertTrue(gehalten)
+        seite.get_by_role("button", name="Fenster schließen").click()
+        seite.locator('[id="w-ben|2026-12-08"]').check()  # später hinzugekommen, nie Teil des Auftrags
+        route, antwort = gehalten[0]
+        route.fulfill(response=antwort)
+        seite.locator("#ergebnis-hinweis").wait_for()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-08"])
+        seite.unroute_all(behavior="ignoreErrors")
 
     def test_ohne_kind_fuehrt_die_startseite_zur_einrichtung(self):
         seite = self.seite("handy")
