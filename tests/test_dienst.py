@@ -681,6 +681,50 @@ class Zwoelfte(DienstBasis):
         self.assertIsNotNone(self.dienst.automatik_ziel(ziel))
 
 
+    def _geschlossen_ohne_nachweis(self):
+        """Eine am Freitag gesendete Bestellung, nur mit Abruf VOR dem Senden, wurde am Montag ohne Nachweis geschlossen."""
+        speicher = self.dienst.speicher
+        self.dienst.einstellungen_speichern({"mensamax_max_alter_stunden": 168})
+        freitag = JETZT.replace(day=4, hour=7)
+        self.dienst.jetzt_fest = freitag
+        abruf.mensamax_abrufen(speicher, self.dienst.geheim(), freitag, None, [date(2026, 11, 30)])
+        gesendet = freitag.replace(hour=12)
+        speicher.buchung_planen("auftrag-nn-0001", "bestellen", [("anna", "2026-12-04", 300)], gesendet, speicher.mensamax_kennzeichen())
+        speicher.buchung_senden("auftrag-nn-0001", "anna", "2026-12-04", gesendet)
+        self.dienst.jetzt_fest = JETZT.replace(day=7, hour=8)
+        self.dienst.buchungen_klaeren()
+        self.assertEqual(speicher.buchungen("auftrag-nn-0001")[0]["zustand"], "nicht_gebucht")
+
+    def test_vorschau_behandelt_tag_ohne_nachweis_wie_die_uebersicht_als_unbekannt(self):
+        self._geschlossen_ohne_nachweis()
+        self.dienst.jetzt_fest = JETZT.replace(day=4, hour=14)  # Vorschau für den Freitag selbst (noch nicht vorbei)
+        for aktion in ("bestellen", "abbestellen"):
+            status, v = self.dienst.vorschau({"aktion": aktion, "tage": [{"kind": "anna", "datum": "2026-12-04"}], "konten": self.konten()})
+            self.assertEqual(status, HTTPStatus.OK, v)
+            tag = v["kinder"][0]["tage"][0]
+            self.assertNotIn(tag["art"], ("bestellen", "abbestellen"), (aktion, tag))  # nichts wird auf einen ungeklärten Stand hin gesendet
+            self.assertNotIn("nichts bestellt", tag["text"].lower())
+
+    def test_leerer_lauf_mit_neu_gewaehltem_wochentag_gilt_nicht_als_erledigt(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        self.anbieter.bestellt = {(k, ziel + timedelta(days=i)) for k in ("anna", "ben") for i in range(5)}  # alles schon bestellt: leere Planung
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        echt = buchen_modul.planen
+
+        def wochentag_aendern_und_planen(speicher, *args):
+            self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test",
+                          "wochentage_an": ["sa"]})  # ein anderes Fenster wählt einen weiteren Wochentag
+            return echt(speicher, *args)
+
+        with patch.object(buchen_modul, "planen", wochentag_aendern_und_planen):
+            self.dienst.automatik_pruefen()
+        self.assertFalse(self.dienst.automatik_woche_gelaufen(montag))
+        self.assertIsNotNone(self.dienst.automatik_ziel(ziel))
+
+
 if __name__ == "__main__":
     unittest.main()
 
