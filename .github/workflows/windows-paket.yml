@@ -59,6 +59,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Start nach der Installation fehlgeschlagen" }
           schtasks /Query /TN "LunchLoop Automatik"
           if ($LASTEXITCODE -ne 0) { throw "Aufgabenplanung wurde nicht eingerichtet" }
+          # Die Aufgabe wirklich starten: Läuft `-m lunchloop --hintergrund` aus dem installierten Paket, legt es seine Sperrdatei an
+          $daten = Join-Path $env:LOCALAPPDATA "LunchLoop"
+          Remove-Item -Recurse -Force $daten -ErrorAction SilentlyContinue
+          schtasks /Run /TN "LunchLoop Automatik"
+          if ($LASTEXITCODE -ne 0) { throw "Aufgabe lässt sich nicht starten" }
+          for ($i = 0; $i -lt 30 -and -not (Test-Path (Join-Path $daten "lunchloop.sperre")); $i++) { Start-Sleep -Seconds 2 }
+          if (-not (Test-Path (Join-Path $daten "lunchloop.sperre"))) {
+            schtasks /Query /TN "LunchLoop Automatik" /V /FO LIST
+            throw "Die Aufgabe hat LunchLoop nicht gestartet"
+          }
           # Der Deinstaller startet sich selbst neu und kehrt früher zurück: bis zu 60 Sekunden auf das Entfernen warten
           Start-Process -FilePath "$ziel\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
           for ($i = 0; $i -lt 30; $i++) {
