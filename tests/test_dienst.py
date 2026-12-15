@@ -559,6 +559,41 @@ class Zwoelfte(DienstBasis):
         self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
         self.assertTrue(self.anbieter.gesendet)  # die neue Zielwoche wurde bestellt
 
+    def test_leerer_lauf_mit_geaendertem_vorlauf_haelt_seine_alte_zielwoche_wiederholbar(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        echt = buchen_modul.planen
+
+        def vorlauf_aendern_und_leer_planen(speicher, kennung, aktion, vorschau, auswahl, *rest):
+            speicher.automatik_speichern(automatik_modul.als_json(automatik_modul.pruefen(self.dienst.automatik, {"wochen_voraus": 2})))
+            return echt(speicher, kennung, aktion, vorschau, [], *rest)
+
+        with patch.object(buchen_modul, "planen", vorlauf_aendern_und_leer_planen):
+            self.dienst.automatik_pruefen()
+        self.dienst.automatik_speichern({"wochen_voraus": 1})  # der Vorlauf ist wieder wie vorher: die alte Zielwoche ist wieder fällig
+        self.assertIsNotNone(self.dienst.automatik_ziel(ziel))
+
+    def test_geschlossener_auftrag_ohne_abruf_nach_dem_senden_laesst_den_tag_unbekannt(self):
+        speicher = self.dienst.speicher
+        self.dienst.einstellungen_speichern({"mensamax_max_alter_stunden": 168})
+        alt = "2026-12-04"  # Freitag
+        freitag = JETZT.replace(day=4, hour=7)
+        self.dienst.jetzt_fest = freitag
+        abruf.mensamax_abrufen(speicher, self.dienst.geheim(), freitag, None, [date(2026, 11, 30)])  # Stand vor dem Senden
+        gesendet = freitag.replace(hour=12)
+        speicher.buchung_planen("auftrag-vw-0001", "bestellen", [("anna", alt, 300)], gesendet, speicher.mensamax_kennzeichen())
+        speicher.buchung_senden("auftrag-vw-0001", "anna", alt, gesendet)  # danach wird der Dienst beendet
+        self.dienst.jetzt_fest = JETZT.replace(day=7, hour=8)  # Montag: die Woche ist vorbei, der Abruf ist jünger als 168 Stunden
+        self.dienst.buchungen_klaeren()
+        self.assertEqual(speicher.buchungen("auftrag-vw-0001")[0]["zustand"], "nicht_gebucht")
+        anna = next(k for k in self.dienst.uebersicht(date(2026, 11, 30))["kinder"] if k["id"] == "anna")
+        self.assertEqual(next(t for t in anna["tage"] if t["datum"] == alt)["status"], "unbekannt")
+        zuordnung = {k["id"]: k["zuordnung"] for k in self.dienst.kinder_json()}["anna"]
+        self.assertEqual(self.dienst.kind_entfernen("anna", zuordnung)[0], HTTPStatus.OK)
+
 
 if __name__ == "__main__":
     unittest.main()
