@@ -71,7 +71,7 @@ class Benachrichtigung(unittest.TestCase):
 
 class Aufgabenplanung(unittest.TestCase):
     def test_xml_ist_gueltig_montags_mit_nachholen_ohne_adminrechte(self):
-        wurzel = ET.fromstring(aufgabe.xml(r"C:\Users\A & B\py\pythonw.exe", "-m lunchloop --hintergrund"))
+        wurzel = ET.fromstring(aufgabe.xml(r"C:\Users\A & B\py\pythonw.exe", "-m lunchloop --hintergrund", r"C:\Users\A & B\app"))
         ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
         self.assertIsNotNone(wurzel.find(".//t:Monday", ns))
         self.assertTrue(wurzel.find(".//t:StartBoundary", ns).text.endswith("06:30:00"))
@@ -79,6 +79,12 @@ class Aufgabenplanung(unittest.TestCase):
         self.assertEqual(wurzel.find(".//t:RunLevel", ns).text, "LeastPrivilege")
         self.assertEqual(wurzel.find(".//t:MultipleInstancesPolicy", ns).text, "IgnoreNew")
         self.assertEqual(wurzel.find(".//t:Command", ns).text, r"C:\Users\A & B\py\pythonw.exe")  # Sonderzeichen sind maskiert
+        # Ohne Arbeitsordner findet `-m lunchloop` das Paket im Installer nicht (es liegt in <Ziel>\app, nicht in der Python-Umgebung)
+        self.assertEqual(wurzel.find(".//t:WorkingDirectory", ns).text, r"C:\Users\A & B\app")
+
+    def test_arbeitsordner_ist_der_app_ordner_neben_dem_python(self):
+        self.assertEqual(aufgabe.arbeitsordner(r"C:\Users\A\AppData\Local\Programs\LunchLoop\python\python.exe"),
+                         r"C:\Users\A\AppData\Local\Programs\LunchLoop\app")
 
     def test_pythonw_statt_python_damit_kein_konsolenfenster_aufgeht(self):
         self.assertEqual(aufgabe.programm_und_argumente("python.exe")[0], "pythonw.exe")
@@ -175,10 +181,18 @@ class DienstPaket(unittest.TestCase):
 
 class FalscherDienst:
     """Minimaler Ersatz für den Dienst im Hintergrundlauf."""
-    def __init__(self, antworten, offen=0, seitencheck=None):
+    def __init__(self, antworten, offen=0, seitencheck=None, geplant=None):
         self.antworten, self.offen, self.aufrufe = list(antworten), offen, 0
         self.speicher = self
         self._seitencheck = seitencheck
+        self.geplant = list(geplant or [])  # Reihenfolge der Antworten von automatik_naechster_versuch
+        self.uhrzeit = JETZT
+
+    def jetzt(self):
+        return self.uhrzeit
+
+    def automatik_naechster_versuch(self):
+        return self.geplant.pop(0) if len(self.geplant) > 1 else (self.geplant[0] if self.geplant else None)
 
     def buchungen_klaeren(self): pass
     def seitencheck_laden(self): return self._seitencheck
@@ -207,6 +221,14 @@ class Hintergrund(unittest.TestCase):
         self.assertIn("abgearbeitet", self.lauf(dienst))
         self.assertEqual(dienst.aufrufe, 2)
 
+    def test_geplanter_spaeterer_versuch_haelt_den_lauf_offen_bis_er_faellig_ist(self):
+        from datetime import timedelta
+        spaeter = JETZT + timedelta(minutes=30)
+        # nach „spaeter“ liefert die Automatik bis zum geplanten Zeitpunkt None: der Lauf muss trotzdem weiterwarten
+        dienst = FalscherDienst(["spaeter", None, None, "fertig"], geplant=[spaeter, spaeter, spaeter, None])
+        self.assertIn("abgearbeitet", self.lauf(dienst))
+        self.assertEqual(dienst.aufrufe, 4)
+
     def test_dauerhaft_spaeter_endet_nach_der_hoechstzeit_mit_warnung(self):
         dienst = FalscherDienst(["spaeter"] * 1000)
         text = self.lauf(dienst, maximal=120)
@@ -224,6 +246,27 @@ class Hintergrund(unittest.TestCase):
 
 
 class Aufruf(unittest.TestCase):
+    def test_zweiter_start_oeffnet_das_fenster_des_laufenden_lunchloop_erneut(self):
+        with tempfile.TemporaryDirectory() as ordner, patch.dict(os.environ, {"LUNCHLOOP_DATEN": ordner}):
+            sperre = start.ordner_sperren(Path(ordner))
+            try:
+                start.adresse_merken(Path(ordner), "http://127.0.0.1:4711/?token=abc")
+                with patch.object(start.fenster, "oeffnen") as offen, self.assertRaises(SystemExit) as e:
+                    start.main([])
+            finally:
+                sperre.close()
+        self.assertEqual(e.exception.code, 0)
+        offen.assert_called_once_with("http://127.0.0.1:4711/?token=abc")
+
+    def test_fremde_adresse_in_der_datei_wird_nie_geoeffnet(self):
+        with tempfile.TemporaryDirectory() as ordner:
+            start.adresse_merken(Path(ordner), "https://boese.example/")
+            with patch.object(start.fenster, "oeffnen") as offen:
+                self.assertFalse(start.vorhandene_oeffnen(Path(ordner)))
+            offen.assert_not_called()
+            self.assertFalse(start.vorhandene_oeffnen(Path(ordner) / "gibtsnicht"))
+
+
     def test_unbekannte_angabe_wird_abgelehnt(self):
         with self.assertRaises(SystemExit) as e:
             start.main(["--quatsch"])

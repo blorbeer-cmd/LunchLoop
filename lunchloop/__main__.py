@@ -41,12 +41,33 @@ def ordner_sperren(ordner: Path):
     return datei
 
 
+ADRESSDATEI = "lunchloop.adresse"
+
+
+def adresse_merken(ordner: Path, adresse: str) -> None:
+    """Merkt sich die Adresse der laufenden Oberfläche, damit ein zweiter Start (Verknüpfung) das Fenster wieder öffnen kann. Die Datei
+    liegt im Datenordner dieses Benutzers; sie wird beim Beenden gelöscht und nur gelesen, solange die Sperre des Ordners belegt ist."""
+    (ordner / ADRESSDATEI).write_text(adresse, encoding="utf-8")
+
+
+def vorhandene_oeffnen(ordner: Path) -> bool:
+    """Öffnet die Oberfläche des schon laufenden LunchLoop erneut. False, wenn keine gültige Adresse vorliegt."""
+    try:
+        adresse = (ordner / ADRESSDATEI).read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    if not adresse.startswith("http://127.0.0.1:"):
+        return False
+    fenster.oeffnen(adresse)
+    return True
+
+
 def startmeldung(port: int) -> str:
     """Text für die Konsole. Enthält nie das Sitzungstoken (Konsolen und Logs werden kopiert)."""
     return f"LunchLoop läuft nur auf diesem PC (Port {port}). Es öffnet sich ein Fenster; Strg+C beendet LunchLoop."
 
 
-HINTERGRUND_MAX = 20 * 60  # Sekunden: so lange wartet ein Hintergrundlauf auf einen späteren Versuch
+HINTERGRUND_MAX = 50 * 60  # Sekunden: so lange wartet ein Hintergrundlauf auf einen späteren Versuch (die Aufgabe darf höchstens 1 Stunde laufen)
 HINTERGRUND_TAKT = 30
 
 
@@ -66,7 +87,9 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
         except Exception:  # noqa: BLE001
             gelaufen = "fehler"
         ergebnis = gelaufen or ergebnis
-        wartet = gelaufen in ("spaeter", "fehler") or bool(dienst.speicher.buchungen(nur_offen=True))
+        geplant = dienst.automatik_naechster_versuch()  # ein später geplanter Versuch (z. B. nach einem Abruffehler) hält den Lauf offen
+        wartet = (gelaufen in ("spaeter", "fehler") or bool(dienst.speicher.buchungen(nur_offen=True))
+                  or (geplant is not None and geplant > dienst.jetzt()))
         if not wartet or uhr() >= ende:
             break
         warten(takt)
@@ -74,7 +97,7 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
         return "Mensahaus hat seine Seite geändert. Bestellen ist pausiert – bitte LunchLoop öffnen."
     if ergebnis == "fertig":
         return "Die Automatik hat die Wochenbestellung abgearbeitet. Das Ergebnis steht in LunchLoop unter „Automatik“."
-    if ergebnis in ("spaeter", "fehler") or dienst.speicher.buchungen(nur_offen=True):
+    if ergebnis in ("spaeter", "fehler") or dienst.speicher.buchungen(nur_offen=True) or dienst.automatik_naechster_versuch() is not None:
         return "Nicht alles konnte bestellt oder bestätigt werden. Bitte LunchLoop öffnen und nachsehen."
     if ergebnis == "pause":
         return "Die Automatik ist pausiert. Bitte LunchLoop öffnen."
@@ -95,6 +118,8 @@ def main(argumente: list[str] | None = None) -> None:
     except LaeuftBereits:
         if hintergrund:  # die laufende App erledigt die Automatik selbst
             raise SystemExit(0) from None
+        if vorhandene_oeffnen(ordner):  # Verknüpfung nach dem Schließen des Fensters: dasselbe LunchLoop wieder zeigen
+            raise SystemExit(0) from None
         raise SystemExit("LunchLoop läuft schon auf diesem PC. Bitte das vorhandene Fenster benutzen.") from None
     dienst = Dienst(ordner, geheim=geheim.standard())
     if hintergrund:
@@ -108,12 +133,17 @@ def main(argumente: list[str] | None = None) -> None:
     dienst.hintergrund_starten()
     http, app, _ = server.starten(dienst, port=int(os.environ.get("LUNCHLOOP_PORT", "0")))
     print(startmeldung(app.port))
+    adresse_merken(ordner, app.startadresse())
     fenster.oeffnen(app.startadresse())
     try:
         threading.Event().wait()
     except KeyboardInterrupt:
         pass
     finally:
+        try:
+            (ordner / ADRESSDATEI).unlink()
+        except OSError:
+            pass
         dienst.hintergrund_beenden()
         http.shutdown()
 

@@ -967,6 +967,11 @@ class Dienst:
             with self._auto_sperre:
                 self._auto.update(laeuft=False, ziel=None)
 
+    def automatik_naechster_versuch(self) -> datetime | None:
+        """Zeitpunkt des geplanten späteren Versuchs der Automatik (nach einem vorübergehenden Fehler) oder None."""
+        with self._auto_sperre:
+            return self._auto["naechster_versuch"]
+
     def automatik_nachholen(self) -> None:
         """Holt die Nachbereitung eines Laufs nach, der nach dem Senden abbrach (z. B. Neustart). Nichts wird erneut gesendet."""
         with self._auto_sperre:

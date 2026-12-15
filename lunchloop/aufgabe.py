@@ -15,7 +15,7 @@ def windows() -> bool:
     return os.name == "nt"
 
 
-def xml(programm: str, argumente: str) -> str:
+def xml(programm: str, argumente: str, arbeitsordner: str) -> str:
     """Aufgabenbeschreibung (UTF-16-Datei für schtasks /XML). Nur für den angemeldeten Benutzer, ohne Administratorrechte."""
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -38,7 +38,7 @@ def xml(programm: str, argumente: str) -> str:
     <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>
     <Enabled>true</Enabled>
   </Settings>
-  <Actions Context="Author"><Exec><Command>{escape(programm)}</Command><Arguments>{escape(argumente)}</Arguments></Exec></Actions>
+  <Actions Context="Author"><Exec><Command>{escape(programm)}</Command><Arguments>{escape(argumente)}</Arguments><WorkingDirectory>{escape(arbeitsordner)}</WorkingDirectory></Exec></Actions>
 </Task>
 """
 
@@ -48,6 +48,11 @@ def programm_und_argumente(python_exe: str) -> tuple[str, str]:
     pfad = PureWindowsPath(python_exe)
     pythonw = str(pfad.with_name("pythonw.exe")) if pfad.name.lower() == "python.exe" else python_exe
     return pythonw, "-m lunchloop --hintergrund"
+
+
+def arbeitsordner(python_exe: str) -> str:
+    """Ordner mit dem Paket `lunchloop`: im Installer `<Ziel>\\app` neben `<Ziel>\\python`. Ohne diesen Ordner findet `-m lunchloop` das Modul nicht."""
+    return str(PureWindowsPath(python_exe).parent.parent / "app")
 
 
 def _schtasks(*argumente: str) -> bool:
@@ -64,7 +69,7 @@ def einrichten(python_exe: str) -> bool:
     programm, argumente = programm_und_argumente(python_exe)
     with tempfile.TemporaryDirectory() as ordner:
         datei = Path(ordner) / "aufgabe.xml"
-        datei.write_text(xml(programm, argumente), encoding="utf-16")
+        datei.write_text(xml(programm, argumente, arbeitsordner(python_exe)), encoding="utf-16")
         return _schtasks("/Create", "/TN", NAME, "/XML", str(datei), "/F")
 
 
