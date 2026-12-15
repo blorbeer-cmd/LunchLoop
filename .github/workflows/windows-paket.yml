@@ -67,6 +67,7 @@ jobs:
             Start-Sleep -Seconds 2
           }
           if ($LASTEXITCODE -eq 0) { throw "Aufgabenplanung wurde nicht entfernt" }
+          exit 0  # der letzte schtasks-Aufruf meldet Fehler, weil die Aufgabe weg ist: das ist hier der Erfolg
       - name: Release anlegen
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
