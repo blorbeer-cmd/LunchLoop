@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import mensamax, regeln
 from .dienst import ERSTES_DATUM, LETZTES_DATUM, Dienst, antwort, fehler
@@ -171,7 +171,7 @@ def handler_bauen(app: Anwendung):
         def _api(self, methode: str, pfad: str, abfrage: dict, eingabe):
             dienst = app.dienst
             try:
-                teile = pfad.removeprefix("/api/").strip("/").split("/")
+                teile = [unquote(t) for t in pfad.removeprefix("/api/").strip("/").split("/")]  # ein Segment wie „woche%2F2026-12-07“ ist ein Wert
                 muster = (methode, *teile)
                 if muster == ("GET", "status"):
                     return antwort(HTTPStatus.OK, dienst.status())
@@ -218,8 +218,8 @@ def handler_bauen(app: Anwendung):
                     return dienst.vorschau(eingabe)
                 if muster == ("POST", "bestellen"):
                     return dienst.bestellen(eingabe)
-                if methode == "GET" and teile[0] == "auftrag" and len(teile) == 2:
-                    return dienst.auftrag_status(teile[1])
+                if methode == "GET" and teile[0] == "auftrag" and len(teile) >= 2:  # die Kennung darf einen Schrägstrich enthalten (wie beim Bestellen)
+                    return dienst.auftrag_status("/".join(teile[1:]))
                 if muster == ("GET", "automatik"):
                     return antwort(HTTPStatus.OK, dienst.automatik_als_json())
                 if muster == ("PUT", "automatik"):
