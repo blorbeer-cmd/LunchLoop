@@ -501,7 +501,8 @@ class Dienst:
             if self.speicher.buchungen(anfrage_id):
                 return "fertig", self.buchung_ergebnis(anfrage_id)
             ergebnis = self.speicher.anfrage_klaeren(anfrage_id, self.jetzt())
-        return ("fertig", ergebnis) if ergebnis is not None else ("unbekannt", None)
+        # Auch ein gespeichertes Ergebnis ohne Buchungszeilen läuft durch dieselbe Einordnung wie die Bestellantwort (ungelesener Tag = unklar)
+        return ("fertig", self._einordnen(anfrage_id, ergebnis)) if ergebnis is not None else ("unbekannt", None)
 
     def auftrag_status(self, anfrage_id) -> tuple[HTTPStatus, dict]:
         if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
@@ -1050,7 +1051,9 @@ class Dienst:
             return spaeter("MensaMax hat die Bestellung nicht angenommen (Seite nicht erreichbar oder nicht lesbar), es wurde nichts gesendet.")
         if not senden:
             with self.schreib_sperre:  # Vorlaufprüfung und Abschluss unteilbar: ein geänderter Vorlauf kann nicht dazwischenkommen
-                if automatik_modul.zielwoche(self.jetzt(), self.automatik.wochen_voraus) != ziel:
+                aktuell = self.automatik
+                if automatik_modul.zielwoche(self.jetzt(), aktuell.wochen_voraus) != ziel or aktuell.preis_max_cent != einst.preis_max_cent:
+                    # Vorlauf oder Preisgrenze änderten sich nach der Auswahl: der leere Lauf gilt nicht, die Woche wird neu geplant
                     leer = self.speicher.bestellanfrage_laden(kennung) or {}
                     self.speicher.bestellanfrage_ersetzen(kennung, {**leer, "wiederholen": True}, self.jetzt())  # diese Zielwoche bleibt später wiederholbar
                     return abschliessen(abgeschlossen=False)
