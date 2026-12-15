@@ -79,6 +79,15 @@ function bannerZeigen(status) {
   plakette.textContent = offen;
 }
 
+/* Der sichtbare Abrufstand folgt dem Dienst, auch wenn ein anderes Fenster den Abruf gestartet hat (das startende Fenster schreibt ihn selbst). */
+function abrufstandZeigen(abruf) {
+  if (zustand.abrufLokal) return;
+  const e = $("#abrufstand");
+  if (e) e.textContent = abrufText(abruf) + (abruf && abruf.zustand === "laeuft" ? "" : (zustand.abrufTeil || ""));
+  const k = $("#abrufen");
+  if (k) k.disabled = !!abruf && abruf.zustand === "laeuft";
+}
+
 async function statusLaden() {
   // Nur die jüngste Statusabfrage zählt: eine verspätete Antwort darf einen neueren Fehler nie wieder überschreiben.
   const nr = ++zustand.statusNr;
@@ -92,7 +101,7 @@ async function statusLaden() {
 async function statusAnwenden(nr) {
   const r = await api("GET", "status");
   if (nr !== zustand.statusNr) return null;
-  if (r.ok) { zustand.status = r.daten; bannerZeigen(r.daten); document.body.classList.remove("ohneverbindung"); }
+  if (r.ok) { zustand.status = r.daten; bannerZeigen(r.daten); abrufstandZeigen(r.daten.abruf); document.body.classList.remove("ohneverbindung"); }
   else {
     // Keine Verbindung oder Fehler: sichtbare Essenszeilen gelten nicht mehr als aktuell.
     const b = $("#banner");
@@ -326,10 +335,12 @@ async function abrufen() {
     return;
   }
   if (teil) zeigen(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (weiter voraus ist bei MensaMax noch nichts abrufbar).`);
+  zustand.abrufLokal = true;  // dieses Fenster schreibt den Abrufstand selbst, bis der Abruf endet
   const warten = async () => {
     const s = await api("GET", "abruf");
     if (!(teil && s.daten.zustand === "laeuft")) zeigen(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""));
     if (s.daten.zustand === "laeuft") { setTimeout(warten, 1500); return; }
+    zustand.abrufLokal = false;
     const k = $("#abrufen"); if (k) k.disabled = false;
     await statusLaden();
     if ((location.hash || "#/woche").startsWith("#/woche") && !$("#fenster").open) neuLaden();
@@ -397,13 +408,20 @@ async function auftragNachlesen(id, ctx, versuch = 0) {
 function ergebnisAnzeigen(ctx, bauen, hinweis = "Eine Bestellung ist fertig. ") {
   const f = $("#fenster");
   if (f.open && zustand.dialogNr === ctx.marke) { bauen(); ctx.marke = zustand.dialogNr; return; }
-  let h = $("#ergebnis-hinweis");
-  if (!h) {
-    h = el("div", {id: "ergebnis-hinweis", klasse: "banner", role: "status"});
-    $("#banner").after(h);
+  let sammlung = $("#ergebnis-hinweis");
+  if (!sammlung) {
+    sammlung = el("div", {id: "ergebnis-hinweis", role: "status"});
+    $("#banner").after(sammlung);
   }
+  // Ein Hinweis je Auftrag: ein später eintreffendes Ergebnis ersetzt nie den Hinweis eines anderen Auftrags.
+  const schluessel = ctx.id || "";
+  let h = [...sammlung.children].find((k) => k.dataset.auftrag === schluessel);
+  if (!h) { h = el("div", {klasse: "banner"}); h.dataset.auftrag = schluessel; sammlung.append(h); }
   h.replaceChildren(el("span", {}, hinweis),
-    el("button", {klasse: "knopf", type: "button", onclick: () => { h.remove(); if ($("#fenster").open) $("#fenster").close(); bauen(); }}, "Ansehen"));
+    el("button", {klasse: "knopf", type: "button", onclick: () => {
+      h.remove(); if (!sammlung.children.length) sammlung.remove();
+      if ($("#fenster").open) $("#fenster").close(); bauen();
+    }}, "Ansehen"));
   h.hidden = false;
 }
 
@@ -415,8 +433,8 @@ function auswahlAbziehen(gewaehlt) {
 async function senden(v, aktion, tage, gewaehlt, knopf) {
   knopf.disabled = true;
   knopf.textContent = "Wird gesendet …";
-  const ctx = {marke: zustand.dialogNr};
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
+  const ctx = {marke: zustand.dialogNr, id};
   const r = await api("POST", "bestellen", {anfrage_id: id, aktion, tage,
     bestaetigt: {aktion: v.aktion, tage: gewaehlt.map(({kind, datum}) => ({kind, datum})), summe_cent: v.summe_cent, preise: gewaehlt, konto_stand: v.konto_stand}});
   const sicherNichtGesendet = !r.ok && r.status >= 400 && r.status < 500 && !r.daten.gebucht;
@@ -455,9 +473,10 @@ function ergebnisListe(titel, liste, klasse) {
 }
 
 function ergebnisZeigen(e) {
+  const ab = e.aktion === "abbestellen";  // bei einer Abbestellung heißt „nicht gebucht“: das Essen ist weiterhin bestellt
   fensterOeffnen("Ergebnis",
-    ergebnisListe("Von MensaMax bestätigt", e.gebucht, "gut"),
-    ergebnisListe("Nicht gebucht", e.nicht_gebucht, "schlecht"),
+    ergebnisListe(ab ? "Abbestellung von MensaMax bestätigt" : "Von MensaMax bestätigt", e.gebucht, "gut"),
+    ergebnisListe(ab ? "Abbestellung fehlgeschlagen – das Essen ist weiterhin bestellt" : "Nicht gebucht", e.nicht_gebucht, "schlecht"),
     ergebnisListe("Unklar – bitte in MensaMax prüfen", e.unklar, ""),
     el("p", {}, "Summe: " + euro(e.summe_cent)),
     el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
@@ -587,7 +606,15 @@ async function ansichtAutomatik(ziel, gespeichert = null) {
   const ein = el("input", {type: "checkbox", id: "auto-ein", checked: a.ein});
   const wochen = el("input", {type: "number", id: "auto-wochen", min: 1, max: 8, value: a.wochen_voraus});
   const preis = el("input", {type: "number", id: "auto-preis", min: 0.5, max: 20, step: 0.1, value: a.preis_max_cent ? (a.preis_max_cent / 100).toFixed(2) : ""});
+  let speichertGerade = false;
   const speichern = async () => {
+    if (speichertGerade) return;  // nie zwei Speicheranfragen gleichzeitig: eine ältere dürfte sonst die jüngere überschreiben
+    speichertGerade = true;
+    const felder = [ein, wochen, preis, $("#auto-speichern")];
+    for (const f of felder) f.disabled = true;
+    try { await speichernAusfuehren(); } finally { for (const f of felder) f.disabled = false; speichertGerade = false; }
+  };
+  const speichernAusfuehren = async () => {
     const eingabe = {ein: ein.checked, wochen_voraus: Number(wochen.value),
       preis_max_cent: preis.value ? Math.round(Number(preis.value.replace(",", ".")) * 100) : null};
     const s = await api("PUT", "automatik", eingabe);
