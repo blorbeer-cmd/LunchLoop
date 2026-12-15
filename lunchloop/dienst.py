@@ -172,6 +172,8 @@ class Dienst:
         self._auto_sperre = threading.Lock()
         self._auto: dict = {"laeuft": False, "ziel": None, "versuche": {}, "naechster_versuch": None, "meldung": None}
         self._hintergrund: threading.Thread | None = None
+        self.melden = None  # optional: Funktion(text) für Windows-Benachrichtigungen nach Automatik-Läufen der laufenden App
+        self._letzte_meldung: str | None = None
         self._beenden = threading.Event()
         self._automatik_wartet_laden()
 
@@ -1234,12 +1236,27 @@ class Dienst:
             while not self._beenden.wait(intervall):
                 for schritt in (self.buchungen_klaeren, self.automatik_pruefen, self.update_pruefen):
                     try:
-                        schritt()
+                        ergebnis = schritt()
                     except Exception:  # noqa: BLE001 - der nächste Durchgang versucht es erneut
                         continue
+                    if schritt == self.automatik_pruefen:
+                        self._automatik_gemeldet(ergebnis)
 
         self._hintergrund = threading.Thread(target=lauf, daemon=True, name="lunchloop-hintergrund")
         self._hintergrund.start()
+
+    def _automatik_gemeldet(self, ergebnis: str | None) -> None:
+        """Meldet das Ergebnis eines Automatik-Laufs der laufenden App (einmal je Änderung: „pausiert“ oder „später“ wiederholen sich jede Minute)."""
+        if ergebnis in ("fertig", "pause", "spaeter"):
+            if ergebnis == self._letzte_meldung or self.melden is None:
+                return
+            self._letzte_meldung = None if ergebnis == "fertig" else ergebnis
+            try:
+                self.melden(ergebnis)
+            except Exception:  # noqa: BLE001 - eine fehlgeschlagene Benachrichtigung stört die Automatik nie
+                pass
+        elif ergebnis is None and not automatik_modul.pause_grund(self.speicher):
+            self._letzte_meldung = None
 
     def hintergrund_beenden(self) -> None:
         self._beenden.set()

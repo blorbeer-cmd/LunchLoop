@@ -21,6 +21,13 @@ $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershe
 """
 
 
+TEXTE = {
+    "fertig": "Die Automatik hat die Wochenbestellung abgearbeitet. Das Ergebnis steht in LunchLoop unter „Automatik“.",
+    "pause": "Mensahaus hat seine Seite geändert oder die Automatik ist pausiert. Bestellen ist angehalten – bitte LunchLoop öffnen.",
+    "spaeter": "Nicht alles konnte bestellt oder bestätigt werden. LunchLoop versucht es später noch einmal; bitte bei Gelegenheit nachsehen.",
+}
+
+
 def befehl() -> list[str]:
     """PowerShell-Aufruf. Titel und Text gehen nur über Umgebungsvariablen, nie in die Skriptzeile (keine Einschleusung)."""
     kodiert = base64.b64encode(SKRIPT.encode("utf-16-le")).decode("ascii")

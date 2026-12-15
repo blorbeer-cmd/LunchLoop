@@ -76,6 +76,8 @@ class Aufgabenplanung(unittest.TestCase):
         self.assertIsNotNone(wurzel.find(".//t:Monday", ns))
         self.assertTrue(wurzel.find(".//t:StartBoundary", ns).text.endswith("06:30:00"))
         self.assertEqual(wurzel.find(".//t:StartWhenAvailable", ns).text, "true")
+        # Ein Zeitlimit würde eine während des Laufs geöffnete Oberfläche nach der Frist beenden
+        self.assertEqual(wurzel.find(".//t:ExecutionTimeLimit", ns).text, "PT0S")
         self.assertEqual(wurzel.find(".//t:RunLevel", ns).text, "LeastPrivilege")
         self.assertEqual(wurzel.find(".//t:MultipleInstancesPolicy", ns).text, "IgnoreNew")
         self.assertEqual(wurzel.find(".//t:Command", ns).text, r"C:\Users\A & B\py\pythonw.exe")  # Sonderzeichen sind maskiert
@@ -173,6 +175,21 @@ class DienstPaket(unittest.TestCase):
         self.dienst.update_fn = lambda: None
         self.dienst.update_pruefen()
         self.assertEqual(self.dienst.status()["update"], self.gefunden)
+
+    def test_automatiklaeufe_der_laufenden_app_werden_einmal_je_aenderung_gemeldet(self):
+        gemeldet = []
+        self.dienst.melden = gemeldet.append
+        for ergebnis in ("pause", "pause", "pause", "fertig", "spaeter", "spaeter", "fertig"):
+            self.dienst._automatik_gemeldet(ergebnis)
+        self.assertEqual(gemeldet, ["pause", "fertig", "spaeter", "fertig"])  # die Wiederholungen jede Minute melden nichts erneut
+
+    def test_fehler_der_benachrichtigung_stoeren_die_automatik_nicht(self):
+        def kaputt(_):
+            raise OSError("keine Benachrichtigung")
+        self.dienst.melden = kaputt
+        self.dienst._automatik_gemeldet("fertig")  # kein Fehler nach außen
+        self.dienst.melden = None
+        self.dienst._automatik_gemeldet("fertig")
 
     def test_manipulierte_adresse_im_speicher_wird_nicht_angezeigt(self):
         self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": "https://boese.example/"})
@@ -290,7 +307,10 @@ class Aufruf(unittest.TestCase):
             def redirect_request(self, *a, **k):
                 return None
 
+        dienste = []
+
         def lauf(dienst):
+            dienste.append(dienst)
             adresse = (Path(os.environ["LUNCHLOOP_DATEN"]) / start.ADRESSDATEI).read_text(encoding="utf-8")
             try:
                 urllib.request.build_opener(KeinFolgen).open(adresse, timeout=5)
@@ -298,6 +318,7 @@ class Aufruf(unittest.TestCase):
                 pass  # 303 mit Cookie ist die erwartete Antwort
         warten, uebrig = self._hintergrundstart(lauf)
         self.assertEqual(warten, [True])  # wie ein normaler Start: es wartet weiter, bis es beendet wird
+        self.assertIsNotNone(dienste[0].melden)  # und meldet weitere Automatik-Läufe per Windows-Benachrichtigung
         self.assertFalse(uebrig)  # beim Beenden ist die Adresse wieder weg
 
     def test_fremde_adresse_in_der_datei_wird_nie_geoeffnet(self):
