@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+import unittest.mock
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from http import HTTPStatus
@@ -83,6 +84,33 @@ class Aufgabenplanung(unittest.TestCase):
         self.assertEqual(wurzel.find(".//t:Command", ns).text, r"C:\Users\A & B\py\pythonw.exe")  # Sonderzeichen sind maskiert
         # Ohne Arbeitsordner findet `-m lunchloop` das Paket im Installer nicht (es liegt in <Ziel>\app, nicht in der Python-Umgebung)
         self.assertEqual(wurzel.find(".//t:WorkingDirectory", ns).text, r"C:\Users\A & B\app")
+
+    def test_montagsstart_wird_stuendlich_wiederholt_falls_die_berliner_faelligkeit_spaeter_liegt(self):
+        wurzel = ET.fromstring(aufgabe.xml("pythonw.exe", "-m lunchloop --hintergrund", r"C:\app"))
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        trigger = wurzel.find(".//t:CalendarTrigger", ns)
+        self.assertEqual([k.tag.split("}")[1] for k in trigger][:2], ["Repetition", "StartBoundary"])  # Reihenfolge laut Schema
+        self.assertEqual(trigger.find("t:Repetition/t:Interval", ns).text, "PT1H")
+        self.assertEqual(trigger.find("t:Repetition/t:Duration", ns).text, "PT12H")
+
+    def test_aufgabenname_gilt_je_windows_benutzer(self):
+        with patch.dict(os.environ, {"USERNAME": "Anna"}):
+            self.assertEqual(aufgabe.name(), "LunchLoop Automatik Anna")
+        with patch.dict(os.environ, {"USERNAME": 'A/B:C*'}):
+            self.assertEqual(aufgabe.name(), "LunchLoop Automatik A_B_C_")
+        with patch.dict(os.environ, {"USERNAME": ""}):
+            self.assertEqual(aufgabe.name(), "LunchLoop Automatik")
+
+    def test_schtasks_nutzt_den_benutzernamen_der_aufgabe(self):
+        with patch.dict(os.environ, {"USERNAME": "Anna"}), patch.object(aufgabe, "windows", return_value=True), \
+                patch.object(aufgabe.subprocess, "run") as lauf:
+            lauf.return_value.returncode = 0
+            aufgabe.einrichten("python.exe")
+            aufgabe.entfernen()
+            aufgabe.vorhanden()
+        for aufruf in lauf.call_args_list:
+            liste = aufruf.args[0]
+            self.assertEqual(liste[liste.index("/TN") + 1], "LunchLoop Automatik Anna")
 
     def test_arbeitsordner_ist_der_app_ordner_neben_dem_python(self):
         self.assertEqual(aufgabe.arbeitsordner(r"C:\Users\A\AppData\Local\Programs\LunchLoop\python\python.exe"),
@@ -308,6 +336,9 @@ class Aufruf(unittest.TestCase):
         self.assertEqual(e.exception.code, 0)
         offen.assert_called_once_with("http://127.0.0.1:4711/?token=abc")
 
+    def setUp(self):
+        self.abfragen = unittest.mock.Mock(return_value=None)  # nie echtes Netz
+
     def _hintergrundstart(self, lauf):
         """main(["--hintergrund"]) mit echtem Dienst und Server im Testordner; `lauf` ersetzt den eigentlichen Hintergrundlauf."""
         warten = []
@@ -318,7 +349,8 @@ class Aufruf(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as ordner, patch.dict(os.environ, {"LUNCHLOOP_DATEN": ordner}):
             with patch.object(start.geheim, "standard", geheim.Speicherintern), patch.object(start, "hintergrund_lauf", lauf), \
-                    patch.object(start.benachrichtigung, "zeigen"), patch.object(start, "_dauerhaft_warten", ende):
+                    patch.object(start.benachrichtigung, "zeigen"), patch.object(start, "_dauerhaft_warten", ende), \
+                    patch.object(update, "abrufen", self.abfragen):
                 start.main(["--hintergrund"])
             uebrig = (Path(ordner) / start.ADRESSDATEI).exists()
         return warten, uebrig
@@ -353,6 +385,18 @@ class Aufruf(unittest.TestCase):
         self.assertEqual(warten, [True])  # wie ein normaler Start: es wartet weiter, bis es beendet wird
         self.assertIsNotNone(dienste[0].melden)  # und meldet weitere Automatik-Läufe per Windows-Benachrichtigung
         self.assertFalse(uebrig)  # beim Beenden ist die Adresse wieder weg
+
+    def test_faellige_updatepruefung_laeuft_schon_beim_hintergrundstart(self):
+        reihenfolge = []
+        self.abfragen.side_effect = lambda: reihenfolge.append("update")
+        self._hintergrundstart(lambda dienst: reihenfolge.append("lauf"))
+        self.assertEqual(reihenfolge, ["update", "lauf"])  # vor dem Lauf, nicht erst nach der ersten Minute
+
+    def test_fehler_der_updatepruefung_verhindert_den_start_nicht(self):
+        self.abfragen.side_effect = RuntimeError("kein Netz")
+        gelaufen = []
+        self._hintergrundstart(lambda dienst: gelaufen.append(True))
+        self.assertEqual(gelaufen, [True])
 
     def test_fremde_adresse_in_der_datei_wird_nie_geoeffnet(self):
         with tempfile.TemporaryDirectory() as ordner:

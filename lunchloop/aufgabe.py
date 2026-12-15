@@ -2,7 +2,7 @@
 """Kein Zeitlimit der Aufgabe (PT0S): Öffnet die Familie die Oberfläche während eines Hintergrundlaufs, bleibt dieser Prozess als normales LunchLoop
 bestehen und darf nicht nach einer Stunde beendet werden; ein reiner Hintergrundlauf begrenzt sich selbst (`HINTERGRUND_MAX`).
 
-Aufgabe „LunchLoop Automatik“: montags 6:30 Uhr und bei jeder Anmeldung. Sie startet LunchLoop ohne Fenster (`--hintergrund`); läuft
+Aufgabe „LunchLoop Automatik <Benutzer>“: montags 6:30 Uhr (Ortszeit des PCs; stündlich wiederholt, falls die Berliner Fälligkeit später liegt) und bei jeder Anmeldung. Sie startet LunchLoop ohne Fenster (`--hintergrund`); läuft
 LunchLoop schon, tut der Zweitstart nichts. „Sobald wie möglich nach einem verpassten Start“ holt eine ausgeschaltete Woche nach."""
 
 import os
@@ -11,7 +11,13 @@ import tempfile
 from pathlib import Path, PureWindowsPath
 from xml.sax.saxutils import escape
 
-NAME = "LunchLoop Automatik"
+BASISNAME = "LunchLoop Automatik"
+
+
+def name() -> str:
+    """Aufgabenname je Windows-Benutzer: Die Aufgabenplanung kennt Namen rechnerweit, mehrere Konten am selben PC dürfen sich nicht überschreiben."""
+    benutzer = "".join(z if z not in '\\/:*?"<>|' else "_" for z in os.environ.get("USERNAME", "").strip())
+    return f"{BASISNAME} {benutzer}" if benutzer else BASISNAME
 
 
 def windows() -> bool:
@@ -25,6 +31,7 @@ def xml(programm: str, argumente: str, arbeitsordner: str) -> str:
   <RegistrationInfo><Description>Bestellt das Kita-Essen automatisch (LunchLoop). Läuft ohne Fenster.</Description></RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
+      <Repetition><Interval>PT1H</Interval><Duration>PT12H</Duration><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
       <StartBoundary>2026-01-05T06:30:00</StartBoundary>
       <Enabled>true</Enabled>
       <ScheduleByWeek><DaysOfWeek><Monday /></DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>
@@ -73,12 +80,12 @@ def einrichten(python_exe: str) -> bool:
     with tempfile.TemporaryDirectory() as ordner:
         datei = Path(ordner) / "aufgabe.xml"
         datei.write_text(xml(programm, argumente, arbeitsordner(python_exe)), encoding="utf-16")
-        return _schtasks("/Create", "/TN", NAME, "/XML", str(datei), "/F")
+        return _schtasks("/Create", "/TN", name(), "/XML", str(datei), "/F")
 
 
 def entfernen() -> bool:
-    return windows() and _schtasks("/Delete", "/TN", NAME, "/F")
+    return windows() and _schtasks("/Delete", "/TN", name(), "/F")
 
 
 def vorhanden() -> bool:
-    return windows() and _schtasks("/Query", "/TN", NAME)
+    return windows() and _schtasks("/Query", "/TN", name())

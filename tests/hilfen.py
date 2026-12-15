@@ -10,9 +10,9 @@ from datetime import date, timedelta
 from lunchloop import mensamax
 
 try:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 except ImportError:  # pragma: no cover - abhängig von der Umgebung
-    sync_playwright = None
+    expect = sync_playwright = None
 
 # In der CI sind Playwright und Microsoft Edge Pflicht; lokal werden Browsertests ohne sie übersprungen.
 PFLICHT = os.environ.get("LUNCHLOOP_UI_PFLICHT") == "1"

@@ -895,3 +895,18 @@ class Vierzehnte(DienstBasis):
         self.assertEqual(ergebnisse[-1], "aufgegeben")  # nie „fertig“: bestellt wurde nichts
         self.assertEqual(ergebnisse[:-1], ["spaeter"] * (len(ergebnisse) - 1))
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_bleibt_der_mensamax_stand_in_allen_versuchen_unbekannt_heisst_das_ergebnis_aufgegeben(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ergebnisse = []
+        with patch.object(abruf, "mensamax_abrufen", return_value=["Anna: Stand unbekannt (MensaMax nicht lesbar)"]):
+            for _ in range(automatik_modul.VERSUCHE + 1):
+                self.dienst._auto["naechster_versuch"] = None
+                ergebnis = self.dienst.automatik_pruefen()
+                ergebnisse.append(ergebnis)
+                if ergebnis != "spaeter":
+                    break
+        self.assertEqual(ergebnisse, ["spaeter"] * (automatik_modul.VERSUCHE - 1) + ["aufgegeben"])  # nie „fertig“ ohne gesendete Bestellung
+        self.assertEqual(self.anbieter.gesendet, [])
