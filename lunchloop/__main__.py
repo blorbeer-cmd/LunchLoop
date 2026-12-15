@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from . import aufgabe, benachrichtigung, fenster, geheim, server
+from . import automatik as automatik_modul
 from .dienst import Dienst
 
 
@@ -67,7 +68,8 @@ def startmeldung(port: int) -> str:
     return f"LunchLoop läuft nur auf diesem PC (Port {port}). Es öffnet sich ein Fenster; Strg+C beendet LunchLoop."
 
 
-HINTERGRUND_MAX = 50 * 60  # Sekunden: so lange wartet ein Hintergrundlauf auf einen späteren Versuch (danach endet er, außer die Oberfläche ist offen)
+# Sekunden: so lange wartet ein Hintergrundlauf auf die geplanten Wiederholungen (alle Versuche samt Pausen plus Reserve; danach endet er, außer die Oberfläche ist offen)
+HINTERGRUND_MAX = int(automatik_modul.PAUSE.total_seconds()) * automatik_modul.VERSUCHE + 15 * 60
 HINTERGRUND_TAKT = 30
 
 
@@ -95,6 +97,8 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
         warten(takt)
     if dienst.speicher.seitencheck_laden() or ergebnis == "pause":
         return benachrichtigung.TEXTE["pause"]
+    if ergebnis == "aufgegeben":
+        return benachrichtigung.TEXTE["aufgegeben"]
     if ergebnis == "fertig":
         return benachrichtigung.TEXTE["fertig"]
     if ergebnis in ("spaeter", "fehler") or dienst.speicher.buchungen(nur_offen=True) or dienst.automatik_naechster_versuch() is not None:

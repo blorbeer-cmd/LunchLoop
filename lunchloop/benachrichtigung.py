@@ -23,6 +23,7 @@ $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershe
 
 TEXTE = {
     "fertig": "Die Automatik hat die Wochenbestellung abgearbeitet. Das Ergebnis steht in LunchLoop unter „Automatik“.",
+    "aufgegeben": "Die Automatik konnte nichts bestellen (MensaMax nicht erreichbar oder Anmeldung fehlgeschlagen). Bitte in LunchLoop selbst bestellen.",
     "pause": "Mensahaus hat seine Seite geändert oder die Automatik ist pausiert. Bestellen ist angehalten – bitte LunchLoop öffnen.",
     "spaeter": "Nicht alles konnte bestellt oder bestätigt werden. LunchLoop versucht es später noch einmal; bitte bei Gelegenheit nachsehen.",
 }

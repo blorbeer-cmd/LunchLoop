@@ -945,8 +945,8 @@ class Dienst:
         return bool(marke.get("abgeschlossen")) or any(b["gesendet"] for b in self.speicher.buchungen(marke.get("kennung")))
 
     def automatik_pruefen(self) -> str | None:
-        """Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah ("fertig", "spaeter",
-        "aus", "pause") oder None, wenn nichts zu tun war."""
+        """Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah ("fertig", "aufgegeben" =
+        nach dem letzten Versuch nichts bestellt, "spaeter", "aus", "pause") oder None, wenn nichts zu tun war."""
         self.automatik_nachholen()
         einst = self.automatik
         jetzt = self.jetzt()
@@ -964,10 +964,13 @@ class Dienst:
                 return None
             self._auto.update(laeuft=True, ziel=ziel)
         try:
-            return self._automatik_lauf(ziel, kennung, jetzt)
+            ergebnis = self._automatik_lauf(ziel, kennung, jetzt)
         finally:
             with self._auto_sperre:
                 self._auto.update(laeuft=False, ziel=None)
+        with self._auto_sperre:
+            aufgegeben = self._auto.pop("aufgegeben", False)
+        return "aufgegeben" if aufgegeben and ergebnis == "fertig" else ergebnis
 
     def automatik_naechster_versuch(self) -> datetime | None:
         """Zeitpunkt des geplanten späteren Versuchs der Automatik (nach einem vorübergehenden Fehler) oder None."""
@@ -1023,6 +1026,8 @@ class Dienst:
                     "schon_bestellt": 0, "ohne_essen": 0, "ohne_preis": 0, "fehler": f"{text} Es wurde nichts bestellt."}
             self.speicher.bestellanfrage_speichern(kennung, leer, self.jetzt())
             self.speicher.protokollieren("automatik", kennung, False, text, self.jetzt())
+            with self._auto_sperre:
+                self._auto["aufgegeben"] = True  # automatik_pruefen meldet das als „aufgegeben“ (die Benachrichtigung darf es nicht als Erfolg zeigen)
             return abschliessen()
 
         try:
@@ -1247,10 +1252,10 @@ class Dienst:
 
     def _automatik_gemeldet(self, ergebnis: str | None) -> None:
         """Meldet das Ergebnis eines Automatik-Laufs der laufenden App (einmal je Änderung: „pausiert“ oder „später“ wiederholen sich jede Minute)."""
-        if ergebnis in ("fertig", "pause", "spaeter"):
+        if ergebnis in ("fertig", "aufgegeben", "pause", "spaeter"):
             if ergebnis == self._letzte_meldung or self.melden is None:
                 return
-            self._letzte_meldung = None if ergebnis == "fertig" else ergebnis
+            self._letzte_meldung = None if ergebnis in ("fertig", "aufgegeben") else ergebnis
             try:
                 self.melden(ergebnis)
             except Exception:  # noqa: BLE001 - eine fehlgeschlagene Benachrichtigung stört die Automatik nie

@@ -877,3 +877,21 @@ class Dreizehnte(DienstBasis):
         self.assertEqual([a["id"] for a in liste], ["auftrag-liste-01"])
         self.assertEqual(liste[0]["status"], "fertig")
         self.assertIn("ergebnis", liste[0])
+
+
+class Vierzehnte(DienstBasis):
+    def test_nach_dem_letzten_fehlgeschlagenen_versuch_heisst_das_ergebnis_aufgegeben(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ergebnisse = []
+        with patch.object(abruf, "playwright_pruefen", side_effect=abruf.AbrufFehler("Playwright fehlt.")):
+            for _ in range(automatik_modul.VERSUCHE + 1):
+                self.dienst._auto["naechster_versuch"] = None
+                ergebnis = self.dienst.automatik_pruefen()
+                ergebnisse.append(ergebnis)
+                if ergebnis != "spaeter":
+                    break
+        self.assertEqual(ergebnisse[-1], "aufgegeben")  # nie „fertig“: bestellt wurde nichts
+        self.assertEqual(ergebnisse[:-1], ["spaeter"] * (len(ergebnisse) - 1))
+        self.assertEqual(self.anbieter.gesendet, [])

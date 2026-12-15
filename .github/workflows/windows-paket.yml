@@ -6,6 +6,10 @@ on:
   pull_request:
     paths:
       - "installer/**"
+      - "lunchloop/**"
+      - "tests/test_geheim.py"
+      - "tests/test_start.py"
+      - "tests/test_windows_paket.py"
       - "scripts/windows_bauen.py"
       - "requirements.txt"
       - ".github/workflows/windows-paket.yml"
@@ -34,8 +38,6 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python -m unittest tests.test_geheim tests.test_windows_paket tests.test_start
-      - name: Paket bauen
-        run: python scripts/windows_bauen.py
       - name: Version bestimmen
         id: version
         shell: bash
@@ -43,6 +45,8 @@ jobs:
           wert=0.0.0
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then wert="${GITHUB_REF_NAME#v}"; fi
           echo "wert=$wert" >> "$GITHUB_OUTPUT"
+      - name: Paket bauen
+        run: python scripts/windows_bauen.py --version ${{ steps.version.outputs.wert }}
       - name: Installer bauen
         shell: pwsh
         run: |
@@ -55,8 +59,9 @@ jobs:
         run: |
           $ziel = Join-Path $env:RUNNER_TEMP "LunchLoopTest"
           Start-Process -FilePath build\LunchLoop-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$ziel" -Wait
-          & "$ziel\python\python.exe" -c "import lunchloop, win32cred; print('installiert', lunchloop.__version__)"
+          $installiert = & "$ziel\python\python.exe" -c "import lunchloop, win32cred; print(lunchloop.__version__)"
           if ($LASTEXITCODE -ne 0) { throw "Start nach der Installation fehlgeschlagen" }
+          if ($installiert -ne "${{ steps.version.outputs.wert }}") { throw "Falsche Version im Paket: $installiert" }
           schtasks /Query /TN "LunchLoop Automatik"
           if ($LASTEXITCODE -ne 0) { throw "Aufgabenplanung wurde nicht eingerichtet" }
           # Die Aufgabe wirklich starten: Läuft `-m lunchloop --hintergrund` aus dem installierten Paket, legt es seine Sperrdatei an
