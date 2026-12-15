@@ -4,7 +4,7 @@
 const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt"};
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
 const WOCHENTAGE_ALLE = [...WOCHENTAGE, ["sa", "Sa"], ["so", "So"]];  // Kinderformular: ein gespeicherter Sa/So bleibt sichtbar und änderbar
-const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, automatikSpeichert: false, zrTage: null};
+const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, automatikSpeichert: false, zrTage: null, erststartGezeigt: false};
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, eigenschaften = {}, ...kinder) {
@@ -113,7 +113,10 @@ async function statusLaden() {
 async function statusAnwenden(nr) {
   const r = await api("GET", "status");
   if (nr !== zustand.statusNr) return null;
-  if (r.ok) { zustand.status = r.daten; bannerZeigen(r.daten); abrufstandZeigen(r.daten.abruf); document.body.classList.remove("ohneverbindung"); }
+  if (r.ok) {
+    zustand.status = r.daten; bannerZeigen(r.daten); abrufstandZeigen(r.daten.abruf); updateZeigen(r.daten.update); erststartZeigen(r.daten);
+    document.body.classList.remove("ohneverbindung");
+  }
   else {
     // Keine Verbindung oder Fehler: sichtbare Essenszeilen gelten nicht mehr als aktuell.
     const b = $("#banner");
@@ -123,6 +126,32 @@ async function statusAnwenden(nr) {
     document.body.classList.add("ohneverbindung");
   }
   return r.ok;
+}
+
+/* --- Update-Hinweis und Hinweis beim ersten Start ------------------------------------------------------------------ */
+function updateZeigen(u) {
+  const p = $("#update-hinweis");
+  p.hidden = !u;
+  if (!u) { p.replaceChildren(); return; }
+  // Nur eine Adresse von github.com/blorbeer-cmd/LunchLoop (der Dienst prüft sie); installiert wird nie von selbst.
+  p.replaceChildren(`Neue Version ${u.version} verfügbar. `, el("a", {href: u.adresse, target: "_blank", rel: "noopener noreferrer"}, "Zur Download-Seite"));
+}
+
+function erststartZeigen(status) {
+  if (!status.erststart || zustand.erststartGezeigt) return;
+  zustand.erststartGezeigt = true;  // einmal je Seitenaufruf; bis „Verstanden“ gedrückt ist, erscheint er beim nächsten Start wieder
+  const f = fensterOeffnen("Bevor es losgeht",
+    el("p", {}, "LunchLoop ist ein kostenloses, privates Hilfsmittel von einer Familie für andere Familien. Es gehört nicht zu Mensahaus oder MensaMax."),
+    el("ul", {}, [
+      "LunchLoop bestellt und bestellt ab nur in dem Umfang, den du bestätigst, und bei eingeschalteter Automatik jede Woche selbst – im Namen deines MensaMax-Kontos.",
+      "Es gibt keine Gewähr. Bitte prüfe wichtige Bestellungen in MensaMax. Für Fehlbuchungen übernimmt der Entwickler keine Verantwortung.",
+      "Kennwörter liegen nur im Windows-Anmeldespeicher dieses PCs. LunchLoop spricht nur mit Mensahaus und fragt einmal am Tag bei GitHub nach einer neuen Version; sonst gehen keine Daten weg.",
+      "Frage bitte vorher bei deiner Kita oder deinem Träger nach, ob automatisches Bestellen in Ordnung ist.",
+    ].map((t) => el("li", {}, t))),
+    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf haupt", type: "button", id: "erststart-ok", onclick: async () => {
+      const r = await api("POST", "erststart", {});
+      if (r.ok) { zustand.status.erststart = false; f.close(); }
+    }}, "Verstanden")));
 }
 
 /* --- Fenster ------------------------------------------------------------------------------------------------------ */

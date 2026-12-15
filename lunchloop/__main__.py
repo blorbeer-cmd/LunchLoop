@@ -1,12 +1,14 @@
-# Neu für LunchLoop (Etappe 4b): Start der lokalen Oberfläche. Installer, Aufgabenplanung und Edge-App-Fenster folgen in Etappe 5.
-"""Startet LunchLoop: lokaler Dienst auf 127.0.0.1 und Oberfläche im Standardbrowser. Beenden mit Strg+C."""
+# Neu für LunchLoop (Etappe 4b/5): Start der lokalen Oberfläche (Edge-App-Fenster), Hintergrundlauf der Automatik, Aufgabenplanung.
+"""Startet LunchLoop. `python -m lunchloop`: Dienst auf 127.0.0.1 und Oberfläche im Edge-App-Fenster (sonst Standardbrowser).
+`--hintergrund`: ohne Fenster die Automatik abarbeiten und beenden (Aufgabenplanung). `--aufgabe einrichten|entfernen`."""
 
 import os
+import sys
 import threading
-import webbrowser
+import time
 from pathlib import Path
 
-from . import geheim, server
+from . import aufgabe, benachrichtigung, fenster, geheim, server
 from .dienst import Dienst
 
 
@@ -41,20 +43,72 @@ def ordner_sperren(ordner: Path):
 
 def startmeldung(port: int) -> str:
     """Text für die Konsole. Enthält nie das Sitzungstoken (Konsolen und Logs werden kopiert)."""
-    return f"LunchLoop läuft nur auf diesem PC (Port {port}). Es öffnet sich ein Browserfenster; Strg+C beendet LunchLoop."
+    return f"LunchLoop läuft nur auf diesem PC (Port {port}). Es öffnet sich ein Fenster; Strg+C beendet LunchLoop."
 
 
-def main() -> None:
+HINTERGRUND_MAX = 20 * 60  # Sekunden: so lange wartet ein Hintergrundlauf auf einen späteren Versuch
+HINTERGRUND_TAKT = 30
+
+
+def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: float = HINTERGRUND_TAKT, warten=time.sleep,
+                     uhr=time.monotonic) -> str | None:
+    """Arbeitet offene Buchungen und die fällige Automatik ab und endet, sobald nichts mehr wartet (oder nach `maximal` Sekunden).
+    Gibt den Text für die Benachrichtigung zurück, oder None, wenn es nichts zu melden gibt."""
+    ende = uhr() + maximal
+    ergebnis = None
+    while True:
+        try:
+            dienst.buchungen_klaeren()
+        except Exception:  # noqa: BLE001 - der nächste Durchgang versucht es erneut
+            pass
+        try:
+            gelaufen = dienst.automatik_pruefen()
+        except Exception:  # noqa: BLE001
+            gelaufen = "fehler"
+        ergebnis = gelaufen or ergebnis
+        wartet = gelaufen in ("spaeter", "fehler") or bool(dienst.speicher.buchungen(nur_offen=True))
+        if not wartet or uhr() >= ende:
+            break
+        warten(takt)
+    if dienst.speicher.seitencheck_laden():
+        return "Mensahaus hat seine Seite geändert. Bestellen ist pausiert – bitte LunchLoop öffnen."
+    if ergebnis == "fertig":
+        return "Die Automatik hat die Wochenbestellung abgearbeitet. Das Ergebnis steht in LunchLoop unter „Automatik“."
+    if ergebnis in ("spaeter", "fehler") or dienst.speicher.buchungen(nur_offen=True):
+        return "Nicht alles konnte bestellt oder bestätigt werden. Bitte LunchLoop öffnen und nachsehen."
+    if ergebnis == "pause":
+        return "Die Automatik ist pausiert. Bitte LunchLoop öffnen."
+    return None
+
+
+def main(argumente: list[str] | None = None) -> None:
+    argumente = sys.argv[1:] if argumente is None else argumente
+    if argumente[:1] == ["--aufgabe"] and argumente[1:2] in (["einrichten"], ["entfernen"]):
+        ok = aufgabe.einrichten(sys.executable) if argumente[1] == "einrichten" else aufgabe.entfernen()
+        raise SystemExit(0 if ok else 1)
+    hintergrund = argumente == ["--hintergrund"]
+    if argumente and not hintergrund:
+        raise SystemExit("Unbekannte Angabe. Erlaubt: --hintergrund oder --aufgabe einrichten|entfernen.")
     ordner = datenordner()
     try:
         sperre = ordner_sperren(ordner)
     except LaeuftBereits:
+        if hintergrund:  # die laufende App erledigt die Automatik selbst
+            raise SystemExit(0) from None
         raise SystemExit("LunchLoop läuft schon auf diesem PC. Bitte das vorhandene Fenster benutzen.") from None
     dienst = Dienst(ordner, geheim=geheim.standard())
+    if hintergrund:
+        try:
+            text = hintergrund_lauf(dienst)
+        finally:
+            sperre.close()
+        if text:
+            benachrichtigung.zeigen("LunchLoop", text)
+        return
     dienst.hintergrund_starten()
     http, app, _ = server.starten(dienst, port=int(os.environ.get("LUNCHLOOP_PORT", "0")))
     print(startmeldung(app.port))
-    webbrowser.open(app.startadresse())
+    fenster.oeffnen(app.startadresse())
     try:
         threading.Event().wait()
     except KeyboardInterrupt:

@@ -180,7 +180,7 @@ Jede Etappe ist ein eigener PR mit Tests gegen den Simulator. Insgesamt etwa M b
    und der Betreuer mit dem eigenen Konto bestellt hat.
 5. **Windows-Paket (M):** Installer, Edge-App-Fenster, Aufgabenplanung mit Nachholen,
    Benachrichtigungen, Update-Prüfung, Hinweis beim ersten Start. *Fertig, wenn* die App sich auf
-   einem frischen Windows ohne Python installieren lässt und die Automatik läuft.
+   einem frischen Windows ohne Python installieren lässt und die Automatik läuft. *Umgesetzt in PR (Etappe 5); der Test auf einem echten PC steht aus.*
 6. **Testgruppe (S):** 2 bis 3 Familien, Anleitung mit Bildern, Weg für Rückmeldungen. *Fertig,
    wenn* alle ohne Hilfe eingerichtet haben und eine Automatik-Woche fehlerfrei lief.
 7. **Handy im WLAN (S bis M):** Kopplung per QR-Code, Geräteliste mit Widerruf, Firewall-Hinweis.

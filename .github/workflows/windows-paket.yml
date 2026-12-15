@@ -1,0 +1,73 @@
+name: Windows-Paket
+
+# Baut den Installer (Inno Setup, eigenes Python) auf Windows und prüft ihn: Installation ohne Administratorrechte, Start, Aufgabenplanung.
+# Läuft bei Änderungen am Paket, auf Knopfdruck und bei einem Versions-Tag (v*); nur ein Tag legt ein Release an.
+on:
+  pull_request:
+    paths:
+      - "installer/**"
+      - "scripts/windows_bauen.py"
+      - "requirements.txt"
+      - ".github/workflows/windows-paket.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paket:
+    name: Installer bauen und prüfen
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write  # nur für das Release bei einem Tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Windows-Tests
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest tests.test_geheim tests.test_windows_paket tests.test_start
+      - name: Paket bauen
+        run: python scripts/windows_bauen.py
+      - name: Version bestimmen
+        id: version
+        shell: bash
+        run: |
+          wert=0.0.0
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then wert="${GITHUB_REF_NAME#v}"; fi
+          echo "wert=$wert" >> "$GITHUB_OUTPUT"
+      - name: Installer bauen
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DVersion=${{ steps.version.outputs.wert }}" installer\lunchloop.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
+      - name: Installation prüfen (ohne Administratorrechte)
+        shell: pwsh
+        run: |
+          $ziel = Join-Path $env:RUNNER_TEMP "LunchLoopTest"
+          Start-Process -FilePath build\LunchLoop-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$ziel" -Wait
+          & "$ziel\python\python.exe" -c "import lunchloop, win32cred; print('installiert', lunchloop.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "Start nach der Installation fehlgeschlagen" }
+          schtasks /Query /TN "LunchLoop Automatik"
+          if ($LASTEXITCODE -ne 0) { throw "Aufgabenplanung wurde nicht eingerichtet" }
+          & "$ziel\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+          schtasks /Query /TN "LunchLoop Automatik" 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "Aufgabenplanung wurde nicht entfernt" }
+      - name: Release anlegen
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notizen="Windows-Installer ohne Signatur. Windows kann beim ersten Start vor einem unbekannten Herausgeber warnen (siehe README)."
+          gh release create "$GITHUB_REF_NAME" build/LunchLoop-Setup.exe \
+            --title "LunchLoop $GITHUB_REF_NAME" --notes "$notizen" --verify-tag

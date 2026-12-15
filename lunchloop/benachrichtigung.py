@@ -1,0 +1,42 @@
+# Neu für LunchLoop (Etappe 5): Windows-Benachrichtigung ohne Zusatzpaket (PowerShell).
+"""Zeigt eine kurze Windows-Benachrichtigung. Auf anderen Systemen und bei Fehlern passiert nichts (die Meldung steht auch in der App)."""
+
+import base64
+import os
+import subprocess
+
+SKRIPT = r"""
+$ErrorActionPreference = 'Stop'
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$toast = $xml.CreateElement('toast'); $xml.AppendChild($toast) | Out-Null
+$visual = $xml.CreateElement('visual'); $toast.AppendChild($visual) | Out-Null
+$binding = $xml.CreateElement('binding'); $binding.SetAttribute('template', 'ToastGeneric'); $visual.AppendChild($binding) | Out-Null
+foreach ($wert in @($env:LUNCHLOOP_TITEL, $env:LUNCHLOOP_TEXT)) {
+  $t = $xml.CreateElement('text'); $t.InnerText = $wert; $binding.AppendChild($t) | Out-Null
+}
+$appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+"""
+
+
+def befehl() -> list[str]:
+    """PowerShell-Aufruf. Titel und Text gehen nur über Umgebungsvariablen, nie in die Skriptzeile (keine Einschleusung)."""
+    kodiert = base64.b64encode(SKRIPT.encode("utf-16-le")).decode("ascii")
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", kodiert]
+
+
+def windows() -> bool:
+    return os.name == "nt"
+
+
+def zeigen(titel: str, text: str) -> bool:
+    """True, wenn die Benachrichtigung abgeschickt wurde. Nie ein Fehler nach außen."""
+    if not windows():
+        return False
+    try:
+        umgebung = {**os.environ, "LUNCHLOOP_TITEL": titel[:100], "LUNCHLOOP_TEXT": text[:250]}
+        return subprocess.run(befehl(), env=umgebung, timeout=20, capture_output=True, check=False).returncode == 0  # noqa: S603
+    except (OSError, subprocess.SubprocessError):
+        return False
