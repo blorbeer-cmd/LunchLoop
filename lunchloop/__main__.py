@@ -73,10 +73,12 @@ HINTERGRUND_MAX = int(automatik_modul.PAUSE.total_seconds()) * automatik_modul.V
 HINTERGRUND_TAKT = 30
 
 
-def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: float = HINTERGRUND_TAKT, warten=time.sleep,
-                     uhr=time.monotonic) -> str | None:
-    """Arbeitet offene Buchungen und die fällige Automatik ab und endet, sobald nichts mehr wartet (oder nach `maximal` Sekunden).
-    Gibt den Text für die Benachrichtigung zurück, oder None, wenn es nichts zu melden gibt."""
+def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: float = HINTERGRUND_TAKT, warten=None,
+                     uhr=time.monotonic, beenden: threading.Event | None = None) -> str | None:
+    """Arbeitet offene Buchungen und die fällige Automatik ab und endet, sobald nichts mehr wartet (oder nach `maximal` Sekunden,
+    oder sofort nach „LunchLoop beenden“ in der Oberfläche: `beenden`). Gibt den Text für die Benachrichtigung zurück, oder None."""
+    if warten is None:
+        warten = beenden.wait if beenden is not None else time.sleep
     ende = uhr() + maximal
     ergebnis = None
     while True:
@@ -92,9 +94,11 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
         geplant = dienst.automatik_naechster_versuch()  # ein später geplanter Versuch (z. B. nach einem Abruffehler) hält den Lauf offen
         wartet = (gelaufen in ("spaeter", "fehler") or bool(dienst.speicher.buchungen(nur_offen=True))
                   or (geplant is not None and geplant > dienst.jetzt()))
-        if not wartet or uhr() >= ende:
+        if not wartet or uhr() >= ende or (beenden is not None and beenden.is_set()):
             break
         warten(takt)
+        if beenden is not None and beenden.is_set():
+            break
     if dienst.seitenfehler_neu():  # nur ein neuer Seitenfehler; ein schon gemeldeter erscheint bei späteren Starts nicht erneut
         return benachrichtigung.TEXTE["pause"]
     if ergebnis == "pause":
@@ -152,11 +156,11 @@ def main(argumente: list[str] | None = None) -> None:
     try:
         update_beim_start(dienst, hintergrund)
         if hintergrund:
-            text = hintergrund_lauf(dienst)
+            text = hintergrund_lauf(dienst, beenden=app.beenden)
             if text:
                 benachrichtigung.zeigen("LunchLoop", text)
-            if not app.geoeffnet:
-                return  # niemand hat die Oberfläche geöffnet: fertig
+            if not app.geoeffnet or app.beenden.is_set():
+                return  # niemand hat die Oberfläche geöffnet oder sie hat LunchLoop beendet: fertig
             # Die Familie hat die Oberfläche während des Laufs geöffnet: LunchLoop bleibt wie bei einem normalen Start bestehen.
         else:
             print(startmeldung(app.port))
