@@ -122,8 +122,11 @@ def update_beim_start(dienst, hintergrund: bool) -> None:
         threading.Thread(target=pruefen, name="update", daemon=True).start()
 
 
-def _dauerhaft_warten() -> None:
-    threading.Event().wait()  # bis Strg+C oder das Ende des Prozesses
+def _dauerhaft_warten(beenden: threading.Event) -> None:
+    """Bis „LunchLoop beenden“ in der Oberfläche, Strg+C oder das Ende des Prozesses. Das Schließen des Fensters beendet LunchLoop
+    nicht: Die Verknüpfung öffnet dann dasselbe LunchLoop wieder."""
+    while not beenden.wait(1):  # mit Zeitlimit, damit Strg+C auch unter Windows ankommt
+        pass
 
 
 def main(argumente: list[str] | None = None) -> None:
@@ -161,7 +164,7 @@ def main(argumente: list[str] | None = None) -> None:
         dienst.melden = lambda ergebnis: benachrichtigung.zeigen("LunchLoop", benachrichtigung.text(ergebnis, dienst.automatik_offen()))
         dienst.hintergrund_starten()
         try:
-            _dauerhaft_warten()
+            _dauerhaft_warten(app.beenden)
         except KeyboardInterrupt:
             pass
     finally:

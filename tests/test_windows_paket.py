@@ -420,7 +420,7 @@ class Aufruf(unittest.TestCase):
         """main(["--hintergrund"]) mit echtem Dienst und Server im Testordner; `lauf` ersetzt den eigentlichen Hintergrundlauf."""
         warten = []
 
-        def ende():
+        def ende(_beenden):
             warten.append(True)
             raise KeyboardInterrupt
 
@@ -431,6 +431,15 @@ class Aufruf(unittest.TestCase):
                 start.main(["--hintergrund"])
             uebrig = (Path(ordner) / start.ADRESSDATEI).exists()
         return warten, uebrig
+
+    def test_beenden_in_der_oberflaeche_beendet_das_warten(self):
+        import threading
+        beenden = threading.Event()
+        threading.Timer(0.2, beenden.set).start()
+        fertig = threading.Event()
+        faden = threading.Thread(target=lambda: (start._dauerhaft_warten(beenden), fertig.set()), daemon=True)
+        faden.start()
+        self.assertTrue(fertig.wait(5))
 
     def test_hintergrundlauf_stellt_die_oberflaeche_bereit_und_beendet_sich_ohne_nutzung(self):
         gesehen = []
