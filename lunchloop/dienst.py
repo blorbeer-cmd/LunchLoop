@@ -21,6 +21,7 @@ from http import HTTPStatus
 from . import abruf as abruf_modul
 from . import ansicht, automatik as automatik_modul, buchen as buchen_modul, einstellungen, geheim as geheim_modul, mensamax, regeln
 from . import speicher as speicher_modul
+from . import update as update_modul
 from .konto import KontoFehler, pruefen as konto_pruefen
 from .regeln import Einstellungen
 from .speicher import Speicher
@@ -148,8 +149,9 @@ def vorhandene_ids(speicher) -> set[str]:
 
 
 class Dienst:
-    def __init__(self, ordner, geheim: geheim_modul.Speicher | None = None, jetzt_fn=None, kanal="msedge", buchen_fn=None):
+    def __init__(self, ordner, geheim: geheim_modul.Speicher | None = None, jetzt_fn=None, kanal="msedge", buchen_fn=None, update_fn=None):
         self.ordner = ordner
+        self.update_fn = update_fn or update_modul.abrufen
         self.speicher = Speicher(ordner)
         self._geheim = geheim
         self.jetzt_fest = None
@@ -170,6 +172,8 @@ class Dienst:
         self._auto_sperre = threading.Lock()
         self._auto: dict = {"laeuft": False, "ziel": None, "versuche": {}, "naechster_versuch": None, "meldung": None}
         self._hintergrund: threading.Thread | None = None
+        self.melden = None  # optional: Funktion(text) für Windows-Benachrichtigungen nach Automatik-Läufen der laufenden App
+        self._letzte_meldung: str | None = None
         self._beenden = threading.Event()
         self._automatik_wartet_laden()
 
@@ -389,8 +393,36 @@ class Dienst:
         return {"kinder": self.kinder_json(), "seitencheck": pause, "hinweise": self.speicher.hinweise(),
                 "abruf": self.abruf_status()[1], "automatik": self.automatik_als_json(), "einstellungen": self.einstellungen_json(),
                 "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds"),
-                "darstellung": self.speicher.darstellung_laden(),
+                "darstellung": self.speicher.darstellung_laden(), "erststart": not self.erststart_gelesen(), "update": self.update_hinweis(),
                 "abrufbar_bis": (mensamax.montag(regeln.lokal(self.jetzt()).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)).isoformat()}
+
+    # --- Erster Start und Updates ---------------------------------------------------------------------------------
+    def erststart_gelesen(self) -> bool:
+        return bool((self.speicher.meta_json("erststart") or {}).get("gelesen"))
+
+    def erststart_quittieren(self) -> tuple[HTTPStatus, dict]:
+        self.speicher.meta_json_speichern("erststart", {"gelesen": True, "zeit": self.jetzt().isoformat(timespec="seconds")})
+        return antwort(HTTPStatus.OK, {"erststart": False})
+
+    def update_hinweis(self) -> dict | None:
+        """Neuere Version laut letzter Prüfung ({"version", "adresse"}) oder None."""
+        stand = self.speicher.meta_json("update") or {}
+        gefunden = stand.get("version")
+        if isinstance(gefunden, str) and update_modul.neuer(gefunden) and isinstance(stand.get("adresse"), str) \
+                and update_modul.ERLAUBT.match(stand["adresse"]):
+            return {"version": gefunden, "adresse": stand["adresse"]}
+        return None
+
+    def update_pruefen(self) -> None:
+        """Höchstens einmal am Tag nach einer neueren Version fragen (Fehler und Funde werden gemerkt; installiert wird nie von selbst)."""
+        stand = self.speicher.meta_json("update") or {}
+        jetzt = self.jetzt()
+        if not update_modul.faellig(stand.get("geprueft"), jetzt.replace(tzinfo=None)):
+            return
+        gefunden = self.update_fn() or {}
+        self.speicher.meta_json_speichern("update", {"geprueft": jetzt.replace(tzinfo=None).isoformat(timespec="seconds"),
+                                                     "version": gefunden.get("version") or stand.get("version"),
+                                                     "adresse": gefunden.get("adresse") or stand.get("adresse")})
 
     def darstellung_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
         wert = eingabe.get("wert") if isinstance(eingabe, dict) and set(eingabe) == {"wert"} else None
@@ -913,8 +945,8 @@ class Dienst:
         return bool(marke.get("abgeschlossen")) or any(b["gesendet"] for b in self.speicher.buchungen(marke.get("kennung")))
 
     def automatik_pruefen(self) -> str | None:
-        """Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah ("fertig", "spaeter",
-        "aus", "pause") oder None, wenn nichts zu tun war."""
+        """Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah ("fertig", "aufgegeben" =
+        nach dem letzten Versuch nichts bestellt, "spaeter", "aus", "pause") oder None, wenn nichts zu tun war."""
         self.automatik_nachholen()
         einst = self.automatik
         jetzt = self.jetzt()
@@ -932,10 +964,39 @@ class Dienst:
                 return None
             self._auto.update(laeuft=True, ziel=ziel)
         try:
-            return self._automatik_lauf(ziel, kennung, jetzt)
+            ergebnis = self._automatik_lauf(ziel, kennung, jetzt)
         finally:
             with self._auto_sperre:
                 self._auto.update(laeuft=False, ziel=None)
+        with self._auto_sperre:
+            aufgegeben = self._auto.pop("aufgegeben", False)
+        ergebnis = "aufgegeben" if aufgegeben and ergebnis == "fertig" else ergebnis
+        if ergebnis == "fertig":  # abgelehnte oder nicht bestätigte Bestellungen nennt die Benachrichtigung (automatik_offen)
+            offen = sum(1 for b in self.speicher.buchungen(kennung) if b["zustand"] != "bestaetigt")
+            with self._auto_sperre:
+                self._auto["offen"] = offen
+        return ergebnis
+
+    def automatik_offen(self) -> int:
+        """Zahl der Bestellungen des letzten abgeschlossenen Automatik-Laufs, die MensaMax abgelehnt oder nicht bestätigt hat."""
+        with self._auto_sperre:
+            return self._auto.get("offen", 0)
+
+    def seitenfehler_neu(self) -> bool:
+        """True genau einmal je gespeichertem Seitenfehler (über Neustarts hinweg): Ein unveränderter Fehler wird bei späteren Starts,
+        etwa der stündlichen Aufgabe, nicht erneut gemeldet. Ist die Seite wieder in Ordnung, wird die Marke gelöscht."""
+        fehler_ = self.speicher.seitencheck_laden()
+        marke = [fehler_.get("seit"), fehler_.get("text")] if fehler_ else None
+        gemeldet = (self.speicher.meta_json("seitenfehler_gemeldet") or {}).get("marke")
+        if marke == gemeldet:
+            return False
+        self.speicher.meta_json_speichern("seitenfehler_gemeldet", {"marke": marke})
+        return marke is not None
+
+    def automatik_naechster_versuch(self) -> datetime | None:
+        """Zeitpunkt des geplanten späteren Versuchs der Automatik (nach einem vorübergehenden Fehler) oder None."""
+        with self._auto_sperre:
+            return self._auto["naechster_versuch"]
 
     def automatik_nachholen(self) -> None:
         """Holt die Nachbereitung eines Laufs nach, der nach dem Senden abbrach (z. B. Neustart). Nichts wird erneut gesendet."""
@@ -986,6 +1047,8 @@ class Dienst:
                     "schon_bestellt": 0, "ohne_essen": 0, "ohne_preis": 0, "fehler": f"{text} Es wurde nichts bestellt."}
             self.speicher.bestellanfrage_speichern(kennung, leer, self.jetzt())
             self.speicher.protokollieren("automatik", kennung, False, text, self.jetzt())
+            with self._auto_sperre:
+                self._auto["aufgegeben"] = True  # automatik_pruefen meldet das als „aufgegeben“ (die Benachrichtigung darf es nicht als Erfolg zeigen)
             return abschliessen()
 
         try:
@@ -1002,7 +1065,8 @@ class Dienst:
             with self.browser_belegen():
                 konten_vorher = self.speicher.mensamax_stand()[0]  # die Zuordnungen, die der Abruf liest
                 meldungen = abruf_modul.mensamax_abrufen(self.speicher, geheim, self.jetzt(), self.kanal, [ziel], anbieter=anbieter)
-                if any("Stand unbekannt" in m for m in meldungen) and not letzter:
+                unbekannt = any("Stand unbekannt" in m for m in meldungen)
+                if unbekannt and not letzter:
                     return spaeter("MensaMax war beim Lesen der Zielwoche nicht vollständig lesbar.")
                 pause = automatik_modul.pause_grund(self.speicher)
                 if pause:  # die Seite hat sich geändert: nichts senden, ohne den Versuch zu verbrauchen
@@ -1092,6 +1156,9 @@ class Dienst:
                     leer = self.speicher.bestellanfrage_laden(kennung) or {}
                     self.speicher.bestellanfrage_ersetzen(kennung, {**leer, "wiederholen": True}, self.jetzt())  # diese Zielwoche bleibt später wiederholbar
                     return abschliessen(abgeschlossen=False)
+                if unbekannt:  # letzter Versuch, der Stand blieb unlesbar und nichts wurde gesendet: das ist kein „abgearbeitet“
+                    with self._auto_sperre:
+                        self._auto["aufgegeben"] = True
                 return abschliessen()
         return abschliessen()
 
@@ -1197,14 +1264,32 @@ class Dienst:
 
         def lauf() -> None:
             while not self._beenden.wait(intervall):
-                for schritt in (self.buchungen_klaeren, self.automatik_pruefen):
+                for schritt in (self.buchungen_klaeren, self.automatik_pruefen, self.update_pruefen):
                     try:
-                        schritt()
+                        ergebnis = schritt()
                     except Exception:  # noqa: BLE001 - der nächste Durchgang versucht es erneut
                         continue
+                    if schritt == self.automatik_pruefen:
+                        self._automatik_gemeldet(ergebnis)
 
         self._hintergrund = threading.Thread(target=lauf, daemon=True, name="lunchloop-hintergrund")
         self._hintergrund.start()
+
+    def _automatik_gemeldet(self, ergebnis: str | None) -> None:
+        """Meldet das Ergebnis eines Automatik-Laufs der laufenden App (einmal je Änderung: „pausiert“ oder „später“ wiederholen sich jede Minute)."""
+        if ergebnis in ("fertig", "aufgegeben", "pause", "spaeter"):
+            if ergebnis == self._letzte_meldung or self.melden is None:
+                return
+            if ergebnis == "pause" and not self.seitenfehler_neu():  # derselbe Seitenfehler wurde schon gemeldet (auch vor einem Neustart)
+                self._letzte_meldung = ergebnis
+                return
+            self._letzte_meldung = None if ergebnis in ("fertig", "aufgegeben") else ergebnis
+            try:
+                self.melden(ergebnis)
+            except Exception:  # noqa: BLE001 - eine fehlgeschlagene Benachrichtigung stört die Automatik nie
+                pass
+        elif ergebnis is None and not automatik_modul.pause_grund(self.speicher):
+            self._letzte_meldung = None
 
     def hintergrund_beenden(self) -> None:
         self._beenden.set()
