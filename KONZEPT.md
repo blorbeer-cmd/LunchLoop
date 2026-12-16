@@ -164,7 +164,9 @@ nächsten Abbestellen dieses Tages warnt die Vorschau und bietet „Trotzdem abb
 Einstellungen hinterlegt und vorbei ist). Erst danach antwortet LunchLoop „Ja“, nur beim Abbestellen, nur für die gewarnten Tage und
 nur bei genau diesem Wortlaut. Jede andere Rückfrage im Fenster der Seite, ein nicht eindeutiges Fenster oder eine offen gebliebene
 Rückfrage stoppt den ganzen Lauf wie eine unbekannte Bestätigungsfrage. Nach jedem Klick wartet LunchLoop bis zu 10 Sekunden auf den
-neuen Stand oder die Rückfrage.
+neuen Stand oder die Rückfrage. Dabei zählt erst die neu geladene Seite: MensaMax färbt die Zelle beim Klick sofort selbst um (rot beim
+Abbestellen), bevor der Server antwortet. LunchLoop markiert deshalb die Zelle vor dem Klick und wartet, wenn ein Neuladen beginnt,
+bis die alte Seite ersetzt ist, ebenso nach „Ja“ oder „Nein“ in der Rückfrage (Seitencode gelesen am 16.12.2026).
 
 **Bestellstand geändert:** Jeder Abruf wird mit dem letzten verglichen. Gemeldet wird, wenn ein
 bestelltes Essen nicht mehr bestellt ist, eine Woche „Keine Ausgabe“ zeigt oder sich ein Preis
