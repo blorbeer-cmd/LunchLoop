@@ -702,6 +702,7 @@ function beendenFragen() {
         $("#update-hinweis").hidden = true;
         $("#beenden").hidden = true;
         $(".navigation").hidden = true;
+        for (const knoten of document.querySelectorAll(".darstellung, .darstellung + .meldung")) knoten.hidden = true;  // kein Speichern mehr möglich
         $("#inhalt").replaceChildren(el("p", {klasse: "meldung gut", role: "status"},
           "LunchLoop ist beendet. Du kannst dieses Fenster schließen. Zum Öffnen wieder auf das LunchLoop-Symbol klicken."));
         window.close();  // klappt nur, wenn Edge es erlaubt; sonst bleibt der Hinweis stehen
@@ -799,6 +800,7 @@ function neuLaden() {
 }
 
 async function neuLadenEinmal() {
+  if (zustand.beendet) return;  // z. B. „Zurück“ nach dem Beenden: kein Verbindungsfehler, der Hinweis bleibt stehen
   const name = (location.hash.replace("#/", "") || "").split("/")[0];
   const ansicht = ANSICHTEN[name] ? name : (zustand.status && zustand.status.kinder.length ? "woche" : "kinder");
   for (const a of document.querySelectorAll(".navigation a")) {
