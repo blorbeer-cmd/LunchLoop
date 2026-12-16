@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen).
+# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -654,7 +654,7 @@ class Portal:
         elif tag in geklickt:
             teile.append(f"Der Klick auf „{geklickt[tag]}“ wurde ausgeführt.")
         if tag in rueckfrage_bestaetigt:
-            teile.append("homebase hat die Rückfrage von MensaMax bestätigt.")
+            teile.append("LunchLoop hat die Rückfrage von MensaMax bestätigt.")
         if tag in hinweise_vorher and hinweise_vorher[tag] is None:
             teile.append("Die Seite war vor dem Klick nicht lesbar, Hinweise danach wurden nicht verglichen.")
         elif tag in nachher_unlesbar:
@@ -662,14 +662,14 @@ class Portal:
         elif tag in sonstige_hinweise:
             teile.append("MensaMax zeigte nach dem Klick: " + "; ".join(f"„{t}“" for t in sonstige_hinweise[tag]) + " (nicht ausgewertet).")
         elif tag in geklickt:
-            teile.append("homebase fand danach kein neues Fenster und keinen neuen Hinweis (gelesen: schwebende Fenster, "
+            teile.append("LunchLoop fand danach kein neues Fenster und keinen neuen Hinweis (gelesen: schwebende Fenster, "
                          "Dialoge und Hinweise aller Rahmen).")
         return "".join(" " + t for t in teile)
 
     def _hinweise_roh(self) -> list[str] | None:
         """Texte aller sichtbaren Fenster und Hinweise der Seite (nur lesen, je Rahmen höchstens 2 Sekunden). None: Inhaltsrahmen
         nicht lesbar. Neben dem Inhaltsrahmen werden alle übrigen Rahmen der Seite gelesen (auch eingebettete), deren Texte mit
-        „(Rahmen Name)“ beginnen: Nutzer 16.12.2026, MensaMax zeigt die Fristmeldung, homebase fand sie im Inhaltsrahmen nicht."""
+        „(Rahmen Name)“ beginnen: Nutzer 16.12.2026, MensaMax zeigt die Fristmeldung, LunchLoop fand sie im Inhaltsrahmen nicht."""
         try:
             # self.frame ist im echten Portal ein FrameLocator (ohne evaluate): das Skript läuft über ein Element im Inhaltsframe.
             texte = [str(t) for t in self.frame.locator("body").evaluate(_SICHTBARE_HINWEISE, False, timeout=2000)]
