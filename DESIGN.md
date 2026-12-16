@@ -23,6 +23,9 @@ Navigation oben (bricht am Handy um): **Essen**, **Kinder**, **Automatik**, **Me
 - **Kinder:** Kind hinzufügen, ändern, entfernen. Das Kennwort wird nur geschrieben; die Oberfläche zeigt nur „Kennwort gespeichert“.
 - **Automatik:** an/aus (standardmäßig aus), Wochen im Voraus, Höchstpreis (Pflicht zum Einschalten), nächster Lauf, Ergebnisse der letzten Wochen. Es wird nur bestellt.
 - **Meldungen:** offene Hinweise des Bestandsvergleichs (mit „Gelesen“) und die letzten Abrufe.
+- **LunchLoop beenden** (Kopfzeile, rechts): Das Schließen des Fensters beendet LunchLoop nicht, die Verknüpfung öffnet es wieder.
+  Der Knopf fragt vorher (Wirkung, Automatik bleibt über die Aufgabenplanung eingerichtet, Abbrechen) und beendet dann den Prozess; die
+  Seite zeigt danach nur noch „LunchLoop ist beendet“. Während einer Bestellung oder eines Automatik-Laufs lehnt der Dienst ab und sagt warum.
 - **Banner** über allen Ansichten: geänderte Mensahaus-Seite (Bestellen und Automatik pausiert) und noch nicht bestätigte Bestellungen.
 
 ## Zustände und Regeln

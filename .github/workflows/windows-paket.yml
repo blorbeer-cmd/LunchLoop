@@ -1,6 +1,7 @@
 name: Windows-Paket
 
-# Baut den Installer (Inno Setup, eigenes Python) auf Windows und prüft ihn: Installation ohne Administratorrechte, Start, Aufgabenplanung.
+# Baut den Installer (Inno Setup, eigenes Python) auf Windows und prüft ihn: Installation ohne Administratorrechte, Start, Aufgabenplanung,
+# Update und Deinstallation bei laufendem LunchLoop.
 # Läuft bei Änderungen am Paket, auf Knopfdruck und bei einem Versions-Tag (v*); nur ein Tag legt ein Release an, der Knopfdruck
 # stellt den Installer zum Testen als Download am Lauf bereit.
 on:
@@ -95,8 +96,48 @@ jobs:
             schtasks /Query /TN "LunchLoop Automatik $env:USERNAME" /V /FO LIST
             throw "Die Aufgabe hat LunchLoop nicht gestartet"
           }
-          # Der Deinstaller startet sich selbst neu und kehrt früher zurück: bis zu 60 Sekunden auf das Entfernen warten
+
+          # Update über ein laufendes LunchLoop: Ein pythonw.exe ohne Fenster kann der Neustart-Manager nicht schließen; der Installer muss
+          # es selbst beenden, sonst bleibt er bei „Anwendungen konnten nicht geschlossen werden“ stehen. Die App läuft dafür mit eigenem
+          # Datenordner; LUNCHLOOP_EDGE zeigt auf ein Programm, das sofort endet, damit kein Fenster aufgeht.
+          function LunchLoop-Starten([string]$name) {
+            $env:LUNCHLOOP_DATEN = Join-Path $env:RUNNER_TEMP $name
+            $env:LUNCHLOOP_EDGE = (Get-Command python).Source
+            $prozess = Start-Process -FilePath "$ziel\python\pythonw.exe" -ArgumentList "-m","lunchloop" `
+              -WorkingDirectory "$ziel\app" -PassThru
+            $adresse = Join-Path $env:LUNCHLOOP_DATEN "lunchloop.adresse"
+            for ($i = 0; $i -lt 30 -and -not (Test-Path $adresse); $i++) { Start-Sleep -Seconds 2 }
+            Remove-Item Env:LUNCHLOOP_DATEN, Env:LUNCHLOOP_EDGE
+            if ($prozess.HasExited) { throw "LunchLoop ist für die Prüfung nicht gestartet" }
+            return $prozess
+          }
+          $laeuft = LunchLoop-Starten "LunchLoopUpdate"
+          $protokoll = Join-Path $env:RUNNER_TEMP "update.log"
+          $setup = Start-Process -FilePath build\LunchLoop-Setup.exe -PassThru `
+            -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$ziel","/LOG=$protokoll"
+          $null = $setup.Handle  # sonst liefert PowerShell den Exit-Code nicht
+          if (-not $setup.WaitForExit(300000)) { Stop-Process -Id $setup.Id -Force; throw "Update über laufendes LunchLoop hängt" }
+          if ($setup.ExitCode -ne 0) { Get-Content $protokoll; throw "Update über laufendes LunchLoop fehlgeschlagen ($($setup.ExitCode))" }
+          if (-not $laeuft.HasExited) { throw "Der Installer hat das laufende LunchLoop nicht beendet" }
+          if (-not (Select-String -Path $protokoll -Pattern "Laufendes LunchLoop beendet" -Quiet)) {
+            Get-Content $protokoll; throw "Beenden fehlt im Protokoll"
+          }
+          Push-Location "$ziel\app"
+          & "$ziel\python\python.exe" -c "import lunchloop, win32cred"
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw "Start nach dem Update fehlgeschlagen" }
+          schtasks /Query /TN "LunchLoop Automatik $env:USERNAME"
+          if ($LASTEXITCODE -ne 0) { throw "Aufgabenplanung fehlt nach dem Update" }
+          # Deinstallieren bei laufendem LunchLoop. Der Deinstaller startet sich selbst neu und kehrt früher zurück: bis zu 60 s warten
+          $laeuft = LunchLoop-Starten "LunchLoopDeinstallation"
           Start-Process -FilePath "$ziel\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          # Geprüft wird pythonw.exe: Diese Datei hält ein laufendes LunchLoop fest. Der Ordner selbst kann bleiben, weil der Deinstaller
+          # nur entfernt, was er installiert hat, nicht die beim Start entstandenen __pycache__-Dateien.
+          $pythonw = "$ziel\python\pythonw.exe"
+          for ($i = 0; $i -lt 30 -and (Test-Path $pythonw); $i++) { Start-Sleep -Seconds 2 }
+          if (-not $laeuft.HasExited) { throw "Der Deinstaller hat das laufende LunchLoop nicht beendet" }
+          if (Test-Path $pythonw) { throw "pythonw.exe blieb nach dem Deinstallieren liegen" }
           for ($i = 0; $i -lt 30; $i++) {
             schtasks /Query /TN "LunchLoop Automatik $env:USERNAME" 2>$null | Out-Null
             if ($LASTEXITCODE -ne 0) { break }

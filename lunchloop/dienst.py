@@ -35,6 +35,13 @@ FRIST_ZEIT = ("bestellen_bis", "abbestellen_bis")
 FRIST_FELDER = ("mensamax_max_alter_stunden", *FRIST_TAGE, *FRIST_ZEIT)
 
 
+class WirdBeendet(Exception):
+    """„LunchLoop beenden“ wurde angenommen: Nichts Neues wird mehr gesendet."""
+
+
+BEENDET_TEXT = "LunchLoop wird gerade beendet. Es wurde nichts gesendet."
+
+
 class AuftragVerworfen(Exception):
     """Ein Auftrag kam erst an, nachdem seine Kennung als „nicht angekommen“ verworfen wurde: nichts senden."""
 
@@ -184,6 +191,7 @@ class Dienst:
         self.browser_sperre = threading.Lock()
         self._laufend_sperre = threading.Lock()
         self._laufend: dict[str, list[list[tuple[str, str]]]] = {}
+        self._beenden_angefordert = False  # nach „LunchLoop beenden“: keine neue Bestellung und kein neuer Automatik-Lauf mehr
         self._abruf_sperre = threading.Lock()
         self._abruf: dict = {"zustand": "leer"}
         self._abruf_nr = 0
@@ -473,6 +481,8 @@ class Dienst:
     def auftrag_laufend(self, anfrage_id: str, paare: list[tuple[str, date]]):
         """Markiert einen Versuch als laufend, bis er beendet ist (auch bei Fehlern)."""
         with self._laufend_sperre:
+            if self._beenden_angefordert:
+                raise WirdBeendet(anfrage_id)
             versuch = [(kind, tag.isoformat()) for kind, tag in paare]
             self._laufend.setdefault(anfrage_id, []).append(versuch)
         try:
@@ -497,6 +507,18 @@ class Dienst:
     def laufende_auftraege(self) -> set[str]:
         with self._laufend_sperre:
             return set(self._laufend)
+
+    def beenden_anfordern(self) -> str | None:
+        """Nimmt „LunchLoop beenden“ an und gibt None zurück, oder nennt den Grund, warum gerade nicht (laufende Bestellung oder
+        Automatik). Prüfen und Annehmen geschehen unter beiden Sperren in einem Schritt: Danach beginnt keine Bestellung und kein
+        Automatik-Lauf mehr, bis der Prozess endet. Ein Abruf liest nur und darf abbrechen."""
+        with self._laufend_sperre, self._auto_sperre:  # Reihenfolge laufend → auto; umgekehrt wird nirgends verschachtelt
+            if self._laufend:
+                return "Gerade läuft eine Bestellung. Bitte warten, bis das Ergebnis da ist, und dann beenden."
+            if self._auto["laeuft"]:
+                return "Die Automatik bestellt gerade. Bitte in ein paar Minuten noch einmal beenden."
+            self._beenden_angefordert = True
+        return None
 
     def auftrag_versuche(self, anfrage_id: str) -> int:
         with self._laufend_sperre:
@@ -683,6 +705,8 @@ class Dienst:
                 except AuftragVerworfen:
                     return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. "
                                   "Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+                except WirdBeendet:
+                    return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
                 if bekannt:
                     return bekannt
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
@@ -693,6 +717,8 @@ class Dienst:
         except AuftragVerworfen:
             return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. Es wurde "
                           "nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+        except WirdBeendet:
+            return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
 
     def frist_gemeldet(self) -> frozenset[tuple[str, str]]:
         """(Kind, ISO-Datum), für die MensaMax beim Abbestellen nach der abgelaufenen Bestellfrist gefragt hat: Die Vorschau warnt
@@ -993,7 +1019,7 @@ class Dienst:
             return None
         with self._auto_sperre:
             naechster = self._auto["naechster_versuch"]
-            if self._auto["laeuft"] or (naechster is not None and jetzt < naechster):
+            if self._beenden_angefordert or self._auto["laeuft"] or (naechster is not None and jetzt < naechster):
                 return None
             self._auto.update(laeuft=True, ziel=ziel)
         try:
@@ -1034,7 +1060,7 @@ class Dienst:
     def automatik_nachholen(self) -> None:
         """Holt die Nachbereitung eines Laufs nach, der nach dem Senden abbrach (z. B. Neustart). Nichts wird erneut gesendet."""
         with self._auto_sperre:
-            if self._auto["laeuft"]:
+            if self._auto["laeuft"] or self._beenden_angefordert:
                 return
             self._auto["laeuft"] = True
         try:

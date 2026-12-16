@@ -42,6 +42,23 @@ class Server(unittest.TestCase):
         except ValueError:
             return antwort.status, daten
 
+    def test_beenden_nur_mit_token_und_nicht_waehrend_einer_bestellung_oder_automatik(self):
+        status, _ = self.anfrage("POST", "/api/beenden", {}, token=False)
+        self.assertEqual(status, 401)
+        self.assertFalse(self.app.beenden.is_set())
+        with self.dienst.auftrag_laufend("auftrag-1", []):
+            status, daten = self.anfrage("POST", "/api/beenden", {})
+        self.assertEqual(status, 409)
+        self.assertIn("Bestellung", daten["fehler"])
+        self.dienst._auto["laeuft"] = True
+        status, daten = self.anfrage("POST", "/api/beenden", {})
+        self.assertEqual(status, 409)
+        self.assertIn("Automatik", daten["fehler"])
+        self.assertFalse(self.app.beenden.is_set())
+        self.dienst._auto["laeuft"] = False
+        self.assertEqual(self.anfrage("POST", "/api/beenden", {}), (200, {"beendet": True}))
+        self.assertTrue(self.app.beenden.wait(5))  # gesetzt erst nach der Antwort
+
     def test_ohne_token_nichts(self):
         for pfad in ("/api/status", "/api/uebersicht", "/"):
             self.assertEqual(self.anfrage("GET", pfad, token=False)[0], 401, pfad)

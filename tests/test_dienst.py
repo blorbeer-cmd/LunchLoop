@@ -442,6 +442,26 @@ class Automatik(DienstBasis):
         self.dienst.automatik_pruefen()
         self.assertEqual(len(self.anbieter.gesendet), zahl)  # zweiter Lauf sendet nichts erneut
 
+    def test_nach_angenommenem_beenden_startet_weder_automatik_noch_bestellung(self):
+        # Review PR #10 (P2): Prüfen und Annehmen in einem Schritt; danach beginnt nichts Neues mehr, beide Kinder unberührt
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [date(2026, 12, 14)])
+        self.abrufen()
+        self.assertIsNone(self.dienst.beenden_anfordern())
+        self.assertIsNone(self.dienst.automatik_pruefen())
+        self.assertIsNone(self.dienst.automatik_pruefen())  # wiederholt: weiterhin nichts
+        status, antwort = self.bestellen(("anna", MONTAG), ("ben", DIENSTAG))
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertIn("beendet", antwort["fehler"])
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_beenden_wird_waehrend_einer_bestellung_abgelehnt_und_danach_angenommen(self):
+        with self.dienst.auftrag_laufend("auftrag-laeuft", [("anna", MONTAG)]):
+            self.assertIn("Bestellung", self.dienst.beenden_anfordern())
+        self.assertIsNone(self.dienst.beenden_anfordern())
+
     def test_abgelehnte_bestellungen_der_automatik_werden_gezaehlt(self):
         # Review PR #6 (P2): „fertig“ mit Ablehnungen nennt in der Windows-Meldung die Zahl, nie Namen
         montag = JETZT.replace(day=7, hour=7)
