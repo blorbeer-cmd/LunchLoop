@@ -48,6 +48,50 @@ Filename: "{app}\python\python.exe"; Parameters: "-m lunchloop --aufgabe entfern
 ; Die Daten der Familie (%LOCALAPPDATA%\LunchLoop) und die Kennwörter im Windows-Anmeldespeicher bleiben beim Deinstallieren erhalten.
 
 [Code]
+// Ein laufendes LunchLoop (Hintergrundlauf der Aufgabenplanung oder App ohne offenes Fenster) ist ein pythonw.exe ohne Fenster.
+// Der Windows-Neustart-Manager kann solche Prozesse nicht schließen; das Update blieb deshalb bei „Anwendungen konnten nicht
+// geschlossen werden“ stehen. Darum beendet der Installer vorher selbst alle Prozesse, deren Programmdatei im Python-Ordner dieser
+// Installation liegt (pythonw.exe, python.exe, Playwright-Treiber). Nur eigene Prozesse aus diesem Ordner, keine Administratorrechte.
+// Eine Bestellung, die dabei abbricht, ist sicher: „gesendet“ steht vor dem Klick im Speicher, der nächste Start liest bei Mensahaus nach.
+function LunchLoopBeenden(const Ordner: String): Boolean;
+var
+  Pfad, Filter, Befehl: String;
+  Ergebnis: Integer;
+begin
+  Pfad := AddBackslash(Ordner) + 'python\';
+  StringChangeEx(Pfad, '''', '''''', True);  // Pfad steht in PowerShell in einfachen Anführungszeichen
+  Filter := 'Where-Object { $_.Path -and $_.Path.StartsWith($z, [System.StringComparison]::OrdinalIgnoreCase) }';
+  Befehl := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$z = ''' + Pfad + '''; ' +
+            '$p = @(Get-Process | ' + Filter + '); ' +
+            '$p | Stop-Process -Force -ErrorAction SilentlyContinue; ' +
+            '$p | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue; ' +
+            'if (@(Get-Process | ' + Filter + ').Count -gt 0) { exit 1 }; exit 0"';
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Befehl, '', SW_HIDE, ewWaitUntilTerminated, Ergebnis)
+            and (Ergebnis = 0);
+  if Result then
+    Log('Laufendes LunchLoop beendet (falls vorhanden)')
+  else
+    Log('LunchLoop ließ sich nicht beenden, Ergebnis ' + IntToStr(Ergebnis));
+end;
+
+// Vor dem Ersetzen der Dateien, also auch vor der Prüfung des Neustart-Managers. Schlägt es fehl, bleibt dessen Rückfrage als Rückweg.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if DirExists(ExpandConstant('{app}\python')) then
+  begin
+    WizardForm.PreparingLabel.Caption := 'Laufendes LunchLoop wird beendet ...';
+    LunchLoopBeenden(ExpandConstant('{app}'));
+  end;
+end;
+
+// Beim Deinstallieren ebenso, sonst blieben die Dateien des laufenden Python im Ordner liegen.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    LunchLoopBeenden(ExpandConstant('{app}'));
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Ergebnis: Integer;
