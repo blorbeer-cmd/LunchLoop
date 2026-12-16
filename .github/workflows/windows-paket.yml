@@ -1,7 +1,8 @@
 name: Windows-Paket
 
 # Baut den Installer (Inno Setup, eigenes Python) auf Windows und prüft ihn: Installation ohne Administratorrechte, Start, Aufgabenplanung.
-# Läuft bei Änderungen am Paket, auf Knopfdruck und bei einem Versions-Tag (v*); nur ein Tag legt ein Release an.
+# Läuft bei Änderungen am Paket, auf Knopfdruck und bei einem Versions-Tag (v*); nur ein Tag legt ein Release an, der Knopfdruck
+# stellt den Installer zum Testen als Download am Lauf bereit.
 on:
   pull_request:
     paths:
@@ -103,6 +104,16 @@ jobs:
           }
           if ($LASTEXITCODE -eq 0) { throw "Aufgabenplanung wurde nicht entfernt" }
           exit 0  # der letzte schtasks-Aufruf meldet Fehler, weil die Aufgabe weg ist: das ist hier der Erfolg
+      - name: Installer zum Testen bereitstellen
+        # Nur auf Knopfdruck (Actions → Windows-Paket → Run workflow): Download unter „Artifacts“ des Laufs, für jeden mit
+        # GitHub-Konto ladbar (öffentliches Repo), nach 14 Tagen gelöscht. So lässt sich ein Stand auf einem echten PC testen, ohne Release.
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: LunchLoop-Setup-Test
+          path: build/LunchLoop-Setup.exe
+          retention-days: 14
+          if-no-files-found: error
       - name: Release anlegen
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
