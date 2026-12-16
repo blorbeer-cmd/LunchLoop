@@ -33,6 +33,7 @@ class Oberflaeche(unittest.TestCase):
         self.addCleanup(ordner.cleanup)
         self.anbieter = Anbieter()
         self.dienst = Dienst(ordner.name, geheim=geheim.Speicherintern(), jetzt_fn=lambda: JETZT, buchen_fn=self.anbieter)
+        self.dienst.erststart_quittieren()  # der Hinweis beim ersten Start hat einen eigenen Test; sonst verdeckt er jede Ansicht
         patcher = patch.object(mensamax, "lesen", self.anbieter.lesen)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -1127,6 +1128,45 @@ class Oberflaeche(unittest.TestCase):
         gehalten[0].continue_()
         expect(seite.locator("#darstellung")).to_be_enabled(timeout=5000)
         seite.unroute_all(behavior="ignoreErrors")
+
+    def test_erststart_hinweis_erscheint_und_verschwindet_nach_verstanden(self):
+        self.dienst.speicher.meta_json_speichern("erststart", {})
+        seite = self.seite("handy")
+        seite.get_by_role("heading", name="Bevor es losgeht").wait_for()
+        self.assertIn("keine Verantwortung", seite.locator("#fenster").inner_text())
+        self.kein_seitwaerts_scrollen(seite)
+        seite.locator("#erststart-ok").click()
+        seite.locator("#fenster").wait_for(state="hidden")
+        self.assertTrue(self.dienst.erststart_gelesen())
+        seite.reload()
+        seite.locator("#kind-neu, #abrufen").first.wait_for()
+        self.assertFalse(seite.locator("#fenster").is_visible())
+
+    def test_schliessen_ohne_verstanden_zeigt_den_hinweis_beim_naechsten_start_wieder(self):
+        self.dienst.speicher.meta_json_speichern("erststart", {})
+        seite = self.seite("pc")
+        seite.get_by_role("heading", name="Bevor es losgeht").wait_for()
+        seite.get_by_role("button", name="Fenster schließen").click()
+        self.assertFalse(self.dienst.erststart_gelesen())
+
+    def test_update_hinweis_zeigt_nur_den_link_zur_download_seite(self):
+        adresse = "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"
+        self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": adresse})
+        seite = self.seite("pc")
+        link = seite.get_by_role("link", name="Zur Download-Seite")
+        link.wait_for()
+        self.assertEqual(link.get_attribute("href"), adresse)
+        self.assertIn("9.0.0", seite.locator("#update-hinweis").inner_text())
+
+    def test_update_link_behaelt_den_tastaturfokus_bei_der_statusabfrage(self):
+        adresse = "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"
+        self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": adresse})
+        seite = self.seite("pc")
+        link = seite.get_by_role("link", name="Zur Download-Seite")
+        link.focus()
+        with seite.expect_response(lambda a: "/api/status" in a.url):
+            seite.evaluate("statusLaden()")  # wie die regelmäßige Abfrage alle 30 Sekunden
+        self.assertTrue(link.evaluate("el => el === document.activeElement"))
 
 
 if __name__ == "__main__":

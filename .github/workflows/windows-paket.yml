@@ -1,0 +1,114 @@
+name: Windows-Paket
+
+# Baut den Installer (Inno Setup, eigenes Python) auf Windows und prüft ihn: Installation ohne Administratorrechte, Start, Aufgabenplanung.
+# Läuft bei Änderungen am Paket, auf Knopfdruck und bei einem Versions-Tag (v*); nur ein Tag legt ein Release an.
+on:
+  pull_request:
+    paths:
+      - "installer/**"
+      - "lunchloop/**"
+      - "tests/test_geheim.py"
+      - "tests/test_start.py"
+      - "tests/test_windows_paket.py"
+      - "scripts/windows_bauen.py"
+      - "requirements.txt"
+      - ".github/workflows/windows-paket.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paket:
+    name: Installer bauen und prüfen
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write  # nur für das Release bei einem Tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Windows-Tests
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest tests.test_geheim tests.test_windows_paket tests.test_start
+      - name: Version bestimmen
+        id: version
+        shell: bash
+        run: |
+          wert=0.0.0
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then wert="${GITHUB_REF_NAME#v}"; fi
+          # Nur Ziffern und Punkte: der Wert geht in Build-Befehle, ein ungewöhnlicher Tagname darf sie nie verändern
+          if [[ ! "$wert" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]]; then echo "Ungültige Version im Tag" >&2; exit 1; fi
+          echo "wert=$wert" >> "$GITHUB_OUTPUT"
+      - name: Paket bauen
+        env:
+          VERSION: ${{ steps.version.outputs.wert }}
+        shell: pwsh
+        run: python scripts/windows_bauen.py --version "$env:VERSION"
+      - name: Installer bauen
+        env:
+          VERSION: ${{ steps.version.outputs.wert }}
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DVersion=$env:VERSION" installer\lunchloop.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
+      - name: Installation prüfen (ohne Administratorrechte)
+        env:
+          VERSION: ${{ steps.version.outputs.wert }}
+        shell: pwsh
+        run: |
+          $ziel = Join-Path $env:RUNNER_TEMP "LunchLoopTest"
+          Start-Process -FilePath build\LunchLoop-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$ziel" -Wait
+          # Aus dem App-Ordner des Installationsziels starten (wie die Verknüpfung), nie aus dem Repo: sonst würde das Repo-Paket geprüft
+          Push-Location "$ziel\app"
+          $ausgabe = & "$ziel\python\python.exe" -c "import lunchloop, win32cred; print(lunchloop.__version__); print(lunchloop.__file__)"
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw "Start nach der Installation fehlgeschlagen" }
+          if ($ausgabe[0] -ne $env:VERSION) { throw "Falsche Version im Paket: $($ausgabe[0])" }
+          if (-not $ausgabe[1].StartsWith($ziel)) { throw "LunchLoop stammt nicht aus der Installation: $($ausgabe[1])" }
+          schtasks /Query /TN "LunchLoop Automatik $env:USERNAME"
+          if ($LASTEXITCODE -ne 0) { throw "Aufgabenplanung wurde nicht eingerichtet" }
+          # Der CI-Rechner läuft als Administrator und kann fehlende Rechte nicht zeigen. Deshalb hier prüfen, dass der Anmelde-Auslöser
+          # das eigene Konto nennt: Ein Auslöser für jeden Benutzer bräuchte auf einem normalen PC Administratorrechte.
+          [xml]$aufgabe = (schtasks /Query /TN "LunchLoop Automatik $env:USERNAME" /XML) -join "`n"
+          $anmeldung = $aufgabe.Task.Triggers.LogonTrigger
+          if (-not $anmeldung -or -not $anmeldung.UserId) { throw "Anmelde-Auslöser ohne eigenes Konto (bräuchte Administratorrechte)" }
+          if ($anmeldung.UserId -notlike "*$env:USERNAME") { throw "Anmelde-Auslöser nennt ein fremdes Konto: $($anmeldung.UserId)" }
+          # Die Aufgabe wirklich starten: Läuft `-m lunchloop --hintergrund` aus dem installierten Paket, legt es seine Sperrdatei an
+          $daten = Join-Path $env:LOCALAPPDATA "LunchLoop"
+          Remove-Item -Recurse -Force $daten -ErrorAction SilentlyContinue
+          schtasks /Run /TN "LunchLoop Automatik $env:USERNAME"
+          if ($LASTEXITCODE -ne 0) { throw "Aufgabe lässt sich nicht starten" }
+          for ($i = 0; $i -lt 30 -and -not (Test-Path (Join-Path $daten "lunchloop.sperre")); $i++) { Start-Sleep -Seconds 2 }
+          if (-not (Test-Path (Join-Path $daten "lunchloop.sperre"))) {
+            schtasks /Query /TN "LunchLoop Automatik $env:USERNAME" /V /FO LIST
+            throw "Die Aufgabe hat LunchLoop nicht gestartet"
+          }
+          # Der Deinstaller startet sich selbst neu und kehrt früher zurück: bis zu 60 Sekunden auf das Entfernen warten
+          Start-Process -FilePath "$ziel\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          for ($i = 0; $i -lt 30; $i++) {
+            schtasks /Query /TN "LunchLoop Automatik $env:USERNAME" 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) { break }
+            Start-Sleep -Seconds 2
+          }
+          if ($LASTEXITCODE -eq 0) { throw "Aufgabenplanung wurde nicht entfernt" }
+          exit 0  # der letzte schtasks-Aufruf meldet Fehler, weil die Aufgabe weg ist: das ist hier der Erfolg
+      - name: Release anlegen
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notizen="Windows-Installer ohne Signatur. Windows kann beim ersten Start vor einem unbekannten Herausgeber warnen (siehe README)."
+          gh release create "$GITHUB_REF_NAME" build/LunchLoop-Setup.exe \
+            --title "LunchLoop $GITHUB_REF_NAME" --notes "$notizen" --verify-tag
