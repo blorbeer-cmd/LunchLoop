@@ -132,9 +132,12 @@ jobs:
           # Deinstallieren bei laufendem LunchLoop. Der Deinstaller startet sich selbst neu und kehrt früher zurück: bis zu 60 s warten
           $laeuft = LunchLoop-Starten "LunchLoopDeinstallation"
           Start-Process -FilePath "$ziel\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
-          for ($i = 0; $i -lt 30 -and (Test-Path "$ziel\python"); $i++) { Start-Sleep -Seconds 2 }
+          # Geprüft wird pythonw.exe: Diese Datei hält ein laufendes LunchLoop fest. Der Ordner selbst kann bleiben, weil der Deinstaller
+          # nur entfernt, was er installiert hat, nicht die beim Start entstandenen __pycache__-Dateien.
+          $pythonw = "$ziel\python\pythonw.exe"
+          for ($i = 0; $i -lt 30 -and (Test-Path $pythonw); $i++) { Start-Sleep -Seconds 2 }
           if (-not $laeuft.HasExited) { throw "Der Deinstaller hat das laufende LunchLoop nicht beendet" }
-          if (Test-Path "$ziel\python") { throw "Python-Ordner blieb nach dem Deinstallieren liegen" }
+          if (Test-Path $pythonw) { throw "pythonw.exe blieb nach dem Deinstallieren liegen" }
           for ($i = 0; $i -lt 30; $i++) {
             schtasks /Query /TN "LunchLoop Automatik $env:USERNAME" 2>$null | Out-Null
             if ($LASTEXITCODE -ne 0) { break }
