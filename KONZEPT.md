@@ -152,9 +152,19 @@ homebase später den Kern aus LunchLoop bezieht, wird entschieden, wenn beide st
 **Seite geändert:** Vor jedem Lesen und Bestellen prüft ein Seitencheck Anmeldefelder und
 angezeigten Benutzernamen, das Menü „Essen bestellen / stornieren“, die Wochenanzeige, Menüzellen,
 die Markierung „= bereits bestellt“ und die Aktionen „Bestellen“ und „Stornieren“. Fehlt etwas,
-klickt die App nichts mehr, pausiert die Automatik und meldet, was fehlt. Die Aktionen prüft LunchLoop vor dem Bestellen; beim
-bloßen Lesen fehlen sie in Wochen, die Mensahaus noch nicht freigibt, ohne dass sich die Seite geändert hat. Eine Pause wegen fehlender
-Aktionen endet deshalb erst, wenn irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird.
+klickt die App nichts mehr, pausiert die Automatik und meldet, was fehlt. Die Aktionen prüft LunchLoop wie homebase schon beim Lesen:
+Bietet eine Woche mit änderbaren Menüzellen nirgends „Bestellen“ oder „Stornieren“ an, gilt die Seite als geändert. Ganz gesperrte
+Wochen (nur gesperrte Zellen, z. B. noch nicht freigegeben) sagen darüber nichts. Eine Pause wegen fehlender Aktionen endet, wenn
+irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird.
+
+**Rückfrage nach Fristende (aus homebase, 12/2026):** Storniert man nach Ablauf der Bestellfrist, fragt Mensahaus in einem Fenster der
+Seite (kein Browserdialog): „Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich.
+Wollen Sie diese Bestellung tatsächlich löschen?“ LunchLoop antwortet „Nein“ und meldet „Bestellfrist in MensaMax abgelaufen“. Beim
+nächsten Abbestellen dieses Tages warnt die Vorschau und bietet „Trotzdem abbestellen“ an (ebenso, wenn die Bestellfrist in den
+Einstellungen hinterlegt und vorbei ist). Erst danach antwortet LunchLoop „Ja“, nur beim Abbestellen, nur für die gewarnten Tage und
+nur bei genau diesem Wortlaut. Jede andere Rückfrage im Fenster der Seite, ein nicht eindeutiges Fenster oder eine offen gebliebene
+Rückfrage stoppt den ganzen Lauf wie eine unbekannte Bestätigungsfrage. Nach jedem Klick wartet LunchLoop bis zu 10 Sekunden auf den
+neuen Stand oder die Rückfrage.
 
 **Bestellstand geändert:** Jeder Abruf wird mit dem letzten verglichen. Gemeldet wird, wenn ein
 bestelltes Essen nicht mehr bestellt ist, eine Woche „Keine Ausgabe“ zeigt oder sich ein Preis

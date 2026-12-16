@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_regeln.py @ db3d6a5ace599602f6f680738840e3ea269cd370: Klassen FristBeiZeitumstellung, ReviewPr5 (Fristen) und Fälle aus EssenA2 (Stand), sinngemäß
+# Herkunft: homebase tests/test_regeln.py @ c6956083eb4034806f3462d0a48732bf44a184a1: Klassen FristBeiZeitumstellung, ReviewPr5 (Fristen) und Fälle aus EssenA2 (Stand), sinngemäß
 # Angepasst für LunchLoop: ohne Kita-Plan; essensstatus liefert nur den Status.
 """Fristen (Europe/Berlin, Zeitumstellung) und Status des Essens: nur belastbare Stände zählen, sonst „Stand unbekannt“."""
 

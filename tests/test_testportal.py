@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_mensamax_testportal.py @ db3d6a5ace599602f6f680738840e3ea269cd370
+# Herkunft: homebase tests/test_mensamax_testportal.py @ c6956083eb4034806f3462d0a48732bf44a184a1
 # Angepasst für LunchLoop: Importe, Namen der Umgebungsvariablen (LUNCHLOOP_…), Texte; Portal.umleiten mit Standardwert.
 """MensaMax-Lesedienst Ende zu Ende gegen ein erfundenes, lokales Portal (Anmeldung, Rahmen, Wochenseite, Buchen).
 
@@ -52,6 +52,8 @@ class Portal:
         self.umleiten = None
         self.aenderung: set[str] = set()  # Änderungen der Seite (Seitencheck): ohne_loginfeld, ohne_menuepunkt, ohne_wochenanzeige, ohne_markierung, anderes_menue, ohne_aktionen, ohne_zellen
         self.dialogtexte: dict[str, str] = {}  # Benutzer -> abweichende Bestätigungsfrage
+        self.vorfragen: dict[str, str] = {}  # Benutzer -> zusätzliche Frage vor der Bestätigungsfrage desselben Klicks (Antwort egal)
+        self.aenderung_je: dict[str, set[str]] = {}  # Benutzer -> Änderungen nur auf dessen Wochenseite
 
 
 def _woche_text(start: date, anders: bool = False) -> str:
@@ -118,7 +120,8 @@ class Anfrage(BaseHTTPRequestHandler):
         with self.portal.sperre:
             bestellt = set(self.portal.bestellt[benutzer])
             frage = self.portal.dialogtexte.get(benutzer)
-            aenderung = set(self.portal.aenderung)
+            vorfrage = self.portal.vorfragen.get(benutzer)
+            aenderung = set(self.portal.aenderung) | self.portal.aenderung_je.get(benutzer, set())
         zellen = ""
         for i in range(0 if "ohne_zellen" in aenderung else 5):
             tag = start + timedelta(days=i)
@@ -140,6 +143,8 @@ class Anfrage(BaseHTTPRequestHandler):
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
                 const bestellt = zelle.classList.contains('tdSelected');
+                const vorfrage = {json.dumps(vorfrage)};
+                if (vorfrage) confirm(vorfrage);
                 if (!confirm({json.dumps(frage)} || (bestellt ? 'Wollen Sie die Bestellung wirklich stornieren?' : 'Wollen Sie wirklich bestellen?'))) return;
                 await fetch('/Klick.aspx?id=' + zelle.id, {{method: 'POST'}});
                 location.reload();
@@ -354,8 +359,7 @@ class LesedienstGegenTestportal(unittest.TestCase):
                 text = gebucht["anna"]["wochen"][MO]
                 self.assertTrue(seitencheck.ist_seitenfehler(text), text)
                 self.assertIn(wort, text)
-                if aenderung != "ohne_aktionen":  # die Aktionen prüft nur das Bestellen, das Lesen braucht sie nicht
-                    self.assertTrue(seitencheck.ist_seitenfehler(gelesen["anna"]["wochen"][MO]), gelesen["anna"]["wochen"][MO])
+                self.assertTrue(seitencheck.ist_seitenfehler(gelesen["anna"]["wochen"][MO]), gelesen["anna"]["wochen"][MO])
                 self.assertEqual((self.portal.klicks, self.portal.bestellt["anna-test"]), ([], set()))  # nie eine Buchung
                 abruf.seite_pruefen(speicher, gebucht, JETZT)
                 self.assertIn(wort, automatik.pause_grund(speicher))
@@ -494,6 +498,37 @@ class LesedienstGegenTestportal(unittest.TestCase):
                                        lambda kind, tag: gesendet.append(tag), browser_kanal(), start_url=self.start_url)
         self.assertEqual(gesendet, [tage[0]])  # Tag 3 wird trotz zurückgekehrter Aktionen nicht gesendet
         self.assertTrue(seitencheck.ist_seitenfehler(ergebnis["anna"]["wochen"][MO]["woche"]))
+
+    def test_fehlende_aktionen_nur_beim_zweiten_kind_pausieren_schon_beim_abruf(self):
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        self.portal.aenderung_je["ben-test"] = {"ohne_aktionen"}
+        gelesen = self.lesen([ANNA, BEN], [MO])
+        self.assertIsInstance(gelesen["anna"]["wochen"][MO], dict)
+        self.assertTrue(seitencheck.ist_seitenfehler(gelesen["ben"]["wochen"][MO]), gelesen["ben"]["wochen"][MO])
+        self.assertIn(seitencheck.AKTIONEN, gelesen["ben"]["wochen"][MO])
+        abruf.seite_pruefen(speicher, gelesen, JETZT)
+        self.assertIn(seitencheck.AKTIONEN, automatik.pause_grund(speicher))  # die Automatik bestellt auch für Anna nicht
+        self.assertEqual(self.portal.klicks, [])
+        self.portal.aenderung_je.clear()  # wieder vollständig: die Pause endet mit dem nächsten Abruf
+        abruf.seite_pruefen(speicher, self.lesen([ANNA, BEN], [MO]), JETZT)
+        self.assertIsNone(automatik.pause_grund(speicher))
+
+    def test_gesperrte_woche_ohne_aktionen_ist_beim_abruf_keine_seitenaenderung(self):
+        auswertung = {"tage": [], "aktionen_sichtbar": None}
+        schnappschuss = {"items": [{"id": f"td{MO:%Y%m%d}_1", "category": mensamax.MENUE, "classes": ["speiseplan-menue", "tddisabled"],
+                                    "aktionen": []}]}
+        portal = mensamax.Portal.__new__(mensamax.Portal)
+        with patch.object(mensamax.Portal, "_schnappschuss", return_value=(schnappschuss, auswertung)):
+            self.assertIs(portal.woche_lesen(MO), auswertung)
+
+    def test_nach_unbekannter_frage_wird_auch_die_folgende_frage_desselben_klicks_abgebrochen(self):
+        self.portal.vorfragen["anna-test"] = "Möchten Sie zusätzlich ein Getränk bestellen?"
+        dienstag = MO + timedelta(days=1)
+        woche, gesendet = self.buchen(ANNA, [dienstag], "bestellen")
+        self.assertEqual(gesendet, [("anna", dienstag)])
+        self.assertEqual((self.portal.klicks, self.portal.bestellt["anna-test"]), ([], set()))  # zweite (bekannte) Frage abgebrochen
+        self.assertNotEqual(woche["tage"][dienstag]["ergebnis"], "bestaetigt")
 
     def test_pause_endet_mit_der_naechsten_lesbaren_seite(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern

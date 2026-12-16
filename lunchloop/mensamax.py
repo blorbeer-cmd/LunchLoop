@@ -1,5 +1,5 @@
-# Herkunft: homebase homebase/quellen/mensamax.py @ db3d6a5ace599602f6f680738840e3ea269cd370
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py).
+# Herkunft: homebase homebase/quellen/mensamax.py @ c6956083eb4034806f3462d0a48732bf44a184a1
+# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import time
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
@@ -308,6 +309,69 @@ WOCHENTAGSNAMEN = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "s
 DIALOG_AKTIONEN = {True: frozenset({"bestellen"}), False: frozenset({"stornieren", "abbestellen", "abmelden"})}
 
 
+# Meldung im Fenster der Seite (kein Browserdialog), z. B. nach Ablauf der Bestellfrist (Screenshot des Nutzers vom 14.12.2026):
+# „Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich. Wollen Sie diese
+# Bestellung tatsächlich löschen?“ mit „Ja“ / „Nein“. LunchLoop bestätigt sie nie selbst, sondern schließt sie mit „Nein“.
+SEITENMELDUNG = re.compile(r"Bestellfrist ist bereits abgelaufen|Wollen Sie\b", re.IGNORECASE)
+# Vollständiger Wortlaut der Einzelstorno-Rückfrage nach Ablauf der Bestellfrist (Screenshot des Nutzers vom 14.12.2026). Nur genau
+# diese Meldung darf LunchLoop mit „Ja“ beantworten; jeder Zusatz oder abweichende Text (z. B. eine Sammelfrage) bleibt „Nein“.
+FRIST_WORTLAUT = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich. "
+                  "Wollen Sie diese Bestellung tatsächlich löschen?")
+
+
+# Bestimmt das Fenster einer Meldung (siehe Portal.seitenmeldung_schliessen): das nächste umgebende Dialogelement (dialog,
+# role=dialog/alertdialog) oder schwebende Element (position fixed/absolute). Darin dürfen nur genau zwei sichtbare Bedienelemente
+# stehen, „Ja“ und „Nein“. Markiert Fenster und Knöpfe und liefert {fenster: ganzer sichtbarer Text, aussen: [{text, bedien}] für
+# jedes weitere umgebende Dialog- oder schwebende Element}; null, wenn kein solches Fenster eindeutig ist (kein Klick).
+_FENSTER_MARKIEREN = """(el) => {
+  for (const alt of document.querySelectorAll('[data-lunchloop-meldung], [data-lunchloop-wahl]')) {
+    alt.removeAttribute('data-lunchloop-meldung'); alt.removeAttribute('data-lunchloop-wahl');
+  }
+  const grenze = (n) => n.matches('dialog, [role=dialog], [role=alertdialog]')
+    || ['fixed', 'absolute'].includes(getComputedStyle(n).position);
+  const sichtbar = (k) => k.getClientRects().length > 0;
+  const bedienelemente = (n) => [...n.querySelectorAll('button, input:not([type=hidden]), select, textarea, a[href], [role=button]')]
+    .filter(sichtbar);
+  const grenzen = [];
+  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) if (grenze(n)) grenzen.push(n);
+  if (!grenzen.length) return null;
+  const fenster = grenzen[0];
+  const wort = (k) => (k.tagName === 'INPUT' ? k.value : k.textContent).trim();
+  const bedien = bedienelemente(fenster);
+  const ja = bedien.filter((k) => wort(k) === 'Ja'), nein = bedien.filter((k) => wort(k) === 'Nein');
+  if (bedien.length !== 2 || ja.length !== 1 || nein.length !== 1) return null;
+  fenster.setAttribute('data-lunchloop-meldung', '');
+  ja[0].setAttribute('data-lunchloop-wahl', 'Ja');
+  nein[0].setAttribute('data-lunchloop-wahl', 'Nein');
+  return { fenster: fenster.innerText,
+           aussen: grenzen.slice(1).map((n) => ({ text: n.innerText, bedien: bedienelemente(n).length })) };
+}"""
+
+
+def _meldungskern(text: str) -> str:
+    """Text einer Meldung ohne Leerraumunterschiede, Fenstertitel „Meldung“ und Knopfbeschriftungen „Ja“/„Nein“ am Ende."""
+    t = " ".join((text or "").split())
+    t = re.sub(r"^Meldung\s+", "", t)
+    return re.sub(r"\s*\bJa\s+Nein$", "", t)
+
+
+def ist_fristmeldung(text: str) -> bool:
+    """True nur für genau FRIST_WORTLAUT (Leerraum vereinheitlicht; Fenstertitel „Meldung“ und Knöpfe „Ja“/„Nein“ dürfen dabeistehen)."""
+    return _meldungskern(text) == FRIST_WORTLAUT
+# Grund, wenn LunchLoop diese Meldung mit „Nein“ geschlossen hat; die Oberfläche bietet daran „Trotzdem abbestellen“ an.
+FRIST_NEIN = ("Bestellfrist in MensaMax abgelaufen: Nach dem Abbestellen ist kein erneutes Bestellen für diesen Tag möglich. "
+              "LunchLoop hat nichts gelöscht. Trotzdem abbestellen: den Tag wählen → „Auswahl abbestellen …“ → „Trotzdem abbestellen“.")
+
+# Grund, wenn vor einem Klick noch eine Rückfrage im Fenster der Seite offen war (Lauf gestoppt).
+OFFENE_RUECKFRAGE = "In MensaMax ist noch eine Rückfrage offen – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen."
+
+def _stopp_text(sitzung) -> str:
+    """Meldung für Wochen und Kinder, die nach einem Stopp des Laufs nicht mehr angefasst werden."""
+    if getattr(sitzung, "stopp_grund", None) == OFFENE_RUECKFRAGE:
+        return "In MensaMax blieb eine Rückfrage offen. Nichts gesendet."
+    return "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+
+
 _DATUM = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})?")
 
 
@@ -342,6 +406,7 @@ class Portal:
     """Eine angemeldete MensaMax-Sitzung für ein Kind (nur Lesen)."""
 
     unbekannte_frage = False  # Das Portal hat eine unbekannte Bestätigungsfrage gestellt: danach wird in dieser Sitzung nichts mehr gesendet
+    stopp_grund: str | None = None  # Grund dieses Stopps, falls es keine unbekannte Frage war (z. B. offen gebliebene Rückfrage)
     menue = MENUE  # Menüzeile des Kita-Essens; Unterklassen ohne Anmeldung (Tests) erben den Standard
 
     def __init__(self, page, konto: MensaMaxKonto, kennwort: str, start_url: str = START_URL, menue: str = MENUE):
@@ -435,7 +500,79 @@ class Portal:
         return schnappschuss, auswertung
 
     def woche_lesen(self, start: date) -> dict:
-        return self._schnappschuss(start)[1]
+        """Liest eine Woche für den Abruf. Bietet keine änderbare Menüzelle mehr „Bestellen“ oder „Stornieren“ an, ist das schon
+        hier eine Seitenänderung (Pause der Automatik vor dem ersten Klick, auch für die übrigen Kinder). Wochen ohne änderbare
+        Zelle (aktionen_sichtbar None, z. B. ganz gesperrt) sagen darüber nichts."""
+        schnappschuss, auswertung = self._schnappschuss(start)
+        fehlt = seitencheck.aktionen(schnappschuss, self.menue)
+        if fehlt:
+            raise SeitenFehler(fehlt)
+        return auswertung
+
+    def seitenmeldung_schliessen(self, trotz_frist: bool = False) -> dict | None:
+        """Steht eine Meldung mit Rückfrage im Fenster der Seite, wird sie beantwortet: „Nein“, außer mit trotz_frist bei genau dem
+        vollständigen Wortlaut FRIST_WORTLAUT („Ja“; das hat die Person vorher in LunchLoop ausdrücklich bestätigt, „Trotzdem
+        abbestellen“). Geprüft wird der ganze Text des eindeutig bestimmten Meldungsfensters (_FENSTER_MARKIEREN), geklickt nur
+        darin. Ist das Fenster nicht eindeutig, wird nichts geklickt.
+
+        Rückgabe: None ohne Meldung, sonst {"text": ungekürzter Text, "eindeutig": bool, "wahl": "Ja" | "Nein" | None,
+        "geklickt": bool}."""
+        try:
+            # Nur sichtbare Treffer zählen: Eine ausgeblendete Vorlage davor darf die offene Rückfrage nicht verdecken.
+            sichtbar = [t for t in self.frame.get_by_text(SEITENMELDUNG).all() if t.is_visible()]
+            if not sichtbar:
+                return None
+            meldung = sichtbar[0]
+            text = " ".join(meldung.inner_text().split())
+            fenster = meldung.evaluate(_FENSTER_MARKIEREN)
+            # Weitere sichtbare Treffer müssen im selben Meldungsfenster stehen, sonst ist unklar, welche Rückfrage gemeint ist.
+            if fenster is not None and not all(t.evaluate("(el) => !!el.closest('[data-lunchloop-meldung]')") for t in sichtbar[1:]):
+                fenster = None
+        except Exception:  # noqa: BLE001 - ohne lesbare Meldung entscheidet allein das erneute Lesen
+            return None
+        # Jedes weitere umgebende Dialog- oder schwebende Element darf nichts anderes enthalten als dieses Fenster; sonst ist die
+        # Grenze der Meldung unklar (z. B. ein Zusatz zur ganzen Woche außerhalb eines positionierten Innenblocks).
+        if fenster is not None and not all(a["bedien"] == 2 and _meldungskern(a["text"]) == _meldungskern(fenster["fenster"])
+                                           for a in fenster.get("aussen", [])):
+            fenster = None
+        if fenster is None:  # nie raten, welcher Knopf gemeint ist; das Neuladen der Woche schließt die Meldung
+            return {"text": f"(Meldungsfenster nicht eindeutig) {text}", "eindeutig": False, "wahl": None, "geklickt": False}
+        text = re.sub(r"^Meldung\s+", "", " ".join(str(fenster["fenster"]).split()))
+        wahl = "Ja" if trotz_frist and ist_fristmeldung(text) else "Nein"
+        try:
+            self.frame.locator(f'[data-lunchloop-meldung] [data-lunchloop-wahl="{wahl}"]').click(timeout=2000)
+            geklickt = True
+        except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
+            geklickt = False
+        return {"text": text, "eindeutig": True, "wahl": wahl, "geklickt": geklickt}
+
+    def _meldung_sichtbar(self) -> bool:
+        try:
+            return any(t.is_visible() for t in self.frame.get_by_text(SEITENMELDUNG).all())
+        except Exception:  # noqa: BLE001 - Seite lädt gerade neu: weiter warten
+            return False
+
+    def _nach_klick_abwarten(self, ziel_feld, sekunden: float = 10.0) -> bool:
+        """Wartet nach einem Klick, bis die Zelle im Zielzustand sichtbar ist (False) oder eine Meldung mit Rückfrage erscheint
+        (True). Danach entscheidet ohnehin das erneute Lesen."""
+        ende = time.monotonic() + sekunden
+        while time.monotonic() < ende:
+            if self._meldung_sichtbar():
+                return True
+            try:
+                if ziel_feld.count() == 1 and ziel_feld.is_visible():
+                    return self._meldung_sichtbar()
+            except Exception:  # noqa: BLE001 - Seite lädt gerade neu: weiter warten
+                pass
+            self.page.wait_for_timeout(150)
+        return self._meldung_sichtbar()
+
+    def seitenmeldung_offen(self) -> bool:
+        """Steht noch eine sichtbare Meldung mit Rückfrage im Fenster der Seite? Nicht prüfbar zählt als offen."""
+        try:
+            return any(t.is_visible() for t in self.frame.get_by_text(SEITENMELDUNG).all())
+        except Exception:  # noqa: BLE001 - im Zweifel nichts mehr klicken
+            return True
 
     def neu_laden(self, start: date) -> None:
         """Lädt die Wochenseite vom Server neu (über eine Nachbarwoche, wie der Prototyp), damit der Stand nicht aus dem Browser kommt."""
@@ -446,7 +583,8 @@ class Portal:
                 return
         self.oeffnen()
 
-    def buchen_woche(self, start: date, tage: dict[date, int | None], aktion: str, vor_senden, klick_sperre=None) -> dict:
+    def buchen_woche(self, start: date, tage: dict[date, int | None], aktion: str, vor_senden, klick_sperre=None,
+                     trotz_frist: frozenset = frozenset()) -> dict:
         """Bestellt ("bestellen") oder storniert ("abbestellen") die angegebenen Tage einer Woche (Tag -> bestätigter Preis in Cent).
 
         Gesendet wird je Tag nur, wenn unmittelbar vorher alles zur bestätigten Vorschau passt (siehe docs/mensamax-buchen.md,
@@ -482,11 +620,15 @@ class Portal:
         klick_tag: list[date | None] = [None]  # der Tag, dessen Klick gerade läuft
         dialoge: list[str] = []
         unbekannte_dialoge: list[str] = []
+        seitenmeldungen: dict[date, dict] = {}  # Meldung im Fenster der Seite je Tag (nie bestätigt)
+        rueckfrage_offen = [False]  # eine Rückfrage blieb vor einem Klick offen: ab dann nichts mehr senden
 
         def dialog_pruefen(dialog) -> None:
             # Nur eine bekannte Einzelfrage wird bestätigt (Positivliste, siehe DIALOG_WOERTER), höchstens eine je Klick. Jeder andere
             # Text (Sammelfragen, Zusätze wie "einschließlich der Folgetermine", neue Formulierungen) wird abgebrochen.
-            passend = dialog.type == "confirm" and not dialoge and dialog_passt(dialog.message, bestellen, klick_tag[0])
+            # Nach einer unbekannten Frage wird auch jede weitere Frage desselben Klicks abgebrochen.
+            passend = (dialog.type == "confirm" and not dialoge and not unbekannte_dialoge
+                       and dialog_passt(dialog.message, bestellen, klick_tag[0]))
             if passend:
                 dialoge.append("bestaetigt")
             else:
@@ -498,10 +640,14 @@ class Portal:
             for tag in sorted(tage):
                 preis = tage[tag]
                 if self.unbekannte_frage or unbekannte_dialoge:
-                    nein(tag, "MensaMax hat eine unbekannte Bestätigungsfrage gestellt – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen.")
+                    nein(tag, self.stopp_grund or "MensaMax hat eine unbekannte Bestätigungsfrage gestellt – ab dann nichts mehr gesendet. "
+                              "Bitte in MensaMax prüfen.")
                     continue
                 if seite_geaendert:
                     nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
+                    continue
+                if rueckfrage_offen[0]:
+                    nein(tag, OFFENE_RUECKFRAGE)
                     continue
                 if gesendet:
                     # Nach einem Klick kann die Seite neu aufgebaut sein und Preise oder Zustände geändert haben: Jeder weitere
@@ -551,6 +697,12 @@ class Portal:
                 if knopf.count() != 1 or knopf.get_attribute("title") not in erlaubt:
                     nein(tag, "Der Bestellstatus hat sich geändert – nichts gesendet. Bitte erneut prüfen.")
                     continue
+                # Eine noch offene Rückfrage (z. B. eines früheren Tages, die nach „Nein“ stehen blieb) könnte den Klick abfangen und
+                # danach für diesen Tag gehalten werden: dann nichts mehr senden. So gehört jede Meldung nach dem Klick zu diesem Tag.
+                if self.seitenmeldung_offen():
+                    rueckfrage_offen[0] = True
+                    nein(tag, OFFENE_RUECKFRAGE)
+                    continue
                 with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
                     try:
                         vor_senden(tag)  # speichert "gesendet", bevor irgendetwas ausgelöst wird
@@ -572,11 +724,26 @@ class Portal:
                     feld.wait_for(state="hidden", timeout=2500)
                 except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
                     pass
+                # MensaMax lädt die Seite nach dem Klick neu und zeigt die Meldung erst danach, über das Internet auch nach mehr als
+                # 2,5 Sekunden (Nutzer 15.12.2026: „keine Änderung“ ohne „MensaMax fragte“). Deshalb bis zu 10 Sekunden abwarten:
+                # neuer Zustand der Zelle oder Meldung.
+                ziel_feld = self.frame.locator(f'td[id="{zelle["id"]}"].speiseplan-menue'
+                                               + (':not([class~="tdSelected" i])' if not bestellen else '[class~="tdSelected" i]'))
+                if self._nach_klick_abwarten(ziel_feld):
+                    meldung = self.seitenmeldung_schliessen(tag in trotz_frist and aktion == "abbestellen")
+                    if meldung:
+                        seitenmeldungen[tag] = meldung
+                        if not ist_fristmeldung(meldung["text"]):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
+                            unbekannte_dialoge.append(meldung["text"][:300])
+                        if meldung.get("wahl") == "Ja":  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
+                            self._nach_klick_abwarten(ziel_feld)
         except Exception:  # noqa: BLE001 - nach einem Fehler mitten in der Woche entscheidet allein das erneute Lesen
             if not gesendet:
                 raise
         finally:
             self.unbekannte_frage = self.unbekannte_frage or bool(unbekannte_dialoge)
+            if rueckfrage_offen[0] and not self.unbekannte_frage:  # gilt ebenso für übrige Wochen und Kinder des Laufs
+                self.unbekannte_frage, self.stopp_grund = True, OFFENE_RUECKFRAGE
             self.page.remove_listener("dialog", dialog_pruefen)
         for tag in tage:
             if tag not in ergebnis:
@@ -620,8 +787,16 @@ class Portal:
                 ergebnis[tag].update(ergebnis="bestaetigt", grund=None)
             elif stand is None:
                 ergebnis[tag]["grund"] = "Nach dem Senden ist der Stand in MensaMax unklar – bitte dort prüfen."
+            elif (m := seitenmeldungen.get(tag)) and ist_fristmeldung(m["text"]) and m["wahl"] == "Nein" and m["geklickt"]:
+                ergebnis[tag].update(ergebnis="nicht_gebucht", grund=FRIST_NEIN)
+            elif m and ist_fristmeldung(m["text"]):  # „Ja“ gewählt oder Klick unklar: nie erneut „Trotzdem abbestellen“ empfehlen
+                tat = f"„{m['wahl']}“ gewählt" if m["geklickt"] else f"„{m['wahl']}“ gewählt, der Klick blieb aber unklar"
+                ergebnis[tag].update(ergebnis="nicht_gebucht",
+                                     grund=f"MensaMax fragte nach Ablauf der Bestellfrist; LunchLoop hat {tat}. MensaMax zeigt danach "
+                                           "weiter „bestellt“ – bitte dort prüfen.")
             else:
-                hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge else "")
+                hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge
+                           else f" MensaMax zeigte: „{seitenmeldungen[tag]['text'][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen else "")
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")
@@ -698,7 +873,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
 
 
 def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None]]], aktion: str, vor_senden, kanal: str | None = "msedge",
-           start_url: str = START_URL, portal=Portal, klick_sperre=None, menue: str = MENUE) -> dict:
+           start_url: str = START_URL, portal=Portal, klick_sperre=None, menue: str = MENUE, trotz_frist: frozenset = frozenset()) -> dict:
     """Bucht je Kind die Tage der Aufträge (Kind -> Wochenmontag -> Tag -> bestätigter Preis).
 
     Ergebnis je Kind: {"wochen": {Montag: Ergebnis von Portal.buchen_woche | Fehlertext}}. Ein Fehlertext heißt: In dieser Woche
@@ -711,7 +886,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
     with sync_playwright() as treiber:
         browser = treiber.chromium.launch(channel=kanal or None, headless=True)
         try:
-            gestoppt = False  # eine unbekannte Bestätigungsfrage stoppt den ganzen Lauf, auch für die übrigen Kinder
+            gestoppt: str | None = None  # eine unbekannte Bestätigungsfrage (oder offene Rückfrage) stoppt den ganzen Lauf, auch für die übrigen Kinder
             seitenstopp = None  # Meldung nach einer erkannten Seitenänderung: stoppt ebenso den ganzen Lauf
             for konto in konten:
                 wochen = auftraege.get(konto.kind)
@@ -725,7 +900,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                     continue
                 if gestoppt:
                     for w in wochen:
-                        je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+                        je_woche[w] = gestoppt
                     continue
                 try:
                     kennwort = geheim.lesen(konto.geheimnis)
@@ -753,11 +928,11 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             je_woche[w] = seitenstopp
                             continue
                         if sitzung.unbekannte_frage:
-                            je_woche[w] = "MensaMax hat eine unbekannte Bestätigungsfrage gestellt. Nichts gesendet."
+                            je_woche[w] = _stopp_text(sitzung)
                             continue
                         try:
                             je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
-                                                               klick_sperre)
+                                                               klick_sperre, **({"trotz_frist": frozenset(trotz_frist)} if trotz_frist else {}))
                             if isinstance(je_woche[w], dict) and seitencheck.ist_seitenfehler(je_woche[w].get("woche")):
                                 seitenstopp = je_woche[w]["woche"]  # nach den Klicks erkannt: auch übrige Wochen und Kinder stoppen
                         except MensaMaxFehler as fehler:
@@ -766,7 +941,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                                 seitenstopp = je_woche[w]  # geänderte Seite: auch die übrigen Wochen und Kinder nicht mehr anfassen
                         except BrowserFehler:
                             je_woche[w] = "MensaMax nicht eindeutig erreichbar. Nichts gesendet."
-                    gestoppt = sitzung.unbekannte_frage
+                    gestoppt = _stopp_text(sitzung) if sitzung.unbekannte_frage else None
                 finally:
                     _schliessen(kontext)
         finally:

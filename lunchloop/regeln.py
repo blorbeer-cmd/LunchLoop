@@ -1,5 +1,5 @@
-# Herkunft: homebase homebase/regeln.py @ db3d6a5ace599602f6f680738840e3ea269cd370: ZEITZONE, WOCHENTAGE, BESTELLT, NICHT_BESTELLT, KEIN_ANGEBOT, UNBEKANNT, lokal, wochentag_kuerzel, ortszeit_gibt_es, frist_abgelaufen, tag_vergangen, frist, ist_veraltet, essen_eintrag
-# Herkunft: homebase homebase/daten.py @ db3d6a5ace599602f6f680738840e3ea269cd370: MAX_PREIS_CENT
+# Herkunft: homebase homebase/regeln.py @ c6956083eb4034806f3462d0a48732bf44a184a1: ZEITZONE, WOCHENTAGE, BESTELLT, NICHT_BESTELLT, KEIN_ANGEBOT, UNBEKANNT, lokal, wochentag_kuerzel, ortszeit_gibt_es, frist_abgelaufen, tag_vergangen, frist, ist_veraltet, essen_eintrag
+# Herkunft: homebase homebase/daten.py @ c6956083eb4034806f3462d0a48732bf44a184a1: MAX_PREIS_CENT
 # Angepasst für LunchLoop: ABBESTELLT zählt als nicht bestellt (an homebase zurückmelden); nur Fristen, Zeitzone und Status. Wochenrhythmus, Ausnahmen, Kalender und Abholung entfallen;
 # dafür eigene, kleine Einstellungen und essensstatus ohne Kita-Plan.
 """Fachliche Regeln von LunchLoop als reine Funktionen: Zeitzone, Fristen und Status des Essens.
