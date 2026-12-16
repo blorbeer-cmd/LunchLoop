@@ -319,7 +319,7 @@ class FalscherDienst:
 class Hintergrund(unittest.TestCase):
     def lauf(self, dienst, **kw):
         uhr = iter(range(0, 10_000, 30))
-        return start.hintergrund_lauf(dienst, warten=lambda s: None, uhr=lambda: next(uhr), **kw)
+        return start.hintergrund_lauf(dienst, **{"warten": lambda s: None, "uhr": lambda: next(uhr), **kw})
 
     def test_abgelehnte_bestellungen_stehen_als_zahl_in_der_meldung(self):
         dienst = FalscherDienst(["fertig"])
@@ -350,6 +350,14 @@ class Hintergrund(unittest.TestCase):
         dienst = FalscherDienst(["spaeter", None, None, "fertig"], geplant=[spaeter, spaeter, spaeter, None])
         self.assertIn("abgearbeitet", self.lauf(dienst))
         self.assertEqual(dienst.aufrufe, 4)
+
+    def test_beenden_in_der_oberflaeche_beendet_auch_einen_wartenden_hintergrundlauf(self):
+        # Review PR #10 R2 (P2): ein geplanter Versuch hält den Lauf sonst bis zu HINTERGRUND_MAX offen
+        import threading
+        beenden = threading.Event()
+        dienst = FalscherDienst(["spaeter"] * 1000)
+        self.lauf(dienst, beenden=beenden, warten=lambda s: beenden.set())
+        self.assertEqual(dienst.aufrufe, 1)  # nach dem ersten Warten Schluss, nicht erst nach der Höchstzeit
 
     def test_dauerhaft_spaeter_endet_nach_der_hoechstzeit_mit_warnung(self):
         dienst = FalscherDienst(["spaeter"] * 1000)
@@ -444,7 +452,7 @@ class Aufruf(unittest.TestCase):
     def test_hintergrundlauf_stellt_die_oberflaeche_bereit_und_beendet_sich_ohne_nutzung(self):
         gesehen = []
 
-        def lauf(dienst):
+        def lauf(dienst, **_):
             gesehen.append((Path(os.environ["LUNCHLOOP_DATEN"]) / start.ADRESSDATEI).read_text(encoding="utf-8"))  # Adresse liegt schon bereit
         warten, uebrig = self._hintergrundstart(lauf)
         self.assertTrue(gesehen[0].startswith("http://127.0.0.1:"))
@@ -460,7 +468,7 @@ class Aufruf(unittest.TestCase):
 
         dienste = []
 
-        def lauf(dienst):
+        def lauf(dienst, **_):
             dienste.append(dienst)
             adresse = (Path(os.environ["LUNCHLOOP_DATEN"]) / start.ADRESSDATEI).read_text(encoding="utf-8")
             try:
@@ -472,16 +480,34 @@ class Aufruf(unittest.TestCase):
         self.assertIsNotNone(dienste[0].melden)  # und meldet weitere Automatik-Läufe per Windows-Benachrichtigung
         self.assertFalse(uebrig)  # beim Beenden ist die Adresse wieder weg
 
+    def test_beenden_waehrend_des_hintergrundlaufs_bei_offener_oberflaeche_beendet_den_prozess(self):
+        import urllib.request
+
+        class KeinFolgen(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k):
+                return None
+
+        def lauf(dienst, beenden):
+            adresse = (Path(os.environ["LUNCHLOOP_DATEN"]) / start.ADRESSDATEI).read_text(encoding="utf-8")
+            try:
+                urllib.request.build_opener(KeinFolgen).open(adresse, timeout=5)  # Oberfläche geöffnet
+            except urllib.error.HTTPError:
+                pass
+            beenden.set()  # wie nach POST /api/beenden
+        warten, uebrig = self._hintergrundstart(lauf)
+        self.assertEqual(warten, [])  # bleibt nicht als normales LunchLoop bestehen
+        self.assertFalse(uebrig)
+
     def test_faellige_updatepruefung_laeuft_schon_beim_hintergrundstart(self):
         reihenfolge = []
         self.abfragen.side_effect = lambda: reihenfolge.append("update")
-        self._hintergrundstart(lambda dienst: reihenfolge.append("lauf"))
+        self._hintergrundstart(lambda dienst, **_: reihenfolge.append("lauf"))
         self.assertEqual(reihenfolge, ["update", "lauf"])  # vor dem Lauf, nicht erst nach der ersten Minute
 
     def test_fehler_der_updatepruefung_verhindert_den_start_nicht(self):
         self.abfragen.side_effect = RuntimeError("kein Netz")
         gelaufen = []
-        self._hintergrundstart(lambda dienst: gelaufen.append(True))
+        self._hintergrundstart(lambda dienst, **_: gelaufen.append(True))
         self.assertEqual(gelaufen, [True])
 
     def test_fremde_adresse_in_der_datei_wird_nie_geoeffnet(self):
