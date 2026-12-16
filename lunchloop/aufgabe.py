@@ -2,7 +2,7 @@
 """Kein Zeitlimit der Aufgabe (PT0S): Öffnet die Familie die Oberfläche während eines Hintergrundlaufs, bleibt dieser Prozess als normales LunchLoop
 bestehen und darf nicht nach einer Stunde beendet werden; ein reiner Hintergrundlauf begrenzt sich selbst (`HINTERGRUND_MAX`).
 
-Aufgabe „LunchLoop Automatik <Benutzer>“: montags 6:30 Uhr Ortszeit des PCs, danach 24 Stunden lang stündlich (so trifft ein Start die Berliner Fälligkeit „Montag 6:30“ in jeder Zeitzone von UTC−12 bis UTC+14, auch bei der Zeitumstellung; ein Start vor der Fälligkeit endet sofort) und bei jeder Anmeldung. Sie startet LunchLoop ohne Fenster (`--hintergrund`); läuft
+Aufgabe „LunchLoop Automatik <Benutzer>“: montags 6:30 Uhr Ortszeit des PCs, danach 24 Stunden lang stündlich (so trifft ein Start die Berliner Fälligkeit „Montag 6:30“ in jeder Zeitzone von UTC−12 bis UTC+14, auch bei der Zeitumstellung; ein Start vor der Fälligkeit endet sofort) und bei jeder Anmeldung dieses Benutzers (Anmelde-Auslöser mit eigenem Konto, sonst bräuchte er Administratorrechte). Sie startet LunchLoop ohne Fenster (`--hintergrund`); läuft
 LunchLoop schon, tut der Zweitstart nichts. „Sobald wie möglich nach einem verpassten Start“ holt eine ausgeschaltete Woche nach."""
 
 import os
@@ -20,12 +20,27 @@ def name() -> str:
     return f"{BASISNAME} {benutzer}" if benutzer else BASISNAME
 
 
+def konto() -> str:
+    """Windows-Konto der Anmeldung („DOMÄNE\\Benutzer“). Ein Anmelde-Auslöser ohne Benutzer gilt für jeden Benutzer und verlangt
+    Administratorrechte; deshalb nennt die Aufgabe immer das eigene Konto. Leer, wenn Windows den Namen nicht liefert."""
+    benutzer = os.environ.get("USERNAME", "").strip()
+    domaene = os.environ.get("USERDOMAIN", "").strip()
+    if not benutzer:
+        return ""
+    return f"{domaene}\\{benutzer}" if domaene else benutzer
+
+
 def windows() -> bool:
     return os.name == "nt"
 
 
-def xml(programm: str, argumente: str, arbeitsordner: str) -> str:
-    """Aufgabenbeschreibung (UTF-16-Datei für schtasks /XML). Nur für den angemeldeten Benutzer, ohne Administratorrechte."""
+def xml(programm: str, argumente: str, arbeitsordner: str, benutzer: str | None = None) -> str:
+    """Aufgabenbeschreibung (UTF-16-Datei für schtasks /XML). Nur für den angemeldeten Benutzer, ohne Administratorrechte: Anmelde-Auslöser
+    und Ausführung nennen das eigene Konto. Ist es unbekannt, entfällt der Anmelde-Auslöser (er bräuchte sonst Administratorrechte; Reihenfolge laut Schema: UserId vor Delay);
+    verpasste Montage holt dann „sobald wie möglich“ nach."""
+    benutzer = konto() if benutzer is None else benutzer
+    nutzer_xml = f"<UserId>{escape(benutzer)}</UserId>" if benutzer else ""
+    anmeldung = (f"\n    <LogonTrigger><Enabled>true</Enabled>{nutzer_xml}<Delay>PT2M</Delay></LogonTrigger>" if benutzer else "")
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>Bestellt das Kita-Essen automatisch (LunchLoop). Läuft ohne Fenster.</Description></RegistrationInfo>
@@ -35,10 +50,9 @@ def xml(programm: str, argumente: str, arbeitsordner: str) -> str:
       <StartBoundary>2026-01-05T06:30:00</StartBoundary>
       <Enabled>true</Enabled>
       <ScheduleByWeek><DaysOfWeek><Monday /></DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>
-    </CalendarTrigger>
-    <LogonTrigger><Enabled>true</Enabled><Delay>PT2M</Delay></LogonTrigger>
+    </CalendarTrigger>{anmeldung}
   </Triggers>
-  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Principals><Principal id="Author">{nutzer_xml}<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
   <Settings>
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
