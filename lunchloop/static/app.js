@@ -163,7 +163,7 @@ function fensterOeffnen(titel, ...inhalt) {
   const f = $("#fenster");
   zustand.dialogNr += 1;
   f.replaceChildren(el("div", {klasse: "kopf"}, el("h2", {id: "fenster-titel"}, titel),
-    el("button", {klasse: "schliessen", type: "button", "aria-label": "Fenster schließen", onclick: () => f.close()}, "×")), ...inhalt);
+    el("button", {klasse: "schliessen", type: "button", "aria-label": "Fenster schließen", onclick: () => f.close()}, "×")), ...inhalt.flat().filter((t) => t != null && t !== false));  // leere Teile (z. B. eine leere Ergebnisliste) nie als Text „null“
   if (!f.open) f.showModal();
   return f;
 }
