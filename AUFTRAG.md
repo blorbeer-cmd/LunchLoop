@@ -1,13 +1,15 @@
-# Aktueller Auftrag: Abbestellen ohne erkannte Meldung nachvollziehbar machen
+# Aktueller Auftrag: Abbestellen nach Fristende: auf das Neuladen der Seite warten
 
-**Auftrag vom 16.12.2026** (Nutzer, Screenshot aus LunchLoop: „Abbestellung nicht bestätigt – MensaMax zeigt nach dem Senden keine
-Änderung (Frist, Guthaben oder Portalhinweis?)“, außerdem „null“ im Ergebnisfenster, behoben in PR #11): Die Fristmeldung von MensaMax
-wird beim Abbestellen nicht erkannt, wie zuvor in homebase. Die Diagnose aus homebase (PR #50 und #51) wird übernommen: LunchLoop
-sagt, ob der Klick lief, und liest nach dem Klick sichtbare Hinweise in allen Rahmen der Seite nur zur Anzeige mit; es klickt dabei nichts
-und ändert das Verhalten sonst nicht. Die Ursache wird mit der nächsten Meldung eingegrenzt und dann in beiden Apps behoben.
-Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
+**Auftrag vom 17.12.2026** (Nutzer: „Auch in lunchloop beheben“, nach der Ursachensuche in homebase): Im echten MensaMax ruft der Knopf
+`showBitteWarten();addMenu(…)`. addMenu färbt die Zelle sofort selbst rot („tdSelected3“) und lädt die Seite dann mit der Aktion neu;
+erst die Antwort des Servers zeigt das Fenster „Meldung“. LunchLoop hielt die rote Zelle für das Ergebnis, lud die Woche neu und brach
+das Neuladen ab („keine Änderung“). Übernommen wird der Fix aus homebase PR #54: nach dem Klick und nach „Ja“/„Nein“ warten, bis eine
+gestartete Seite neu geladen ist, dazu der Simulator-Modus „wie MensaMax“ mit Tests. Nur Simulator und erfundene Daten, kein Zugriff
+auf echte Konten. Abschluss als Draft-PR.
 
 ## Frühere Aufträge
+
+- **Abbestellen ohne erkannte Meldung nachvollziehbar machen (16.12.2026), erledigt (PR #12):** Diagnose nach dem Klick aus homebase.
 
 - **Kind eintragen und Ferienwoche lesen (16.12.2026), erledigt (PR #9, #11):** Kürzel aus dem Namen, Ferienwoche mit mehreren Menüzeilen, kein „null“ im Ergebnisfenster.
 
