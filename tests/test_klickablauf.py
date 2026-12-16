@@ -1,10 +1,11 @@
-# Herkunft: homebase tests/test_buchen.py @ c6956083eb4034806f3462d0a48732bf44a184a1: Klassen LokalerAnbieterPortal und KlickablaufImBrowser
+# Herkunft: homebase tests/test_buchen.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef: Klassen LokalerAnbieterPortal und KlickablaufImBrowser
 # Angepasst für LunchLoop: Importe, gemeinsame Hilfen in tests/hilfen.py; Test zum Stopp nach unbekannter Bestätigungsfrage; Meldung der fehlenden Markierung als Seitenänderung.
 """Klickablauf von Bestellen und Abbestellen gegen eine erfundene lokale Wochenseite mit Bestätigungsdialog (nie das echte Portal)."""
 
 import json
 import unittest
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from lunchloop import mensamax, regeln
 
@@ -41,6 +42,11 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.vorab_html = ""  # zusätzliches HTML vor der Tabelle (z. B. ausgeblendete Meldungsvorlage)
         self.meldung_bleibt = False  # „Nein“ schließt die Meldung nicht
         self.nach_neuladen = False  # wie echtes MensaMax über das Internet: Seite lädt erst nach über 2,5 s neu, dann die Meldung
+        self.hinweis_nach_klick: str | None = None  # Klick zeigt nur einen schwebenden Hinweis ohne Rückfrage und ändert nichts
+        self.hinweis_nach_rueckfrage: str | None = None  # erst die bekannte Rückfrage (confirm), dann nur dieser Hinweis, keine Änderung
+        self.hinweis_ort: str | None = None  # CSS-Auswahl des vorhandenen Bereichs, in den der Hinweis kommt (sonst body)
+        self.hinweis_schwebend = True
+        self.hinweis_fenster_html: str | None = None  # Klick öffnet nur dieses neue Fenster (HTML), ändert nichts  # Hinweis selbst position: fixed (sonst schlichter Text im Bereich)
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
         page.expose_function("server_klick", self._klick)
@@ -80,6 +86,22 @@ class LokalerAnbieterPortal(mensamax.Portal):
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
                 const bestellt = zelle.classList.contains('tdSelected');
+                const hinweisZeigen = (text) => {{
+                  const hinweis = document.createElement('span');
+                  if ({json.dumps(self.hinweis_schwebend)}) hinweis.style.position = 'fixed';
+                  hinweis.textContent = text;
+                  const ort = {json.dumps(self.hinweis_ort)};
+                  const bereich = ort ? document.querySelector(ort) : document.body;
+                  bereich.insertBefore(hinweis, ort ? bereich.firstChild.nextSibling : null);
+                }};
+                if ({json.dumps(self.hinweis_fenster_html)}) {{
+                  document.body.insertAdjacentHTML('beforeend', {json.dumps(self.hinweis_fenster_html)});
+                  return;
+                }}
+                if ({json.dumps(self.hinweis_nach_klick)}) {{
+                  hinweisZeigen({json.dumps(self.hinweis_nach_klick)});
+                  return;
+                }}
                 if ({json.dumps([f"td{t:%Y%m%d}_{(t - self.start).days + 1}" for t in sorted(self.frist_vorbei)])}.includes(zelle.id)) {{
                   // wie MensaMax nach Ablauf der Bestellfrist: Meldung im Fenster der Seite statt confirm()
                   if ({json.dumps(self.nach_neuladen)}) {{  // Seite neu aufgebaut: Zelle ersetzt, Meldung kommt später
@@ -103,6 +125,10 @@ class LokalerAnbieterPortal(mensamax.Portal):
                 }}
                 const frage = {json.dumps(text)} || (bestellt ? 'Wollen Sie die Bestellung wirklich stornieren?' : 'Wollen Sie wirklich bestellen?');
                 if (!confirm(frage)) return;
+                if ({json.dumps(self.hinweis_nach_rueckfrage)}) {{
+                  hinweisZeigen({json.dumps(self.hinweis_nach_rueckfrage)});
+                  return;
+                }}
                 const neuePreise = await window.server_klick(zelle.id);
                 for (const [id, text] of Object.entries(neuePreise || {{}})) document.querySelector('#' + id + ' .menue-preis').textContent = text;
                 zelle.classList.toggle('tdSelected');
@@ -224,6 +250,180 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
         self.assertIn("MensaMax fragte: „Wollen Sie wirklich alle", ergebnis["tage"][MONTAG]["grund"])
         self.assertEqual(portal.bestellt, {MONTAG})  # nie „Ja“ ohne genau die Fristmeldung
+
+    def test_unbekannter_hinweis_ohne_rueckfrage_steht_in_der_meldung_ohne_etwas_zu_klicken(self):
+        # Nutzer 16.12.2026: „keine Änderung“ ohne jede erkannte Meldung. Ein sichtbarer Hinweis nach dem Klick wird nur gelesen und
+        # genannt (zur Fehlersuche), nie bestätigt; der Tag bleibt „nicht gebucht“, ein Folge-Klick entsteht nicht.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.hinweis_nach_klick = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        tag = ergebnis["tage"][MONTAG]
+        self.assertEqual(tag["ergebnis"], "nicht_gebucht")
+        self.assertIn("MensaMax zeigte nach dem Klick: „Eine Stornierung ist an diesem Tag nicht mehr möglich.“ (nicht ausgewertet)",
+                      tag["grund"])
+        self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
+        self.assertEqual(len(portal.klicks), 0)  # der Hinweis kam vor dem Server; es wurde nichts geändert
+        # Ohne Hinweis bleibt die bisherige Meldung ohne Zusatz.
+        portal2 = self.portal(bestellt={MONTAG})
+        portal2.ablehnen = {MONTAG}
+        ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
+        self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
+        # Nutzer 16.12.2026 (abends): auch ohne jeden Zusatz muss die Meldung sagen, dass der Klick ausgeführt wurde und nichts kam.
+        self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* homebase "
+                                                            r"fand danach kein neues Fenster und keinen neuen Hinweis \(gelesen: .*\)\.$")
+
+    def test_dauerhafte_seitenteile_gelten_nicht_als_hinweis_des_klicks(self):
+        # Review-Finding Claude: ein dauerhaft sichtbarer, absolut positionierter Seitenteil (Kopf, Rahmen) steht schon vor dem Klick da
+        # und darf nicht als „MensaMax zeigte nach dem Klick“ erscheinen; ein neuer Hinweis daneben schon.
+        dauerhaft = '<div style="position:absolute;top:0;left:0">Angemeldet als Erfundener Elternteil, Guthaben 40,00 €</div>'
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.vorab_html = dauerhaft
+        portal.hinweis_nach_klick = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertIn("Eine Stornierung ist an diesem Tag nicht mehr möglich.", grund)
+        self.assertNotIn("Angemeldet als", grund)
+        portal2 = self.portal(bestellt={MONTAG})
+        portal2.vorab_html = dauerhaft
+        portal2.ablehnen = {MONTAG}
+        portal2.zeichnen()
+        ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
+        self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
+        self.assertNotIn("Angemeldet als", ergebnis2["tage"][MONTAG]["grund"])
+
+    def test_hinweis_nach_bestaetigter_rueckfrage_steht_in_der_meldung(self):
+        # Review-Finding Claude (Runde 1): MensaMax fragt erst „wirklich stornieren?“, homebase bestätigt, danach zeigt die Seite nur
+        # einen Hinweis. Die Meldung nennt beides; geklickt wird nichts weiter.
+        portal = self.portal(bestellt={MONTAG, DIENSTAG})
+        portal.hinweis_nach_rueckfrage = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("homebase hat die Rückfrage von MensaMax bestätigt. MensaMax zeigte nach dem Klick: „Eine Stornierung ist an "
+                      "diesem Tag nicht mehr möglich.“ (nicht ausgewertet)", grund)
+        self.assertEqual((portal.bestellt, len(portal.klicks)), ({MONTAG, DIENSTAG}, 0))
+
+    def test_hinweis_in_einem_vorhandenen_bereich_ohne_den_bereich(self):
+        # Review-Finding Claude (Runde 1): Erscheint der Hinweis in einem schon vorhandenen, positionierten Bereich mit Namen oder
+        # Guthaben, nennt die Meldung nur den Hinweis, ob er selbst schwebt oder schlichter Text ist.
+        for schwebend in (True, False):
+            with self.subTest(schwebend=schwebend):
+                portal = self.portal(bestellt={MONTAG})
+                # Bereich länger als 1000 Zeichen (Review Runde 2: vorher gekürzter Text verdeckte den eingefügten Teil)
+                portal.vorab_html = ('<div id="kopf" style="position:absolute;top:0;left:-5000px;width:4000px">Angemeldet als Erfundener Elternteil '
+                                     + "Speiseplan der Woche " * 80 + '<b>Guthaben 40,00 €</b></div>')
+                portal.hinweis_ort = "#kopf"
+                portal.hinweis_schwebend = schwebend
+                portal.hinweis_nach_klick = "Stornierung ist an diesem Tag nicht mehr möglich."  # wie der folgende Text mit „S“ (Runde 3)
+                portal.zeichnen()
+                ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+                grund = ergebnis["tage"][MONTAG]["grund"]
+                self.assertIn("MensaMax zeigte nach dem Klick: „Stornierung ist an diesem Tag nicht mehr möglich.“ (nicht", grund)
+                self.assertNotIn("Angemeldet", grund)
+                self.assertNotIn("40,00", grund)
+                self.assertEqual(grund.count("nicht mehr möglich"), 1)
+
+    def test_neues_fenster_mit_schliessknopf_wird_ganz_genannt(self):
+        # Review-Finding Claude (Runde 4): Ein neues Meldungsfenster mit eigenem positioniertem Schließknopf darf nicht auf „Close“
+        # schrumpfen; sein Text muss in der Meldung stehen.
+        portal = self.portal(bestellt={MONTAG})
+        portal.hinweis_fenster_html = ('<div role="dialog" style="position:fixed;top:40px;left:40px">'
+                                       '<span style="position:absolute;right:0;top:0">Close</span>'
+                                       '<p>Eine Stornierung ist an diesem Tag nicht mehr möglich.</p></div>')
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        self.assertIn("Eine Stornierung ist an diesem Tag nicht mehr möglich.", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_ohne_lesbaren_stand_vor_dem_klick_wird_kein_hinweis_genannt(self):
+        # Hinweis aus Review Runde 4: Scheitert das Lesen vor dem Klick, fehlt der Vergleich; dann lieber nichts nennen als den
+        # dauerhaften Kopf mit Namen und Guthaben.
+        portal = self.portal(bestellt={MONTAG})
+        portal.vorab_html = '<div style="position:absolute;left:-5000px;width:4000px">Angemeldet als Erfundener Elternteil</div>'
+        portal.hinweis_nach_klick = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        original = mensamax.Portal._hinweise_roh
+        aufrufe = []
+
+        def erst_nicht_lesbar(selbst):
+            aufrufe.append(1)
+            return None if len(aufrufe) == 1 else original(selbst)
+
+        with patch.object(mensamax.Portal, "_hinweise_roh", erst_nicht_lesbar):
+            ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        self.assertEqual(len(aufrufe), 1)
+        self.assertNotIn("zeigte nach dem Klick", ergebnis["tage"][MONTAG]["grund"])
+        self.assertIn("Die Seite war vor dem Klick nicht lesbar, Hinweise danach wurden nicht verglichen.",
+                      ergebnis["tage"][MONTAG]["grund"])
+
+    def test_nach_dem_klick_nicht_lesbare_seite_heisst_nicht_kein_hinweis(self):
+        # Review Claude (PR #51, Runde 2): Ist die Seite nach dem Klick nicht lesbar, darf die Meldung nicht „kein neues Fenster“ sagen.
+        portal = self.portal(bestellt={MONTAG})
+        portal.hinweis_nach_rueckfrage = "Eine Stornierung ist an diesem Tag nicht mehr möglich."
+        portal.zeichnen()
+        original = mensamax.Portal._hinweise_roh
+        aufrufe = []
+
+        def danach_nicht_lesbar(selbst):
+            aufrufe.append(1)
+            return original(selbst) if len(aufrufe) == 1 else None
+
+        with patch.object(mensamax.Portal, "_hinweise_roh", danach_nicht_lesbar):
+            ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(len(aufrufe), 2)
+        self.assertIn("Die Seite war nach dem Klick nicht lesbar, Hinweise wurden nicht verglichen.", grund)
+        self.assertNotIn("kein neues Fenster", grund)
+
+    def test_verdeckter_knopf_steht_als_nicht_ausgefuehrter_klick_in_der_meldung(self):
+        # Nutzer 16.12.2026 (abends): „keine Änderung“ ohne jeden Zusatz. Scheitert der Klick selbst (hier liegt ein unsichtbares
+        # Element über der Seite), sagt die Meldung das, statt den Fehler still zu verschlucken; gebucht wird nichts.
+        portal = self.portal(bestellt={MONTAG})
+        portal.vorab_html = '<div style="position:fixed;inset:0;z-index:9"></div>'
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("Der Klick wurde nicht ausgeführt (ein anderes Element der Seite lag über dem Knopf).", grund)
+        self.assertNotIn("wurde ausgeführt.", grund)
+        self.assertEqual((portal.bestellt, len(portal.klicks)), ({MONTAG}, 0))
+
+    def test_klickgrund_nennt_nur_feste_texte(self):
+        self.assertEqual(mensamax._klick_grund(Exception("Timeout 4000ms exceeded. <div> intercepts pointer events")),
+                         "ein anderes Element der Seite lag über dem Knopf")
+        self.assertEqual(mensamax._klick_grund(Exception("Timeout 4000ms exceeded. element is not visible")),
+                         "der Knopf war nicht sichtbar")
+        self.assertEqual(mensamax._klick_grund(Exception("Timeout 4000ms exceeded. Erfundener Name")), "Zeitüberschreitung")
+        self.assertEqual(mensamax._klick_grund(ValueError("Erfundener Name")), "Fehler ValueError")
+
+    def test_neuer_teil_schneidet_an_wortgrenzen(self):
+        # Review-Finding Claude (Runde 3): gleiche Anfangsbuchstaben an der Einfügestelle verschoben den Schnitt mitten ins Wort.
+        kopf = "Angemeldet als Erfundener Elternteil Speiseplan der Woche Guthaben 40,00 €"
+        self.assertEqual(mensamax._neuer_teil(kopf.replace("Speiseplan", "Stornierung nicht möglich. Speiseplan"), [kopf]),
+                         "Stornierung nicht möglich.")
+        self.assertEqual(mensamax._neuer_teil("Ganz neuer Hinweis", [kopf]), "Ganz neuer Hinweis")
+        self.assertEqual(mensamax._neuer_teil(kopf + " Ende", ["Anderer Text"]), kopf + " Ende")  # kein Bezug: ganzer Text
+
+    def test_hinweislesen_hat_eine_kurze_frist(self):
+        # Review-Finding Claude: das Lesen darf auf einer langsamen Seite nicht die üblichen 30 Sekunden je Tag warten.
+        aufrufe = []
+
+        class Koerper:
+            def evaluate(self, skript, arg=None, **kwargs):
+                aufrufe.append(kwargs)
+                return ["Ein Hinweis"]
+
+        class Rahmen:
+            def locator(self, _auswahl):
+                return Koerper()
+
+        anbieter = mensamax.Portal.__new__(mensamax.Portal)
+        anbieter.frame = Rahmen()
+        self.assertEqual(anbieter.sichtbare_hinweise(), ["Ein Hinweis"])
+        self.assertEqual(aufrufe, [{"timeout": 2000}])
 
     def test_unbekannte_rueckfrage_in_der_seite_stoppt_die_uebrigen_tage(self):
         # Review-Finding Codex: wie ein unbekannter Browserdialog stoppt sie den ganzen Lauf (docs/mensamax-buchen.md, Abschnitt 3).
