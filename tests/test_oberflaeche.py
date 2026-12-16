@@ -727,6 +727,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Abbestellung nicht bestätigt").wait_for()
         self.assertEqual(seite.get_by_text("Nicht gebucht", exact=True).count(), 0)
+        self.assertNotIn("null", seite.locator("#fenster").inner_text())  # Bens Screenshot 16.12.: leere Listen erschienen als „null“
         self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
 
     def test_zwei_verspaetete_ergebnisse_bleiben_beide_ueber_ansehen_erreichbar(self):
