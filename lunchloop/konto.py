@@ -1,5 +1,6 @@
 # Herkunft: homebase homebase/quellen/konfiguration.py @ c6956083eb4034806f3462d0a48732bf44a184a1: _MENSAMAX_FELD, MensaMaxKonto
-# Angepasst für LunchLoop: nur das MensaMax-Konto; Prüfung der Angaben als eigene Funktion statt aus der Familiendatei.
+# Angepasst für LunchLoop: nur das MensaMax-Konto; Prüfung der Angaben als eigene Funktion statt aus der Familiendatei;
+# Meldung nennt das Kürzel wie die Oberfläche.
 """MensaMax-Konto eines Kindes: Projekt, Einrichtung und Benutzer. Das Kennwort liegt nur im Windows-Anmeldespeicher."""
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ def pruefen(kind: str, projekt, einrichtung, benutzer, andere: tuple[MensaMaxKon
     """Prüft die Angaben nach Typ, Länge und erlaubten Zeichen (wie homebase). Ein Konto gehört genau einem Kind:
     sonst erschiene sein Bestellstand bei beiden Kindern."""
     if not isinstance(kind, str) or not _KIND.match(kind):
-        raise KontoFehler("Kennung des Kindes: nur a-z, 0-9 und Bindestrich, höchstens 30 Zeichen.")
+        raise KontoFehler("Kürzel des Kindes: nur Kleinbuchstaben a-z, Ziffern und Bindestrich, höchstens 30 Zeichen.")
     werte = (projekt, einrichtung, benutzer)
     for name, wert in zip(("Projekt", "Einrichtung", "Benutzer"), werte):
         if not isinstance(wert, str) or not _MENSAMAX_FELD.match(wert.strip()):
