@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_buchen.py @ c6956083eb4034806f3462d0a48732bf44a184a1: Funktion auswertung und Klasse Anbieter (simulierter MensaMax-Dienst)
+# Herkunft: homebase tests/test_buchen.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef: Funktion auswertung und Klasse Anbieter (simulierter MensaMax-Dienst)
 # Neu für LunchLoop: Tests von Planen, Ausführen und Klären ohne Server, mit zwei erfundenen Kindern gegen den Simulator.
 """Buchungsweg: Vorschau, Planen, Senden, erneut Lesen und Klären. Mensamax wird simuliert (Anbieter), nie angesprochen."""
 
