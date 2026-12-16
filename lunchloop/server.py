@@ -34,6 +34,7 @@ class Anwendung:
         self.dienst = dienst
         self.token = token or secrets.token_urlsafe(24)
         self.port = 0
+        self.geoeffnet = False  # Wurde die Oberfläche mit gültigem Token geöffnet? (Ein Hintergrundlauf bleibt dann als normales LunchLoop bestehen.)
 
     def startadresse(self) -> str:
         return f"http://127.0.0.1:{self.port}/?token={self.token}"
@@ -118,6 +119,7 @@ def handler_bauen(app: Anwendung):
                 if not secrets.compare_digest(abfrage["token"][0], app.token):
                     self._json(HTTPStatus.FORBIDDEN, {"fehler": "Dieser Link ist abgelaufen. Bitte LunchLoop neu öffnen."})
                     return
+                app.geoeffnet = True
                 self._senden(HTTPStatus.SEE_OTHER, b"", "text/plain",
                              {"Location": "/", "Set-Cookie": f"{COOKIE}={app.token}; HttpOnly; SameSite=Strict; Path=/"})
                 return
@@ -188,6 +190,8 @@ def handler_bauen(app: Anwendung):
                                 or mensamax.montag(von) + timedelta(days=7 * wochen - 1) > LETZTES_DATUM:  # letzter angezeigter Tag
                             return fehler(HTTPStatus.BAD_REQUEST, "Bitte ein gültiges Datum im Format JJJJ-MM-TT angeben.")
                     return antwort(HTTPStatus.OK, dienst.uebersicht(von, wochen))
+                if muster == ("POST", "erststart"):
+                    return dienst.erststart_quittieren()
                 if muster == ("PUT", "darstellung"):
                     return dienst.darstellung_speichern(eingabe)
                 if muster == ("GET", "protokoll"):

@@ -34,6 +34,7 @@ bei jedem PR aus.
 - `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`)
 - `scripts/`: Prüfbefehl, `homebase_vergleich.py` (Vergleich der übernommenen Dateien mit homebase `main`)
 - `.github/`: CI (`qa.yml`, `homebase-vergleich.yml`), PR-Vorlage
+- `lunchloop/fenster.py`, `benachrichtigung.py`, `aufgabe.py`, `update.py` (Edge-App-Fenster, Windows-Benachrichtigung, Aufgabenplanung, Update-Hinweis), `installer/lunchloop.iss`, `scripts/windows_bauen.py`, `.github/workflows/windows-paket.yml` (Etappe 5)
 - `lunchloop/dienst.py` (Abruf, Vorschau, Bestellen, Automatik-Lauf), `lunchloop/server.py` (lokale API auf 127.0.0.1 mit Token), `lunchloop/static/` (Oberfläche), `lunchloop/__main__.py` (Start: `python -m lunchloop`) und `DESIGN.md`: Etappe 4; Installer ab Etappe 5 (`KONZEPT.md`, Abschnitt 8)
 
 ## Harte Grenzen (gelten immer)

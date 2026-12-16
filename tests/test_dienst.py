@@ -437,6 +437,17 @@ class Automatik(DienstBasis):
         self.dienst.automatik_pruefen()
         self.assertEqual(len(self.anbieter.gesendet), zahl)  # zweiter Lauf sendet nichts erneut
 
+    def test_abgelehnte_bestellungen_der_automatik_werden_gezaehlt(self):
+        # Review PR #6 (P2): „fertig“ mit Ablehnungen nennt in der Windows-Meldung die Zahl, nie Namen
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        self.anbieter.ablehnen = {("anna", ziel), ("ben", ziel + timedelta(days=1))}
+        self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertEqual(self.dienst.automatik_offen(), 2)
+
     def test_nach_lesefehler_steht_kein_tag_zugleich_unklar_und_nicht_gebucht(self):
         montag = JETZT.replace(day=7, hour=7)
         self.dienst.jetzt_fest = montag
@@ -877,3 +888,36 @@ class Dreizehnte(DienstBasis):
         self.assertEqual([a["id"] for a in liste], ["auftrag-liste-01"])
         self.assertEqual(liste[0]["status"], "fertig")
         self.assertIn("ergebnis", liste[0])
+
+
+class Vierzehnte(DienstBasis):
+    def test_nach_dem_letzten_fehlgeschlagenen_versuch_heisst_das_ergebnis_aufgegeben(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ergebnisse = []
+        with patch.object(abruf, "playwright_pruefen", side_effect=abruf.AbrufFehler("Playwright fehlt.")):
+            for _ in range(automatik_modul.VERSUCHE + 1):
+                self.dienst._auto["naechster_versuch"] = None
+                ergebnis = self.dienst.automatik_pruefen()
+                ergebnisse.append(ergebnis)
+                if ergebnis != "spaeter":
+                    break
+        self.assertEqual(ergebnisse[-1], "aufgegeben")  # nie „fertig“: bestellt wurde nichts
+        self.assertEqual(ergebnisse[:-1], ["spaeter"] * (len(ergebnisse) - 1))
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_bleibt_der_mensamax_stand_in_allen_versuchen_unbekannt_heisst_das_ergebnis_aufgegeben(self):
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ergebnisse = []
+        with patch.object(abruf, "mensamax_abrufen", return_value=["Anna: Stand unbekannt (MensaMax nicht lesbar)"]):
+            for _ in range(automatik_modul.VERSUCHE + 1):
+                self.dienst._auto["naechster_versuch"] = None
+                ergebnis = self.dienst.automatik_pruefen()
+                ergebnisse.append(ergebnis)
+                if ergebnis != "spaeter":
+                    break
+        self.assertEqual(ergebnisse, ["spaeter"] * (automatik_modul.VERSUCHE - 1) + ["aufgegeben"])  # nie „fertig“ ohne gesendete Bestellung
+        self.assertEqual(self.anbieter.gesendet, [])

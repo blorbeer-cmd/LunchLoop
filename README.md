@@ -3,9 +3,9 @@
 Kita-Essen bei Mensahaus (MensaMax) einfacher bestellen: für mehrere Kinder auf einmal, für viele
 Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 
-> **Stand:** in Entwicklung, noch nicht nutzbar. Der MensaMax-Kern (Lesen, Bestellen, Abbestellen,
-> Regeln der Automatik) ist aus homebase übernommen und getestet, aber es gibt noch keine Oberfläche
-> und keinen Installer. Was geplant ist, steht in [`KONZEPT.md`](KONZEPT.md).
+> **Stand:** in Entwicklung, noch nicht für Familien freigegeben. Kern, Oberfläche und Windows-Paket
+> (Installer, Aufgabenplanung, Benachrichtigung) sind gebaut und gegen einen Simulator getestet; der Test mit
+> echten Konten und auf echten PCs läuft noch. Was geplant ist, steht in [`KONZEPT.md`](KONZEPT.md).
 
 ## So soll es funktionieren
 
@@ -16,6 +16,14 @@ Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 
 Die Kennwörter bleiben im Windows-Anmeldespeicher des eigenen PCs. LunchLoop sendet nichts an
 Dritte.
+
+## Installation (Windows 10/11)
+
+`LunchLoop-Setup.exe` aus den [Releases](https://github.com/blorbeer-cmd/LunchLoop/releases) laden und starten. Die Installation braucht
+keine Administratorrechte und kein vorhandenes Python; Microsoft Edge ist unter Windows schon da. Der Installer ist nicht signiert:
+Windows kann beim ersten Start mit „Weitere Informationen → Trotzdem ausführen“ vor einem unbekannten Herausgeber warnen.
+Die Aufgabenplanung startet LunchLoop montags um 6:30 Uhr und bei der Anmeldung ohne Fenster; bestellt wird nur, wenn die Automatik in
+LunchLoop eingeschaltet ist. Deinstallieren lässt sich LunchLoop über „Apps“ in den Windows-Einstellungen; Daten und Kennwörter bleiben dabei erhalten.
 
 ## Wichtig
 

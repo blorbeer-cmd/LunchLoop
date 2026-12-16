@@ -1,14 +1,17 @@
-# Aktueller Auftrag: Oberfläche und Steuerung der Automatik (Etappe 4)
+# Aktueller Auftrag: Windows-Paket (Etappe 5)
 
-**Auftrag vom 09.12.2026** (Nutzer: „Ja“ zu Etappe 4, über die Koordination): Oberfläche am PC mit Einrichtung, Wochenübersicht, Bestellen und
-Abbestellen mit Vorschau, Automatik, Meldungen und `DESIGN.md` (`KONZEPT.md`, Abschnitt 8). Umsetzung in zwei PRs: **4a** Dienst (`lunchloop/dienst.py`:
-Abruf, Vorschau, Bestellen, Automatik-Lauf, Klären offener Aufträge) und lokale API (`lunchloop/server.py`, nur `127.0.0.1`, Token-Cookie, Host- und
-Herkunftsprüfung); **4b** die Oberfläche (`lunchloop/static/`, `DESIGN.md`, Browsertests in Handy- und PC-Breite). *Fertig, wenn* die Browsertests grün
-sind und der Betreuer mit dem eigenen Konto bestellt hat (Letzteres macht der Nutzer selbst). Nur Simulator und erfundene Daten. Abschluss als Draft-PR.
+**Auftrag vom 15.12.2026** (Nutzer: „Alles gut, starte mit der Etappe“, über die Koordination): Edge-App-Fenster, Aufgabenplanung mit Nachholen
+(`--hintergrund`, `--aufgabe einrichten|entfernen`), Windows-Benachrichtigung, Update-Prüfung (nur Hinweis mit Link, nie automatische Installation),
+Hinweis beim ersten Start und Installer (Inno Setup, eigenes Python, ohne Administratorrechte, Ablauf `windows-paket.yml`). *Fertig, wenn* die App
+sich auf einem frischen Windows ohne Python installieren lässt und die Automatik läuft (`KONZEPT.md`, Abschnitt 8). Windows und Edge sind in dieser
+Umgebung nicht prüfbar: Die Python-Teile sind getestet, der Installer wird von der Windows-CI gebaut und geprüft; ob er auf einem echten PC läuft,
+prüft der Nutzer. Nur Simulator und erfundene Daten. Abschluss als Draft-PR.
 
-Grenzen: Kein Installer, keine Aufgabenplanung, keine Windows-Benachrichtigung (Etappe 5), keine Handy-Kopplung (Etappe 7).
+Grenzen: Keine Code-Signatur, keine Handy-Kopplung (Etappe 7), kein Zugriff auf echte Konten.
 
 ## Frühere Aufträge
+
+- **Oberfläche und Automatik-Steuerung (Etappe 4), 09.12.2026, erledigt (PR #4, #5):** Dienst, lokale API und Oberfläche am PC, `DESIGN.md`.
 
 - **Seitencheck und Bestandsvergleich (Etappe 3), 09.12.2026, erledigt (PR #3):** Seitenprüfung vor jedem Lesen und Bestellen, Pause der Automatik, Vergleich der Abrufe und Hinweise.
 
