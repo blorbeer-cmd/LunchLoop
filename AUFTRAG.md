@@ -1,12 +1,15 @@
-# Aktueller Auftrag: Kind eintragen und Ferienwoche lesen
+# Aktueller Auftrag: Abbestellen ohne erkannte Meldung nachvollziehbar machen
 
-**Auftrag vom 16.12.2026** (Nutzer: „ich kann in Lunchloop kein Kind eintragen“, „es geht, wenn ich keine Großbuchstaben verwende“;
-danach Meldung „Keine Menüzellen im Speiseplan gefunden“ mit Screenshot der Weihnachts-Betriebsferien): Das Kürzel eines neuen Kindes
-wird aus dem Namen gebildet und vereinheitlicht (Kleinbuchstaben, Umlaute als ae/oe/ue, Leerzeichen als Bindestrich). Eine Ferienwoche,
-in der MensaMax „Keine Ausgabe“ in mehreren Menüzeilen zeigt, gilt als „kein Angebot“ statt als geänderte Seite; dieselbe Korrektur geht
-als eigener PR nach homebase. Nur erfundene Seiten und Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
+**Auftrag vom 16.12.2026** (Nutzer, Screenshot aus LunchLoop: „Abbestellung nicht bestätigt – MensaMax zeigt nach dem Senden keine
+Änderung (Frist, Guthaben oder Portalhinweis?)“, außerdem „null“ im Ergebnisfenster, behoben in PR #11): Die Fristmeldung von MensaMax
+wird beim Abbestellen nicht erkannt, wie zuvor in homebase. Die Diagnose aus homebase (PR #50 und #51) wird übernommen: LunchLoop
+sagt, ob der Klick lief, und liest nach dem Klick sichtbare Hinweise in allen Rahmen der Seite nur zur Anzeige mit; es klickt dabei nichts
+und ändert das Verhalten sonst nicht. Die Ursache wird mit der nächsten Meldung eingegrenzt und dann in beiden Apps behoben.
+Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
 
 ## Frühere Aufträge
+
+- **Kind eintragen und Ferienwoche lesen (16.12.2026), erledigt (PR #9, #11):** Kürzel aus dem Namen, Ferienwoche mit mehreren Menüzeilen, kein „null“ im Ergebnisfenster.
 
 - **Windows-Paket (Etappe 5), 15.12.2026, erledigt (PR #6, #7, #8):** Edge-App-Fenster, Aufgabenplanung, Benachrichtigung, Update-Hinweis, Installer.
 

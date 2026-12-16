@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_quellen.py @ c6956083eb4034806f3462d0a48732bf44a184a1: Klassen MensaMaxAuswertung, LokalesPortal, LesebetriebImBrowser (ohne Test der Oberfläche)
+# Herkunft: homebase tests/test_quellen.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef: Klassen MensaMaxAuswertung, LokalesPortal, LesebetriebImBrowser (ohne Test der Oberfläche)
 # Angepasst für LunchLoop: Importe, gemeinsame Hilfen in tests/hilfen.py, Menüzeile über Portal.menue; Woche ohne Ausgabe mit mehreren Menüzeilen.
 """Auswertung der Mensahaus-Wochenseite (erfundene Seitenauszüge und erfundene lokale Seiten im Browser, nie das echte Portal)."""
 
