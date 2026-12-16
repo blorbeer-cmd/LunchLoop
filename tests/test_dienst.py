@@ -437,6 +437,17 @@ class Automatik(DienstBasis):
         self.dienst.automatik_pruefen()
         self.assertEqual(len(self.anbieter.gesendet), zahl)  # zweiter Lauf sendet nichts erneut
 
+    def test_abgelehnte_bestellungen_der_automatik_werden_gezaehlt(self):
+        # Review PR #6 (P2): „fertig“ mit Ablehnungen nennt in der Windows-Meldung die Zahl, nie Namen
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), montag, None, [ziel])
+        self.anbieter.ablehnen = {("anna", ziel), ("ben", ziel + timedelta(days=1))}
+        self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertEqual(self.dienst.automatik_offen(), 2)
+
     def test_nach_lesefehler_steht_kein_tag_zugleich_unklar_und_nicht_gebucht(self):
         montag = JETZT.replace(day=7, hour=7)
         self.dienst.jetzt_fest = montag

@@ -44,17 +44,26 @@ jobs:
         run: |
           wert=0.0.0
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then wert="${GITHUB_REF_NAME#v}"; fi
+          # Nur Ziffern und Punkte: der Wert geht in Build-Befehle, ein ungewöhnlicher Tagname darf sie nie verändern
+          if [[ ! "$wert" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]]; then echo "Ungültige Version im Tag" >&2; exit 1; fi
           echo "wert=$wert" >> "$GITHUB_OUTPUT"
       - name: Paket bauen
-        run: python scripts/windows_bauen.py --version ${{ steps.version.outputs.wert }}
+        env:
+          VERSION: ${{ steps.version.outputs.wert }}
+        shell: pwsh
+        run: python scripts/windows_bauen.py --version "$env:VERSION"
       - name: Installer bauen
+        env:
+          VERSION: ${{ steps.version.outputs.wert }}
         shell: pwsh
         run: |
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DVersion=${{ steps.version.outputs.wert }}" installer\lunchloop.iss
+          & $iscc "/DVersion=$env:VERSION" installer\lunchloop.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
       - name: Installation prüfen (ohne Administratorrechte)
+        env:
+          VERSION: ${{ steps.version.outputs.wert }}
         shell: pwsh
         run: |
           $ziel = Join-Path $env:RUNNER_TEMP "LunchLoopTest"
@@ -65,7 +74,7 @@ jobs:
           $code = $LASTEXITCODE
           Pop-Location
           if ($code -ne 0) { throw "Start nach der Installation fehlgeschlagen" }
-          if ($ausgabe[0] -ne "${{ steps.version.outputs.wert }}") { throw "Falsche Version im Paket: $($ausgabe[0])" }
+          if ($ausgabe[0] -ne $env:VERSION) { throw "Falsche Version im Paket: $($ausgabe[0])" }
           if (-not $ausgabe[1].StartsWith($ziel)) { throw "LunchLoop stammt nicht aus der Installation: $($ausgabe[1])" }
           schtasks /Query /TN "LunchLoop Automatik $env:USERNAME"
           if ($LASTEXITCODE -ne 0) { throw "Aufgabenplanung wurde nicht eingerichtet" }

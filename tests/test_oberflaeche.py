@@ -1128,6 +1128,16 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(link.get_attribute("href"), adresse)
         self.assertIn("9.0.0", seite.locator("#update-hinweis").inner_text())
 
+    def test_update_link_behaelt_den_tastaturfokus_bei_der_statusabfrage(self):
+        adresse = "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"
+        self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": adresse})
+        seite = self.seite("pc")
+        link = seite.get_by_role("link", name="Zur Download-Seite")
+        link.focus()
+        with seite.expect_response(lambda a: "/api/status" in a.url):
+            seite.evaluate("statusLaden()")  # wie die regelmäßige Abfrage alle 30 Sekunden
+        self.assertTrue(link.evaluate("el => el === document.activeElement"))
+
 
 if __name__ == "__main__":
     unittest.main()

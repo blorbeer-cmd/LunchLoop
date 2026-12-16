@@ -2,7 +2,7 @@
 """Kein Zeitlimit der Aufgabe (PT0S): Öffnet die Familie die Oberfläche während eines Hintergrundlaufs, bleibt dieser Prozess als normales LunchLoop
 bestehen und darf nicht nach einer Stunde beendet werden; ein reiner Hintergrundlauf begrenzt sich selbst (`HINTERGRUND_MAX`).
 
-Aufgabe „LunchLoop Automatik <Benutzer>“: montags 6:30 Uhr (Ortszeit des PCs; stündlich wiederholt, falls die Berliner Fälligkeit später liegt) und bei jeder Anmeldung. Sie startet LunchLoop ohne Fenster (`--hintergrund`); läuft
+Aufgabe „LunchLoop Automatik <Benutzer>“: montags 6:30 Uhr Ortszeit des PCs, danach 24 Stunden lang stündlich (so trifft ein Start die Berliner Fälligkeit „Montag 6:30“ in jeder Zeitzone von UTC−12 bis UTC+14, auch bei der Zeitumstellung; ein Start vor der Fälligkeit endet sofort) und bei jeder Anmeldung. Sie startet LunchLoop ohne Fenster (`--hintergrund`); läuft
 LunchLoop schon, tut der Zweitstart nichts. „Sobald wie möglich nach einem verpassten Start“ holt eine ausgeschaltete Woche nach."""
 
 import os
@@ -31,7 +31,7 @@ def xml(programm: str, argumente: str, arbeitsordner: str) -> str:
   <RegistrationInfo><Description>Bestellt das Kita-Essen automatisch (LunchLoop). Läuft ohne Fenster.</Description></RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
-      <Repetition><Interval>PT1H</Interval><Duration>PT12H</Duration><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <Repetition><Interval>PT1H</Interval><Duration>P1D</Duration><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
       <StartBoundary>2026-01-05T06:30:00</StartBoundary>
       <Enabled>true</Enabled>
       <ScheduleByWeek><DaysOfWeek><Monday /></DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>
