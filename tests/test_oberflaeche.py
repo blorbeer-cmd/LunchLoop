@@ -78,6 +78,27 @@ class Oberflaeche(unittest.TestCase):
                 self.assertNotIn("geheim-xyz", json.dumps(self.dienst.status()))
                 self.kein_seitwaerts_scrollen(seite)
 
+    def test_kuerzel_wird_aus_dem_namen_gebildet_und_vereinheitlicht(self):
+        """Großbuchstaben, Umlaute und Leerzeichen im Namen oder im Kürzel führen nicht zur Ablehnung (erfundene Kinder)."""
+        seite = self.seite("pc")
+        for name, kuerzel, erwartet in (("Lena Müller", None, "lena-mueller"), ("Jonas", "Jonas K.", "jonas-k")):
+            with self.subTest(name=name):
+                seite.get_by_role("button", name="Kind hinzufügen").click()
+                seite.locator('dialog [name="name"]').fill(name)
+                if kuerzel is None:
+                    self.assertEqual(seite.locator('dialog [name="kind"]').input_value(), erwartet)
+                else:
+                    seite.locator('dialog [name="kind"]').fill(kuerzel)
+                for feld, wert in (("projekt", "Testprojekt"), ("einrichtung", "KitaSonne"), ("benutzer", f"{erwartet}-test"),
+                                   ("kennwort", "erfunden-xyz")):
+                    seite.locator(f'dialog [name="{feld}"]').fill(wert)
+                seite.get_by_role("button", name="Speichern").click()
+                seite.get_by_role("heading", name=name).wait_for()
+                self.assertIn(erwartet, [k["id"] for k in self.dienst.kinder_json()])
+        self.assertEqual(seite.evaluate("kuerzelAus('Émile-Zoë  Straß!')"), "emile-zoe-strass")
+        self.assertEqual(seite.evaluate("kuerzelAus('A'.repeat(29) + ' Bcd')"), "a" * 29)  # gekürzt auf 30, ohne Bindestrich am Ende
+        self.assertEqual(seite.evaluate("kuerzelAus('B'.repeat(40))"), "b" * 30)
+
     def test_bestellen_mit_vorschau_nur_gewaehlter_tag_beider_kinder(self):
         self.kinder_anlegen()
         for breite in BREITEN:
