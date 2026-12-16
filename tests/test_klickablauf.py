@@ -270,7 +270,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
         self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
         # Nutzer 16.12.2026 (abends): auch ohne jeden Zusatz muss die Meldung sagen, dass der Klick ausgeführt wurde und nichts kam.
-        self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* homebase "
+        self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* LunchLoop "
                                                             r"fand danach kein neues Fenster und keinen neuen Hinweis \(gelesen: .*\)\.$")
 
     def test_dauerhafte_seitenteile_gelten_nicht_als_hinweis_des_klicks(self):
@@ -302,7 +302,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
         grund = ergebnis["tage"][MONTAG]["grund"]
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
-        self.assertIn("homebase hat die Rückfrage von MensaMax bestätigt. MensaMax zeigte nach dem Klick: „Eine Stornierung ist an "
+        self.assertIn("LunchLoop hat die Rückfrage von MensaMax bestätigt. MensaMax zeigte nach dem Klick: „Eine Stornierung ist an "
                       "diesem Tag nicht mehr möglich.“ (nicht ausgewertet)", grund)
         self.assertEqual((portal.bestellt, len(portal.klicks)), ({MONTAG, DIENSTAG}, 0))
 
