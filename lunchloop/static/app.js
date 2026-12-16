@@ -567,14 +567,23 @@ async function ansichtKinder(ziel) {
     ...(liste.length ? liste : hinweis));
 }
 
+// Kürzel eines Kindes (Kennung in der Datenbank): nur a-z, 0-9 und Bindestrich, höchstens 30 Zeichen, wie konto.py prüft.
+function kuerzelAus(text) {
+  return String(text).toLowerCase()
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")  // é → e
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30).replace(/-+$/, "");
+}
+
 function kindFormular(kind) {
   const neu = kind === null;
   const feld = (name, beschriftung, wert = "", typ = "text", extra = {}) => el("label", {klasse: "feld"}, beschriftung, el("input", {name, type: typ, value: wert, ...extra}));
   const tage = new Set(kind ? kind.wochentage : ["mo", "di", "mi", "do", "fr"]);
   const meldung = el("p", {klasse: "meldung schlecht", role: "alert", hidden: true});
   const formular = el("form", {klasse: "karte", novalidate: true},
-    feld("kind", "Kürzel (Buchstaben, z. B. anna)", kind ? kind.id : "", "text", {required: true, readOnly: !neu, autocomplete: "off"}),
     feld("name", "Name des Kindes", kind ? kind.name : "", "text", {required: true, autocomplete: "off"}),
+    feld("kind", neu ? "Kürzel (wird aus dem Namen gebildet, änderbar)" : "Kürzel", kind ? kind.id : "", "text",
+      {required: true, readOnly: !neu, autocomplete: "off", spellcheck: "false"}),
     feld("projekt", "MensaMax-Projekt", kind ? kind.projekt : "", "text", {required: true, autocomplete: "off"}),
     feld("einrichtung", "Einrichtung", kind ? kind.einrichtung : "", "text", {required: true, autocomplete: "off"}),
     feld("benutzer", "Benutzername", kind ? kind.benutzer : "", "text", {required: true, autocomplete: "off"}),
@@ -584,10 +593,18 @@ function kindFormular(kind) {
     meldung,
     el("div", {klasse: "zeile"}, el("button", {klasse: "knopf haupt", type: "submit"}, "Speichern"),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+  if (neu) {
+    // Das Kürzel folgt dem Namen, bis es von Hand geändert wird; ein von Hand gelöschtes Kürzel folgt wieder dem Namen.
+    const kuerzelFeld = formular.querySelector('[name="kind"]');
+    let vonHand = false;
+    kuerzelFeld.addEventListener("input", () => { vonHand = kuerzelFeld.value.trim() !== ""; });
+    formular.querySelector('[name="name"]').addEventListener("input", (e) => { if (!vonHand) kuerzelFeld.value = kuerzelAus(e.target.value); });
+  }
   formular.addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = new FormData(formular);
-    const eingabe = {kind: f.get("kind").trim(), name: f.get("name").trim(), projekt: f.get("projekt").trim(), einrichtung: f.get("einrichtung").trim(),
+    // Neue Kürzel werden vereinheitlicht (z. B. „Lena Müller“ → lena-mueller); ein bestehendes bleibt, wie es gespeichert ist.
+    const eingabe = {kind: neu ? kuerzelAus(f.get("kind") || f.get("name")) : f.get("kind"), name: f.get("name").trim(), projekt: f.get("projekt").trim(), einrichtung: f.get("einrichtung").trim(),
       benutzer: f.get("benutzer").trim()};
     const gewaehlt = WOCHENTAGE_ALLE.map(([k]) => k).filter((k) => f.get("tag-" + k));
     if (neu) eingabe.neu = true;  // ein schon vergebenes Kürzel wird nicht überschrieben

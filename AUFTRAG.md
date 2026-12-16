@@ -1,15 +1,14 @@
-# Aktueller Auftrag: Windows-Paket (Etappe 5)
+# Aktueller Auftrag: Kind eintragen und Ferienwoche lesen
 
-**Auftrag vom 15.12.2026** (Nutzer: „Alles gut, starte mit der Etappe“, über die Koordination): Edge-App-Fenster, Aufgabenplanung mit Nachholen
-(`--hintergrund`, `--aufgabe einrichten|entfernen`), Windows-Benachrichtigung, Update-Prüfung (nur Hinweis mit Link, nie automatische Installation),
-Hinweis beim ersten Start und Installer (Inno Setup, eigenes Python, ohne Administratorrechte, Ablauf `windows-paket.yml`). *Fertig, wenn* die App
-sich auf einem frischen Windows ohne Python installieren lässt und die Automatik läuft (`KONZEPT.md`, Abschnitt 8). Windows und Edge sind in dieser
-Umgebung nicht prüfbar: Die Python-Teile sind getestet, der Installer wird von der Windows-CI gebaut und geprüft; ob er auf einem echten PC läuft,
-prüft der Nutzer. Nur Simulator und erfundene Daten. Abschluss als Draft-PR.
-
-Grenzen: Keine Code-Signatur, keine Handy-Kopplung (Etappe 7), kein Zugriff auf echte Konten.
+**Auftrag vom 16.12.2026** (Nutzer: „ich kann in Lunchloop kein Kind eintragen“, „es geht, wenn ich keine Großbuchstaben verwende“;
+danach Meldung „Keine Menüzellen im Speiseplan gefunden“ mit Screenshot der Weihnachts-Betriebsferien): Das Kürzel eines neuen Kindes
+wird aus dem Namen gebildet und vereinheitlicht (Kleinbuchstaben, Umlaute als ae/oe/ue, Leerzeichen als Bindestrich). Eine Ferienwoche,
+in der MensaMax „Keine Ausgabe“ in mehreren Menüzeilen zeigt, gilt als „kein Angebot“ statt als geänderte Seite; dieselbe Korrektur geht
+als eigener PR nach homebase. Nur erfundene Seiten und Daten, kein Zugriff auf echte Konten. Abschluss als Draft-PR.
 
 ## Frühere Aufträge
+
+- **Windows-Paket (Etappe 5), 15.12.2026, erledigt (PR #6, #7, #8):** Edge-App-Fenster, Aufgabenplanung, Benachrichtigung, Update-Hinweis, Installer.
 
 - **Oberfläche und Automatik-Steuerung (Etappe 4), 09.12.2026, erledigt (PR #4, #5):** Dienst, lokale API und Oberfläche am PC, `DESIGN.md`.
 
