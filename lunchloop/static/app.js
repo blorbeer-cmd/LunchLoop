@@ -4,7 +4,7 @@
 const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt"};
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
 const WOCHENTAGE_ALLE = [...WOCHENTAGE, ["sa", "Sa"], ["so", "So"]];  // Kinderformular: ein gespeicherter Sa/So bleibt sichtbar und änderbar
-const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, automatikSpeichert: false, zrTage: null, erststartGezeigt: false};
+const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), auswahlKonto: {}, wochen: 2, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, beendet: false, automatikSpeichert: false, zrTage: null, erststartGezeigt: false};
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, eigenschaften = {}, ...kinder) {
@@ -678,6 +678,37 @@ function kindEntfernen(kind) {
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
 }
 
+/* --- Beenden ----------------------------------------------------------------------------------------------------- */
+// Das Schließen des Fensters beendet LunchLoop nicht (die Verknüpfung öffnet es wieder). Hier endet der Prozess ganz, z. B. vor einem Update.
+function beendenFragen() {
+  const meldung = el("p", {klasse: "meldung schlecht", role: "alert", hidden: true});
+  fensterOeffnen("LunchLoop beenden?",
+    el("p", {}, "LunchLoop wird auf diesem PC ganz beendet. Das Fenster zeigt danach keinen aktuellen Stand mehr."),
+    el("p", {}, "Die Automatik bleibt eingerichtet: Die Windows-Aufgabenplanung startet LunchLoop montags und bei der Anmeldung von selbst. Öffnen kannst du es jederzeit wieder über das LunchLoop-Symbol."),
+    meldung,
+    el("div", {klasse: "zeile"},
+      el("button", {klasse: "knopf haupt", type: "button", id: "beenden-ok", onclick: async (e) => {
+        const marke = zustand.dialogNr, knopf = e.currentTarget;  // currentTarget gilt nur bis zum ersten await
+        knopf.disabled = true;
+        const r = await api("POST", "beenden", {});
+        if (!r.ok) {
+          knopf.disabled = false;
+          if (zustand.dialogNr === marke) { meldung.hidden = false; meldung.textContent = r.daten.fehler; }
+          return;
+        }
+        zustand.beendet = true;  // keine Statusabfragen mehr: „Keine Verbindung“ wäre hier die falsche Meldung
+        $("#fenster").close();
+        $("#banner").hidden = true;
+        $("#update-hinweis").hidden = true;
+        $("#beenden").hidden = true;
+        $(".navigation").hidden = true;
+        $("#inhalt").replaceChildren(el("p", {klasse: "meldung gut", role: "status"},
+          "LunchLoop ist beendet. Du kannst dieses Fenster schließen. Zum Öffnen wieder auf das LunchLoop-Symbol klicken."));
+        window.close();  // klappt nur, wenn Edge es erlaubt; sonst bleibt der Hinweis stehen
+      }}, "Beenden"),
+      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+}
+
 /* --- Automatik ---------------------------------------------------------------------------------------------------- */
 async function ansichtAutomatik(ziel, gespeichert = null, konflikt = null) {
   const r = await api("GET", "automatik");
@@ -780,12 +811,14 @@ window.addEventListener("hashchange", neuLaden);
 // Beim Schließen eines Fensters (Vorschau, Ergebnis …) den Essensstand sofort abgleichen: Der Timer überspringt offene Fenster.
 $("#fenster").addEventListener("close", async () => {
   for (const feld of $("#fenster").querySelectorAll('input[type="password"]')) feld.value = "";  // Kennwörter bleiben nie im geschlossenen Fenster
+  if (zustand.beendet) return;
   const inWoche = (location.hash || "#/woche").startsWith("#/woche");
   if (!inWoche || !document.querySelector("#wochenzahl")) return;
   if (!await statusLaden()) { zeilenUnbekannt(); return; }
   if (!await statusZeilenAktualisieren() && !document.activeElement.closest("details[open]")) neuLaden();
 });
 // „Zum Inhalt“ fokussiert nur den Inhalt und ändert die Adresse nicht (sonst deutete der Router „#inhalt“ als Ansicht).
+$("#beenden").addEventListener("click", beendenFragen);
 document.querySelector(".skip").addEventListener("click", (e) => { e.preventDefault(); $("#inhalt").focus(); });
 (async () => {
   const ok = await statusLaden();
@@ -793,6 +826,7 @@ document.querySelector(".skip").addEventListener("click", (e) => { e.preventDefa
   await neuLaden();
   darstellungWaehler();
   setInterval(async () => {
+    if (zustand.beendet) return;
     const ok = await statusLaden();
     const inWoche = (location.hash || "#/woche").startsWith("#/woche") || (!location.hash && zustand.status && zustand.status.kinder.length);
     if (!ok && inWoche) zeilenUnbekannt();

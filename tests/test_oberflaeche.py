@@ -119,6 +119,22 @@ class Oberflaeche(unittest.TestCase):
                 seite.get_by_text("Bestellt", exact=True).first.wait_for()
                 self.kein_seitwaerts_scrollen(seite)
 
+    def test_beenden_fragt_vorher_und_zeigt_danach_den_hinweis(self):
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                self.setUp()
+                seite = self.seite(breite)
+                seite.get_by_role("button", name="LunchLoop beenden").click()
+                seite.get_by_role("button", name="Abbrechen").click()
+                self.assertFalse(self.app.beenden.is_set())
+                seite.get_by_role("button", name="LunchLoop beenden").click()
+                expect(seite.get_by_role("dialog")).to_contain_text("Aufgabenplanung")
+                seite.get_by_role("button", name="Beenden", exact=True).click()
+                expect(seite.locator("#inhalt")).to_contain_text("LunchLoop ist beendet")
+                self.assertTrue(self.app.beenden.is_set())
+                expect(seite.get_by_role("button", name="LunchLoop beenden")).to_be_hidden()
+                self.kein_seitwaerts_scrollen(seite)
+
     def test_vorschau_abbrechen_sendet_nichts(self):
         self.kinder_anlegen()
         seite = self.seite("handy")

@@ -34,6 +34,7 @@ class Anwendung:
         self.dienst = dienst
         self.token = token or secrets.token_urlsafe(24)
         self.port = 0
+        self.beenden = threading.Event()  # gesetzt nach „LunchLoop beenden“ in der Oberfläche; der Start (`__main__`) endet dann
         self.geoeffnet = False  # Wurde die Oberfläche mit gültigem Token geöffnet? (Ein Hintergrundlauf bleibt dann als normales LunchLoop bestehen.)
 
     def startadresse(self) -> str:
@@ -148,6 +149,8 @@ def handler_bauen(app: Anwendung):
                 return
             status, inhalt = self._api(methode, teile.path, parse_qs(teile.query, keep_blank_values=True), eingabe)
             self._json(status, inhalt)
+            if getattr(self, "_beenden", False):  # erst nach der Antwort: die Oberfläche soll „beendet“ noch erhalten
+                app.beenden.set()
 
         def do_POST(self):
             self._schreibend("POST")
@@ -194,6 +197,12 @@ def handler_bauen(app: Anwendung):
                     return dienst.erststart_quittieren()
                 if muster == ("PUT", "darstellung"):
                     return dienst.darstellung_speichern(eingabe)
+                if muster == ("POST", "beenden"):
+                    grund = dienst.beschaeftigt()
+                    if grund:
+                        return fehler(HTTPStatus.CONFLICT, grund)
+                    self._beenden = True
+                    return antwort(HTTPStatus.OK, {"beendet": True})
                 if muster == ("GET", "protokoll"):
                     return antwort(HTTPStatus.OK, {"protokoll": dienst.protokoll()})
                 if muster == ("GET", "auftraege"):

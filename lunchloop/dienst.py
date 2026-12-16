@@ -498,6 +498,16 @@ class Dienst:
         with self._laufend_sperre:
             return set(self._laufend)
 
+    def beschaeftigt(self) -> str | None:
+        """Grund, warum LunchLoop gerade nicht beendet werden soll (laufende Bestellung oder Automatik), sonst None. Ein Abruf liest nur
+        und darf abbrechen."""
+        if self.laufende_auftraege():
+            return "Gerade läuft eine Bestellung. Bitte warten, bis das Ergebnis da ist, und dann beenden."
+        with self._auto_sperre:
+            if self._auto["laeuft"]:
+                return "Die Automatik bestellt gerade. Bitte in ein paar Minuten noch einmal beenden."
+        return None
+
     def auftrag_versuche(self, anfrage_id: str) -> int:
         with self._laufend_sperre:
             return len(self._laufend.get(anfrage_id, []))

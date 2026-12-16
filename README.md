@@ -24,7 +24,8 @@ keine Administratorrechte und kein vorhandenes Python; Microsoft Edge ist unter 
 Windows kann beim ersten Start mit „Weitere Informationen → Trotzdem ausführen“ vor einem unbekannten Herausgeber warnen.
 Die Aufgabenplanung startet LunchLoop montags um 6:30 Uhr und bei der Anmeldung ohne Fenster; bestellt wird nur, wenn die Automatik in
 LunchLoop eingeschaltet ist. Für ein Update den neuen Installer einfach über die vorhandene Installation starten; er beendet ein laufendes
-LunchLoop vorher selbst, Daten und Kennwörter bleiben erhalten. Deinstallieren lässt sich LunchLoop über „Apps“ in den Windows-Einstellungen; Daten und Kennwörter bleiben dabei erhalten.
+LunchLoop vorher selbst, Daten und Kennwörter bleiben erhalten. Das Schließen des Fensters beendet LunchLoop nicht; ganz beenden lässt es
+sich mit „LunchLoop beenden“ oben rechts in der App. Deinstallieren lässt sich LunchLoop über „Apps“ in den Windows-Einstellungen; Daten und Kennwörter bleiben dabei erhalten.
 
 ## Wichtig
 
