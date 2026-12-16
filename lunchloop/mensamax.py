@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“).
+# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick); die Diagnose aus homebase PR #53 ist nicht übernommen.
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -378,6 +378,15 @@ _SICHTBARE_HINWEISE = """(ganz) => {
 }"""
 
 
+# Markiert vor dem Klick die Menüzelle der alten Seite (nur ein Attribut, ändert nichts an Bestellung oder Darstellung). Lädt MensaMax die
+# Seite danach neu, fehlt die Markierung; so unterscheidet LunchLoop die Antwort des Servers von der vorläufigen Färbung durch addMenu.
+_KLICK_MARKE = "[data-lunchloop-klick]"
+_KLICK_MARKIEREN = """(knopf) => {
+  for (const alt of document.querySelectorAll('[data-lunchloop-klick]')) alt.removeAttribute('data-lunchloop-klick');
+  (knopf.closest('.speiseplan-menue') || knopf).setAttribute('data-lunchloop-klick', '');
+}"""
+
+
 def _klick_grund(fehler: Exception) -> str:
     """Kurzer, datenfreier Grund, warum ein Klick nicht ausgeführt wurde (nur aus festen Mustern der Playwright-Meldung)."""
     text = str(fehler)
@@ -621,10 +630,31 @@ class Portal:
         except Exception:  # noqa: BLE001 - Seite lädt gerade neu: weiter warten
             return False
 
-    def _nach_klick_abwarten(self, ziel_feld, sekunden: float = 10.0) -> bool:
+    def _seitenwechsel_abwarten(self, alt: str, navigationen: list[int] | None, vorher: int, ende: float) -> None:
+        """Hat ein Klick ein Neuladen der Seite gestartet, wartet dies, bis die alte Seite ersetzt ist: Das vor dem Klick markierte
+        Element (`alt`) ist verschwunden. Echtes MensaMax (Nutzer 16.12.2026): addMenu färbt die Zelle sofort selbst um
+        („tdSelected3“, rot) und lädt erst danach die Seite mit der Aktion neu; die Antwort des Servers bringt das Ergebnis oder
+        die Fristmeldung. Die vorläufige Färbung ist kein Ergebnis. Startet binnen einer halben Sekunde kein Neuladen, ändert die
+        Seite sich an Ort und Stelle, und es wird nicht weiter gewartet."""
+        anfang = time.monotonic()
+        while time.monotonic() < ende:
+            try:
+                if self.frame.locator(alt).count() == 0:
+                    return
+            except Exception:  # noqa: BLE001 - Seite lädt gerade neu: weiter warten
+                pass
+            if (navigationen is None or navigationen[0] == vorher) and time.monotonic() - anfang >= 0.5:
+                return
+            self.page.wait_for_timeout(100)
+
+    def _nach_klick_abwarten(self, ziel_feld, sekunden: float = 10.0, alt: str | None = None,
+                             navigationen: list[int] | None = None, vorher: int = 0) -> bool:
         """Wartet nach einem Klick, bis die Zelle im Zielzustand sichtbar ist (False) oder eine Meldung mit Rückfrage erscheint
-        (True). Danach entscheidet ohnehin das erneute Lesen."""
+        (True). Mit `alt` zuerst, bis ein gestartetes Neuladen die alte Seite ersetzt hat (_seitenwechsel_abwarten). Danach
+        entscheidet ohnehin das erneute Lesen."""
         ende = time.monotonic() + sekunden
+        if alt is not None:
+            self._seitenwechsel_abwarten(alt, navigationen, vorher, ende)
         while time.monotonic() < ende:
             if self._meldung_sichtbar():
                 return True
@@ -781,7 +811,17 @@ class Portal:
                 unbekannte_dialoge.append(" ".join(dialog.message.split())[:120])
             dialog.accept() if passend else dialog.dismiss()
 
+        navigationen = [0]  # gestartete Seitenwechsel (auch in Rahmen): Neuladen nach einem Klick erkennen
+
+        def anfrage_zaehlen(anfrage) -> None:
+            try:
+                if anfrage.is_navigation_request():
+                    navigationen[0] += 1
+            except Exception:  # noqa: BLE001 - ohne Zählung wird nur kürzer gewartet
+                pass
+
         self.page.on("dialog", dialog_pruefen)
+        self.page.on("request", anfrage_zaehlen)
         try:
             for tag in sorted(tage):
                 preis = tage[tag]
@@ -863,29 +903,35 @@ class Portal:
                     ergebnis[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
                     dialoge.clear()  # höchstens ein Dialog je Klick
                     hinweise_vorher[tag] = self._hinweise_roh()  # Stand vor dem Klick: nur Neues gilt als Hinweis des Klicks
+                    try:  # Markiert die Zelle der alten Seite: Erst wenn sie verschwunden ist, ist ein Neuladen fertig.
+                        knopf.evaluate(_KLICK_MARKIEREN, timeout=1000)
+                    except Exception:  # noqa: BLE001 - ohne Markierung wird nur nicht auf das Neuladen gewartet
+                        pass
+                    navigationen_vorher = navigationen[0]
                     try:
                         aufschrift = knopf.get_attribute("title") or ""
                         knopf.click(timeout=4000)
                         geklickt[tag] = aufschrift
                     except Exception as fehler:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
                         klick_fehler[tag] = _klick_grund(fehler)  # nur für die Meldung, falls danach nichts geändert ist
-                try:
-                    feld.wait_for(state="hidden", timeout=2500)
-                except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
-                    pass
                 # MensaMax lädt die Seite nach dem Klick neu und zeigt die Meldung erst danach, über das Internet auch nach mehr als
                 # 2,5 Sekunden (Nutzer 15.12.2026: „keine Änderung“ ohne „MensaMax fragte“). Deshalb bis zu 10 Sekunden abwarten:
                 # neuer Zustand der Zelle oder Meldung.
                 ziel_feld = self.frame.locator(f'td[id="{zelle["id"]}"].speiseplan-menue'
                                                + (':not([class~="tdSelected" i])' if not bestellen else '[class~="tdSelected" i]'))
-                if self._nach_klick_abwarten(ziel_feld):
+                if self._nach_klick_abwarten(ziel_feld, alt=_KLICK_MARKE, navigationen=navigationen, vorher=navigationen_vorher):
+                    vor_antwort = navigationen[0]
                     meldung = self.seitenmeldung_schliessen(tag in trotz_frist and aktion == "abbestellen")
                     if meldung:
                         seitenmeldungen[tag] = meldung
                         if not ist_fristmeldung(meldung["text"]):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
                             unbekannte_dialoge.append(meldung["text"][:300])
                         if meldung.get("wahl") == "Ja":  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
-                            self._nach_klick_abwarten(ziel_feld)
+                            self._nach_klick_abwarten(ziel_feld, alt="[data-lunchloop-meldung]", navigationen=navigationen,
+                                                      vorher=vor_antwort)
+                        elif meldung.get("geklickt"):  # „Nein“ kann die Seite ebenfalls neu laden: erst danach weiter
+                            self._seitenwechsel_abwarten("[data-lunchloop-meldung]", navigationen, vor_antwort,
+                                                         time.monotonic() + 10.0)
                 if dialoge:
                     rueckfrage_bestaetigt.add(tag)
                 try:
@@ -909,6 +955,10 @@ class Portal:
             if rueckfrage_offen[0] and not self.unbekannte_frage:  # gilt ebenso für übrige Wochen und Kinder des Laufs
                 self.unbekannte_frage, self.stopp_grund = True, OFFENE_RUECKFRAGE
             self.page.remove_listener("dialog", dialog_pruefen)
+            try:
+                self.page.remove_listener("request", anfrage_zaehlen)
+            except Exception:  # noqa: BLE001
+                pass
         for tag in tage:
             if tag not in ergebnis:
                 nein(tag, "Nicht verarbeitet (Fehler im Browser) – nichts gesendet.")
