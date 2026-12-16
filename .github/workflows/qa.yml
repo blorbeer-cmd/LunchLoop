@@ -2,7 +2,7 @@ name: QA
 
 # Läuft bei jedem PR und jedem Merge auf main: Markdown, YAML, Review-Skills, Python-Tests (auch die Browsertests mit Microsoft Edge
 # gegen erfundene lokale Seiten), Secret-Scan (bash scripts/qa.sh). Der Vergleich mit homebase main steht in homebase-vergleich.yml.
-# Windows-Tests und Installer kommen mit Etappe 5 (KONZEPT.md, Abschnitt 8).
+# Windows-Paket (Installer): windows-paket.yml.
 on:
   pull_request:
   push:

@@ -445,6 +445,20 @@ class Speicher:
         with self.sperre, self._verbindung() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('darstellung', ?)", (wert,))
 
+    def meta_json(self, schluessel: str) -> dict | None:
+        """Kleiner JSON-Wert aus der Tabelle meta (z. B. Erststart, Update-Stand). Beschädigt = nicht vorhanden."""
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = ?", (schluessel,)).fetchone()
+        try:
+            wert = json.loads(zeile[0]) if zeile else None
+        except (TypeError, ValueError):
+            return None
+        return wert if isinstance(wert, dict) else None
+
+    def meta_json_speichern(self, schluessel: str, wert: dict) -> None:
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (schluessel, json.dumps(wert)))
+
     def automatik_laden(self) -> dict | None:
         """Einstellung „Automatisch bestellen“ (eigener Eintrag, damit ältere Versionen die übrigen Einstellungen weiter lesen)."""
         with self._verbindung() as db:
