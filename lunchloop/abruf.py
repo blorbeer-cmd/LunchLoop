@@ -1,4 +1,4 @@
-# Herkunft: homebase homebase/abruf.py @ db3d6a5ace599602f6f680738840e3ea269cd370: INSTALLIEREN, MENSAMAX_MAX_WOCHEN_VORAUS, MENSAMAX_WOCHEN, GELESEN, playwright_pruefen, mensamax_wochen,
+# Herkunft: homebase homebase/abruf.py @ c6956083eb4034806f3462d0a48732bf44a184a1: INSTALLIEREN, MENSAMAX_MAX_WOCHEN_VORAUS, MENSAMAX_WOCHEN, GELESEN, playwright_pruefen, mensamax_wochen,
 # mensamax_speichern, mensamax_abrufen
 # Angepasst für LunchLoop: ohne Google, Familiendatei, Abrufsperre und Kommandozeile; Konten kommen aus dem Speicher, der Anbieter als Parameter. Seitenänderung merken oder aufheben: seite_pruefen (Etappe 3).
 """Lesen des Bestellstands bei MensaMax und Speichern des Ergebnisses (Abruf)."""

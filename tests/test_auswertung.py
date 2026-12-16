@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_quellen.py @ db3d6a5ace599602f6f680738840e3ea269cd370: Klassen MensaMaxAuswertung, LokalesPortal, LesebetriebImBrowser (ohne Test der Oberfläche)
+# Herkunft: homebase tests/test_quellen.py @ c6956083eb4034806f3462d0a48732bf44a184a1: Klassen MensaMaxAuswertung, LokalesPortal, LesebetriebImBrowser (ohne Test der Oberfläche)
 # Angepasst für LunchLoop: Importe, gemeinsame Hilfen in tests/hilfen.py, Menüzeile über Portal.menue.
 """Auswertung der Mensahaus-Wochenseite (erfundene Seitenauszüge und erfundene lokale Seiten im Browser, nie das echte Portal)."""
 
@@ -173,8 +173,9 @@ class LesebetriebImBrowser(unittest.TestCase):
         <table>
           <tr><td class="menueCell">Tagesessen Kita</td>
             <td id="td20261130_1" class="{klasse} tdSelected"><ul><li>Reis<sup class="zusatzstoffe">1</sup></li></ul>
-              <span class="menue-preis">4,00 €</span></td>
-            <td id="td20261201_2" class="{klasse}"><ul><li>Suppe</li></ul><span class="menue-preis">3,50 €</span></td>
+              <span class="menue-preis">4,00 €</span><table><tr><td title="Stornieren">●</td></tr></table></td>
+            <td id="td20261201_2" class="{klasse}"><ul><li>Suppe</li></ul><span class="menue-preis">3,50 €</span>
+              <table><tr><td title="Bestellen">●</td></tr></table></td>
           </tr>
         </table>"""
 

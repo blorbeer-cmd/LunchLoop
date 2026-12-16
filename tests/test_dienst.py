@@ -47,7 +47,7 @@ class DienstBasis(unittest.TestCase):
     def abrufen(self):
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 12, 4)), MONTAG])
 
-    def bestellen(self, *paare, aktion="bestellen", kennung=None):
+    def bestellen(self, *paare, aktion="bestellen", kennung=None, zusatz=None):
         """Der Weg der Oberfläche: Vorschau anzeigen, bestätigen, senden. Zurück: (Status, Antwort)."""
         self.nummer += 1
         tage = [{"kind": k, "datum": t.isoformat()} for k, t in paare]
@@ -58,7 +58,12 @@ class DienstBasis(unittest.TestCase):
                       "preise": [{"kind": k, "datum": t["datum"], "preis_cent": t["preis_cent"]} for k, t in gewaehlt],
                       "konto_stand": vorschau["konto_stand"]}
         return self.dienst.bestellen({"anfrage_id": kennung or f"auftrag-{self.nummer:04d}", "aktion": aktion, "tage": tage,
-                                      "bestaetigt": bestaetigt})
+                                      "bestaetigt": bestaetigt, **(zusatz or {})})
+
+    def vorschau_tage(self, *paare, aktion="abbestellen"):
+        status, v = self.vorschau_mit_konten({"aktion": aktion, "tage": [{"kind": k, "datum": t.isoformat()} for k, t in paare]})
+        self.assertEqual(status, HTTPStatus.OK, v)
+        return {(k["kind"], t["datum"]): t for k in v["kinder"] for t in k["tage"]}
 
 
 class Bestellen(DienstBasis):
@@ -888,6 +893,79 @@ class Dreizehnte(DienstBasis):
         self.assertEqual([a["id"] for a in liste], ["auftrag-liste-01"])
         self.assertEqual(liste[0]["status"], "fertig")
         self.assertIn("ergebnis", liste[0])
+
+
+class Fristabfrage(DienstBasis):
+    """Abbestellen nach Ablauf der Bestellfrist (aus homebase 56c8ef7..00299cb): MensaMax fragt nach, LunchLoop sagt „Nein“, außer
+    nach „Trotzdem abbestellen“ für genau diesen Tag."""
+
+    def setUp(self):
+        super().setUp()
+        self.zeit = JETZT
+
+    def abrufen(self):
+        """Wie die Oberfläche nach einem Ergebnis: eine Minute später frisch lesen (erst ein neuerer Abruf belegt einen gesendeten Tag)."""
+        self.zeit += timedelta(minutes=1)
+        self.dienst.jetzt_fest = self.zeit
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), self.zeit, None, [mensamax.montag(date(2026, 12, 4)), MONTAG])
+
+    def test_trotzdem_abbestellen_nur_mit_freigabe_und_nur_beim_abbestellen(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.anbieter.frist_meldung = {("anna", MONTAG)}
+        self.abrufen()
+        status, e = self.bestellen(("anna", MONTAG), aktion="abbestellen")
+        self.assertEqual(status, HTTPStatus.CREATED, e)
+        self.assertEqual(e["nicht_gebucht"][0]["grund"], mensamax.FRIST_NEIN)
+        self.assertEqual((self.anbieter.trotz, self.anbieter.bestellt), ([[]], {("anna", MONTAG), ("ben", MONTAG)}))
+        self.abrufen()  # wie die Oberfläche: nach dem Ergebnis frisch lesen
+        for zusatz, aktion in (({"trotz_frist": "ja"}, "abbestellen"), ({"trotz_frist": True}, "abbestellen"),
+                               ({"trotz_frist": ["2026-12-08"]}, "abbestellen"), ({"trotz_frist": ["2026-12-07"]}, "bestellen")):
+            status, e = self.bestellen(("anna", MONTAG), aktion=aktion, zusatz=zusatz)
+            self.assertEqual(status, HTTPStatus.BAD_REQUEST, (zusatz, aktion, e))
+        self.assertEqual(self.anbieter.trotz, [[]])  # nichts gesendet
+        status, e = self.bestellen(("anna", MONTAG), aktion="abbestellen", zusatz={"trotz_frist": ["2026-12-07"]})
+        self.assertEqual(status, HTTPStatus.CREATED, e)
+        self.assertEqual([g["kind"] for g in e["gebucht"]], ["anna"])
+        self.assertEqual((self.anbieter.trotz[-1], self.anbieter.bestellt), ([MONTAG], {("ben", MONTAG)}))
+
+    def test_nachfrage_von_mensamax_warnt_beim_naechsten_mal_nur_fuer_dieses_kind(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.anbieter.frist_meldung = {("anna", MONTAG)}
+        self.abrufen()
+        tage = self.vorschau_tage(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual([t["bestellfrist_vorbei"] for t in tage.values()], [False, False])
+        self.bestellen(("anna", MONTAG), aktion="abbestellen")
+        self.abrufen()
+        tage = self.vorschau_tage(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual({k: t["bestellfrist_vorbei"] for (k, _), t in tage.items()}, {"anna": True, "ben": False})
+
+    def test_ja_ohne_wirkung_beendet_die_empfehlung(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.anbieter.frist_meldung = {("anna", MONTAG)}
+        self.abrufen()
+        self.bestellen(("anna", MONTAG), aktion="abbestellen")
+        self.abrufen()
+        self.assertTrue(self.vorschau_tage(("anna", MONTAG))[("anna", "2026-12-07")]["bestellfrist_vorbei"])
+        self.anbieter.ablehnen = {("anna", MONTAG)}  # „Ja“ ohne Wirkung
+        status, e = self.bestellen(("anna", MONTAG), aktion="abbestellen", zusatz={"trotz_frist": ["2026-12-07"]})
+        self.assertEqual((status, [n["kind"] for n in e["nicht_gebucht"] + e["unklar"]]), (HTTPStatus.CREATED, ["anna"]))
+        self.abrufen()
+        self.assertFalse(self.vorschau_tage(("anna", MONTAG))[("anna", "2026-12-07")]["bestellfrist_vorbei"])
+
+    def test_unlesbares_protokoll_bedeutet_nur_keine_zusaetzliche_warnung(self):
+        with patch.object(self.dienst.speicher, "frist_gemeldet", side_effect=sqlite3.OperationalError("gesperrt")):
+            self.assertEqual(self.dienst.frist_gemeldet(), frozenset())
+
+    def test_vorschau_kennzeichnet_abgelaufene_bestellfrist_beim_abbestellen(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("anna", DIENSTAG)}
+        self.abrufen()
+        status, e = self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00",
+                                                         "abbestellen_tage_vorher": 0, "abbestellen_bis": "08:00"})
+        self.assertEqual(status, HTTPStatus.OK, e)
+        tage = self.vorschau_tage(("anna", MONTAG), ("anna", DIENSTAG))
+        # Jetzt Donnerstag 07:00: Bestellfrist für Montag (Do 06:00) vorbei, für Dienstag (Fr 06:00) nicht
+        self.assertEqual({d: (t["art"], t["bestellfrist_vorbei"]) for (_, d), t in tage.items()},
+                         {"2026-12-07": ("abbestellen", True), "2026-12-08": ("abbestellen", False)})
 
 
 class Vierzehnte(DienstBasis):
