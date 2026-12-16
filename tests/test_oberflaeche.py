@@ -2,6 +2,7 @@
 """Oberfläche: Einrichtung, Wochenübersicht, Bestellen mit Vorschau für zwei Kinder, Abbestellen, Pause, Automatik."""
 
 import json
+import re
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -124,6 +125,8 @@ class Oberflaeche(unittest.TestCase):
             with self.subTest(breite=breite):
                 self.setUp()
                 seite = self.seite(breite)
+                seite.get_by_role("link", name="Automatik").click()  # ein Eintrag im Verlauf für „Zurück“ weiter unten
+                seite.locator("#auto-speichern").wait_for()
                 seite.get_by_role("button", name="LunchLoop beenden").click()
                 seite.get_by_role("button", name="Abbrechen").click()
                 self.assertFalse(self.app.beenden.is_set())
@@ -133,6 +136,11 @@ class Oberflaeche(unittest.TestCase):
                 expect(seite.locator("#inhalt")).to_contain_text("LunchLoop ist beendet")
                 self.assertTrue(self.app.beenden.is_set())
                 expect(seite.get_by_role("button", name="LunchLoop beenden")).to_be_hidden()
+                expect(seite.locator("#darstellung")).to_be_hidden()
+                seite.go_back()  # vorherige Ansicht (nur die Adresse ändert sich): kein Neuladen, kein Verbindungsfehler
+                expect(seite).not_to_have_url(re.compile("#/automatik"))
+                expect(seite.locator("#inhalt")).to_contain_text("LunchLoop ist beendet")
+                expect(seite.locator("#banner")).to_be_hidden()
                 self.kein_seitwaerts_scrollen(seite)
 
     def test_vorschau_abbrechen_sendet_nichts(self):

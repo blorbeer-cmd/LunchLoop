@@ -198,7 +198,7 @@ def handler_bauen(app: Anwendung):
                 if muster == ("PUT", "darstellung"):
                     return dienst.darstellung_speichern(eingabe)
                 if muster == ("POST", "beenden"):
-                    grund = dienst.beschaeftigt()
+                    grund = dienst.beenden_anfordern()
                     if grund:
                         return fehler(HTTPStatus.CONFLICT, grund)
                     self._beenden = True
