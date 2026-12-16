@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import unittest.mock
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import date, datetime
 from http import HTTPStatus
 from pathlib import Path
 from unittest.mock import patch
@@ -91,7 +91,23 @@ class Aufgabenplanung(unittest.TestCase):
         trigger = wurzel.find(".//t:CalendarTrigger", ns)
         self.assertEqual([k.tag.split("}")[1] for k in trigger][:2], ["Repetition", "StartBoundary"])  # Reihenfolge laut Schema
         self.assertEqual(trigger.find("t:Repetition/t:Interval", ns).text, "PT1H")
-        self.assertEqual(trigger.find("t:Repetition/t:Duration", ns).text, "PT12H")
+        self.assertEqual(trigger.find("t:Repetition/t:Duration", ns).text, "P1D")
+
+    def test_in_jeder_zeitzone_trifft_ein_start_die_berliner_faelligkeit(self):
+        # Review (P1): Windows plant in Ortszeit, fällig ist Montag 6:30 in Berlin. Mit stündlicher Wiederholung über 24 Stunden liegt
+        # in jeder Zeitzone von UTC−12 bis UTC+14 ein Start am Berliner Montag ab 6:30, im Winter wie im Sommer.
+        from datetime import time as uhrzeit, timedelta, timezone
+        from zoneinfo import ZoneInfo
+        berlin = ZoneInfo("Europe/Berlin")
+        wurzel = ET.fromstring(aufgabe.xml("pythonw.exe", "-m lunchloop --hintergrund", r"C:\app"))
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        dauer = {"PT12H": 12, "P1D": 24}[wurzel.find(".//t:CalendarTrigger/t:Repetition/t:Duration", ns).text]
+        for montag in (date(2027, 1, 4), date(2027, 3, 29), date(2027, 11, 1)):
+            for viertel in range(-12 * 4, 14 * 4 + 1):
+                zone = timezone(timedelta(minutes=15 * viertel))
+                starts = [datetime.combine(montag, uhrzeit(6, 30), zone) + timedelta(hours=k) for k in range(dauer + 1)]
+                treffer = [t for t in (s.astimezone(berlin) for s in starts) if t.date() == montag and t.time() >= uhrzeit(6, 30)]
+                self.assertTrue(treffer, (montag, zone))
 
     def test_aufgabenname_gilt_je_windows_benutzer(self):
         with patch.dict(os.environ, {"USERNAME": "Anna"}):
@@ -205,11 +221,28 @@ class DienstPaket(unittest.TestCase):
         self.assertEqual(self.dienst.status()["update"], self.gefunden)
 
     def test_automatiklaeufe_der_laufenden_app_werden_einmal_je_aenderung_gemeldet(self):
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Wochenanzeige fehlt.", JETZT)
         gemeldet = []
         self.dienst.melden = gemeldet.append
         for ergebnis in ("pause", "pause", "pause", "fertig", "spaeter", "spaeter", "aufgegeben"):
             self.dienst._automatik_gemeldet(ergebnis)
         self.assertEqual(gemeldet, ["pause", "fertig", "spaeter", "aufgegeben"])  # die Wiederholungen jede Minute melden nichts erneut
+
+    def test_gespeicherter_seitenfehler_wird_auch_nach_neustarts_nur_einmal_gemeldet(self):
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Wochenanzeige fehlt.", JETZT)
+        ordner = self.dienst.speicher.pfad.parent
+        frische = [Dienst(ordner, geheim=geheim.Speicherintern(), jetzt_fn=lambda: JETZT) for _ in range(3)]
+        self.assertEqual([d.seitenfehler_neu() for d in frische], [True, False, False])
+        self.dienst.speicher.seitencheck_setzen(None, JETZT)  # Seite wieder in Ordnung
+        self.assertFalse(frische[0].seitenfehler_neu())
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Menüpunkt fehlt.", JETZT)  # ein neuer Fehler wird wieder gemeldet
+        self.assertTrue(frische[1].seitenfehler_neu())
+
+    def test_benachrichtigung_nennt_nicht_bestaetigte_bestellungen_ohne_namen(self):
+        self.assertEqual(benachrichtigung.text("fertig", 0), benachrichtigung.TEXTE["fertig"])
+        self.assertIn("1 Bestellung hat", benachrichtigung.text("fertig", 1))
+        self.assertIn("3 Bestellungen hat", benachrichtigung.text("fertig", 3))
+        self.assertEqual(benachrichtigung.text("spaeter", 3), benachrichtigung.TEXTE["spaeter"])
 
     def test_fehler_der_benachrichtigung_stoeren_die_automatik_nicht(self):
         def kaputt(_):
@@ -232,6 +265,8 @@ class FalscherDienst:
         self._seitencheck = seitencheck
         self.geplant = list(geplant or [])  # Reihenfolge der Antworten von automatik_naechster_versuch
         self.uhrzeit = JETZT
+        self.nicht_bestaetigt = 0
+        self.gemeldet = None
 
     def jetzt(self):
         return self.uhrzeit
@@ -241,6 +276,12 @@ class FalscherDienst:
 
     def buchungen_klaeren(self): pass
     def seitencheck_laden(self): return self._seitencheck
+    def automatik_offen(self): return self.nicht_bestaetigt
+
+    def seitenfehler_neu(self):
+        neu = self._seitencheck is not None and self._seitencheck != self.gemeldet
+        self.gemeldet = self._seitencheck
+        return neu
     def buchungen(self, nur_offen=False): return [1] * self.offen
 
     def automatik_pruefen(self):
@@ -255,6 +296,18 @@ class Hintergrund(unittest.TestCase):
     def lauf(self, dienst, **kw):
         uhr = iter(range(0, 10_000, 30))
         return start.hintergrund_lauf(dienst, warten=lambda s: None, uhr=lambda: next(uhr), **kw)
+
+    def test_abgelehnte_bestellungen_stehen_als_zahl_in_der_meldung(self):
+        dienst = FalscherDienst(["fertig"])
+        dienst.nicht_bestaetigt = 5
+        self.assertIn("5 Bestellungen hat MensaMax nicht bestätigt", self.lauf(dienst))
+        self.assertEqual(self.lauf(FalscherDienst(["fertig"])), benachrichtigung.TEXTE["fertig"])
+
+    def test_derselbe_seitenfehler_wird_bei_spaeteren_starts_nicht_erneut_gemeldet(self):
+        dienst = FalscherDienst([None, "pause", None], seitencheck={"seit": "x", "text": "Seite geändert"})
+        self.assertIn("Seite geändert", self.lauf(dienst))
+        self.assertIsNone(self.lauf(dienst))  # Automatik aus: nichts
+        self.assertIsNone(self.lauf(dienst))  # Automatik pausiert, Fehler unverändert: nichts
 
     def test_nichts_zu_tun_beendet_sofort_ohne_meldung(self):
         dienst = FalscherDienst([None])

@@ -970,7 +970,28 @@ class Dienst:
                 self._auto.update(laeuft=False, ziel=None)
         with self._auto_sperre:
             aufgegeben = self._auto.pop("aufgegeben", False)
-        return "aufgegeben" if aufgegeben and ergebnis == "fertig" else ergebnis
+        ergebnis = "aufgegeben" if aufgegeben and ergebnis == "fertig" else ergebnis
+        if ergebnis == "fertig":  # abgelehnte oder nicht bestätigte Bestellungen nennt die Benachrichtigung (automatik_offen)
+            offen = sum(1 for b in self.speicher.buchungen(kennung) if b["zustand"] != "bestaetigt")
+            with self._auto_sperre:
+                self._auto["offen"] = offen
+        return ergebnis
+
+    def automatik_offen(self) -> int:
+        """Zahl der Bestellungen des letzten abgeschlossenen Automatik-Laufs, die MensaMax abgelehnt oder nicht bestätigt hat."""
+        with self._auto_sperre:
+            return self._auto.get("offen", 0)
+
+    def seitenfehler_neu(self) -> bool:
+        """True genau einmal je gespeichertem Seitenfehler (über Neustarts hinweg): Ein unveränderter Fehler wird bei späteren Starts,
+        etwa der stündlichen Aufgabe, nicht erneut gemeldet. Ist die Seite wieder in Ordnung, wird die Marke gelöscht."""
+        fehler_ = self.speicher.seitencheck_laden()
+        marke = [fehler_.get("seit"), fehler_.get("text")] if fehler_ else None
+        gemeldet = (self.speicher.meta_json("seitenfehler_gemeldet") or {}).get("marke")
+        if marke == gemeldet:
+            return False
+        self.speicher.meta_json_speichern("seitenfehler_gemeldet", {"marke": marke})
+        return marke is not None
 
     def automatik_naechster_versuch(self) -> datetime | None:
         """Zeitpunkt des geplanten späteren Versuchs der Automatik (nach einem vorübergehenden Fehler) oder None."""
@@ -1258,6 +1279,9 @@ class Dienst:
         """Meldet das Ergebnis eines Automatik-Laufs der laufenden App (einmal je Änderung: „pausiert“ oder „später“ wiederholen sich jede Minute)."""
         if ergebnis in ("fertig", "aufgegeben", "pause", "spaeter"):
             if ergebnis == self._letzte_meldung or self.melden is None:
+                return
+            if ergebnis == "pause" and not self.seitenfehler_neu():  # derselbe Seitenfehler wurde schon gemeldet (auch vor einem Neustart)
+                self._letzte_meldung = ergebnis
                 return
             self._letzte_meldung = None if ergebnis in ("fertig", "aufgegeben") else ergebnis
             try:

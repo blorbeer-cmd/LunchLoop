@@ -132,7 +132,11 @@ async function statusAnwenden(nr) {
 function updateZeigen(u) {
   const p = $("#update-hinweis");
   p.hidden = !u;
-  if (!u) { p.replaceChildren(); return; }
+  if (!u) { p.replaceChildren(); delete p.dataset.stand; return; }
+  // Unverändert: nichts ersetzen, sonst verliert ein fokussierter Link bei jeder Statusabfrage (alle 30 s) den Tastaturfokus.
+  const stand = u.version + " " + u.adresse;
+  if (p.dataset.stand === stand) return;
+  p.dataset.stand = stand;
   // Nur eine Adresse von github.com/blorbeer-cmd/LunchLoop (der Dienst prüft sie); installiert wird nie von selbst.
   p.replaceChildren(`Neue Version ${u.version} verfügbar. `, el("a", {href: u.adresse, target: "_blank", rel: "noopener noreferrer"}, "Zur Download-Seite"));
 }

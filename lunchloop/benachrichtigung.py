@@ -29,6 +29,16 @@ TEXTE = {
 }
 
 
+def text(ergebnis: str, offen: int = 0) -> str:
+    """Text der Benachrichtigung. Bei „fertig“ nennt er die Zahl der Bestellungen, die MensaMax abgelehnt oder nicht bestätigt hat
+    (nie Namen oder Kontodaten)."""
+    if ergebnis == "fertig" and offen > 0:
+        wort = "Bestellung" if offen == 1 else "Bestellungen"
+        return (f"Die Automatik ist fertig, aber {offen} {wort} hat MensaMax nicht bestätigt. Bitte in LunchLoop unter „Automatik“ "
+                "nachsehen.")
+    return TEXTE[ergebnis]
+
+
 def befehl() -> list[str]:
     """PowerShell-Aufruf. Titel und Text gehen nur über Umgebungsvariablen, nie in die Skriptzeile (keine Einschleusung)."""
     kodiert = base64.b64encode(SKRIPT.encode("utf-16-le")).decode("ascii")
