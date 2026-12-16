@@ -109,6 +109,30 @@ class Aufgabenplanung(unittest.TestCase):
                 treffer = [t for t in (s.astimezone(berlin) for s in starts) if t.date() == montag and t.time() >= uhrzeit(6, 30)]
                 self.assertTrue(treffer, (montag, zone))
 
+    def test_anmelde_ausloeser_gilt_nur_fuer_das_eigene_konto(self):
+        # Review (P1): Ein Anmelde-Auslöser ohne Benutzer gilt für jeden Benutzer und verlangt Administratorrechte
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        with patch.dict(os.environ, {"USERNAME": "Anna", "USERDOMAIN": "PC-1"}):
+            self.assertEqual(aufgabe.konto(), "PC-1\\Anna")
+            wurzel = ET.fromstring(aufgabe.xml("pythonw.exe", "-m lunchloop --hintergrund", r"C:\app"))
+        anmeldung = wurzel.find(".//t:LogonTrigger", ns)
+        self.assertEqual(anmeldung.find("t:UserId", ns).text, "PC-1\\Anna")
+        self.assertEqual([k.tag.split("}")[1] for k in anmeldung], ["Enabled", "UserId", "Delay"])  # Reihenfolge laut Schema
+        self.assertEqual(wurzel.find(".//t:Principal/t:UserId", ns).text, "PC-1\\Anna")
+        # Sonderzeichen im Kontonamen sind maskiert
+        wurzel = ET.fromstring(aufgabe.xml("pythonw.exe", "-m lunchloop --hintergrund", r"C:\app", benutzer="PC\\A&B"))
+        self.assertEqual(wurzel.find(".//t:LogonTrigger/t:UserId", ns).text, "PC\\A&B")
+
+    def test_ohne_kontonamen_entfaellt_der_anmelde_ausloeser(self):
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        with patch.dict(os.environ, {"USERNAME": "", "USERDOMAIN": "PC-1"}):
+            self.assertEqual(aufgabe.konto(), "")
+            wurzel = ET.fromstring(aufgabe.xml("pythonw.exe", "-m lunchloop --hintergrund", r"C:\app"))
+        self.assertIsNone(wurzel.find(".//t:LogonTrigger", ns))
+        self.assertIsNone(wurzel.find(".//t:UserId", ns))
+        self.assertIsNotNone(wurzel.find(".//t:CalendarTrigger", ns))
+        self.assertEqual(wurzel.find(".//t:StartWhenAvailable", ns).text, "true")
+
     def test_aufgabenname_gilt_je_windows_benutzer(self):
         with patch.dict(os.environ, {"USERNAME": "Anna"}):
             self.assertEqual(aufgabe.name(), "LunchLoop Automatik Anna")

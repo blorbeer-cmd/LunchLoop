@@ -78,6 +78,12 @@ jobs:
           if (-not $ausgabe[1].StartsWith($ziel)) { throw "LunchLoop stammt nicht aus der Installation: $($ausgabe[1])" }
           schtasks /Query /TN "LunchLoop Automatik $env:USERNAME"
           if ($LASTEXITCODE -ne 0) { throw "Aufgabenplanung wurde nicht eingerichtet" }
+          # Der CI-Rechner läuft als Administrator und kann fehlende Rechte nicht zeigen. Deshalb hier prüfen, dass der Anmelde-Auslöser
+          # das eigene Konto nennt: Ein Auslöser für jeden Benutzer bräuchte auf einem normalen PC Administratorrechte.
+          [xml]$aufgabe = (schtasks /Query /TN "LunchLoop Automatik $env:USERNAME" /XML) -join "`n"
+          $anmeldung = $aufgabe.Task.Triggers.LogonTrigger
+          if (-not $anmeldung -or -not $anmeldung.UserId) { throw "Anmelde-Auslöser ohne eigenes Konto (bräuchte Administratorrechte)" }
+          if ($anmeldung.UserId -notlike "*$env:USERNAME") { throw "Anmelde-Auslöser nennt ein fremdes Konto: $($anmeldung.UserId)" }
           # Die Aufgabe wirklich starten: Läuft `-m lunchloop --hintergrund` aus dem installierten Paket, legt es seine Sperrdatei an
           $daten = Join-Path $env:LOCALAPPDATA "LunchLoop"
           Remove-Item -Recurse -Force $daten -ErrorAction SilentlyContinue
