@@ -1733,6 +1733,30 @@ class Oberflaeche(unittest.TestCase):
             seite.wait_for_timeout(50)
         self.assertEqual(self.dienst.automatik_als_json()["wochen_voraus"], 12)
 
+    def test_kalender_pfeiltaste_auf_gesperrten_tag_behaelt_den_fokus(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator('[data-kal="2026-12-03"]').focus()  # heute (03.12.): davor ist alles gesperrt
+        seite.keyboard.press("ArrowUp")  # 26.11. liegt im Vormonat und ist gesperrt
+        expect(seite.locator('[data-kal="2026-12-03"]')).to_be_focused()
+        seite.keyboard.press("ArrowLeft")
+        expect(seite.locator('[data-kal="2026-12-03"]')).to_be_focused()
+        seite.keyboard.press("ArrowRight")  # weitere Pfeiltasten wirken weiter
+        expect(seite.locator('[data-kal="2026-12-04"]')).to_be_focused()
+
+    def test_kalender_tage_haben_44_px_beruehrungsflaeche(self):
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                seite.locator("#eigener-zeitraum").click()
+                kleine = seite.evaluate("""() => [...document.querySelectorAll('#kalender [data-kal]:not(:disabled), #kalender .kal-leiste button, #kalender .kal-fuss button')]
+                    .map((e) => { const r = e.getBoundingClientRect(), touch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--touch')); return e.classList.contains('knopf') ? [r.width, Math.max(r.height, touch)] : [r.width, r.height]; })
+                    .filter(([w, h]) => w < 43.5 || h < 43.5).length""")  # Knöpfe vergrößern ihre Fläche über ::before
+                self.assertEqual(kleine, 0)
+                self.kein_seitwaerts_scrollen(seite)
+
     def test_abruf_startet_nicht_wenn_nur_vergangene_wochen_sichtbar_sind(self):
         self.kinder_anlegen()
         seite = self.seite("pc", woche=None)
