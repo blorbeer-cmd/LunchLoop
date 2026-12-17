@@ -810,7 +810,7 @@ class Oberflaeche(unittest.TestCase):
                                                                 content_type="application/json"))
         seite.goto(self.app.startadresse())
         seite.locator("#abrufen").wait_for()
-        seite.evaluate("zustand.status.abrufbar_bis = '2026-03-30'; zustand.von = '2026-03-23'; zustand.wochen = 2")
+        seite.evaluate("zustand.status.jetzt = '2026-03-23T08:00:00'; zustand.status.abrufbar_bis = '2026-03-30'; zustand.von = '2026-03-23'; zustand.wochen = 2")  # „heute“ liegt in der Woche vor dem Wechsel
         with seite.expect_request(lambda a: a.url.endswith("/api/abruf") and a.method == "POST") as gesendet:
             seite.evaluate("abrufen()")
         self.assertEqual(json.loads(gesendet.value.post_data)["wochen"], 2)
@@ -1420,6 +1420,58 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("radio", name="Nur offene").check()
         self.assertTrue(seite.locator("#abbestellen").is_disabled())
         self.assertIn("9 offene bestellen", seite.locator("#bestellen").get_attribute("aria-label"))
+
+    def test_gruppenkaesten_folgen_dem_anzeigefilter_und_lassen_verborgene_wahl_stehen(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()  # Bens offenes Essen ist bewusst gewählt
+        seite.get_by_role("radio", name="Nur bestellte").check()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 1)  # die Wahl bleibt trotz Filter bestehen
+        self.assertTrue(seite.get_by_label("Ben: alle Tage wählen").is_disabled())  # bei Ben passt nichts zum Filter
+        for name in ("Alle angezeigten Tage wählen", "Mo., 07.12.: alle Kinder wählen", "KW 50: alle Tage wählen"):
+            with self.subTest(name=name):
+                seite.evaluate("zustand.auswahl = new Set(['ben|2026-12-07']); wocheNeuZeichnen()")
+                seite.get_by_label(name).check()
+                self.assertEqual(seite.evaluate("[...zustand.auswahl].sort()"), ["anna|2026-12-07", "ben|2026-12-07"])  # Annas bestelltes Essen kommt dazu, Bens offenes nicht neu
+        seite.evaluate("zustand.auswahl = new Set(); wocheNeuZeichnen()")
+        seite.get_by_label("Alle angezeigten Tage wählen").check()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])
+        self.assertTrue(seite.locator("#bestellen").is_disabled())  # nichts Offenes in der Bestellvorschau
+        self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
+
+    def test_abruf_in_gemischtem_zeitraum_beginnt_in_der_laufenden_woche(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc", woche=None)
+        anfragen = []
+        seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
+        seite.get_by_role("button", name="Eine Woche zurück").click()
+        seite.locator('tr.wochenzeile, [data-montag="2026-11-23"]').first.wait_for()
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('tr.wochenzeile[data-woche="2026-11-30"]').wait_for()
+        self.assertEqual(seite.evaluate("zustand.von"), "2026-11-23")  # der Zeitraum beginnt in der vergangenen Woche
+        seite.locator("#abrufen").click()
+        seite.locator("#abrufstand").get_by_text("nur 3 von 4 angezeigten Wochen").first.wait_for()
+        self.assertEqual(len(anfragen), 1)
+        eingabe = json.loads(anfragen[0])
+        self.assertEqual((eingabe["datum"], eingabe["wochen"]), ("2026-11-30", 3))  # ab der laufenden Woche, nicht der vergangenen (sonst HTTP 400)
+        for _ in range(200):
+            if self.dienst.abruf_status()[1].get("zustand") != "laeuft":
+                break
+            seite.wait_for_timeout(50)
+
+    def test_tastaturfokus_bleibt_beim_zeitraumwechsel_in_der_zeitraumwahl(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('#zeitraum-wahl input[value="1"]').focus()
+        seite.keyboard.press("ArrowRight")
+        seite.locator("tr.wochenzeile").first.wait_for()
+        self.assertEqual(seite.evaluate("zustand.spanne"), 2)
+        expect(seite.locator('#zeitraum-wahl input[value="2"]')).to_be_focused()  # nach dem Neuaufbau am gewählten Chip
+        seite.keyboard.press("ArrowRight")  # die nächste Pfeiltaste wirkt weiter
+        expect(seite.locator('#zeitraum-wahl input[value="4"]')).to_be_focused()
+        self.assertEqual(seite.evaluate("zustand.spanne"), 4)
 
     def test_wochenzeile_zaehlt_nur_mit_gueltigem_stand_und_folgt_dem_abruf(self):
         self.kinder_anlegen()

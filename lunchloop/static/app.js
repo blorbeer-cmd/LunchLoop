@@ -272,11 +272,15 @@ function wocheSetzen(montag) {
   if (zustand.fensterVon && (montag < zustand.fensterVon || isoPlus(montag, 7 * (zustand.spanne - 1)) > isoPlus(zustand.fensterVon, 7 * (zustand.wochen - 1)))) { zustand.fensterVon = null; zustand.wochen = fensterWochen(); }
   neuLaden();
 }
-function spanneSetzen(wochen) {
+async function spanneSetzen(wochen) {
+  const imFeld = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest("#zeitraum-wahl"));
   zustand.spanne = wochen;
   zustand.fensterVon = null;
   zustand.wochen = fensterWochen();
-  neuLaden();
+  await neuLaden();
+  // Die Tafel wird neu aufgebaut: Wer mit den Pfeiltasten in der Zeitraumwahl war, bleibt dort (sonst wäre der Fokus am Seitenkopf verloren).
+  const fokus = document.activeElement;
+  if (imFeld && (!fokus || fokus === document.body)) document.querySelector(`#zeitraum-wahl input[value="${wochen}"]`)?.focus();
 }
 function kindAktiv(kindId) { return !zustand.kinderAus.has(kindId); }
 function wochentagAus(datum) { return zustand.wochentageAus.has(KUERZEL_TAG[new Date(datum + "T12:00:00").getDay()]); }
@@ -344,7 +348,12 @@ function tageImBereich(kinder, montag) {
 /* Kästchen für eine Gruppe von Zellen (alle, ein Kind, eine Woche, ein Tag): angehakt, wenn alle wählbaren Zellen der Gruppe gewählt sind,
    „teils“, wenn nur einige. Ein Klick wählt die ganze Gruppe oder hebt sie auf. Zellen ausgewählter Kinder zählen nur, wenn sie ein Kästchen haben. */
 function zellenImBereich(passt) {
-  return [...document.querySelectorAll("#wochenkarte [data-zeile]")].filter((z) => z.querySelector("input") && !z.dataset.aus && passt(...z.dataset.zeile.split("|")));
+  return [...document.querySelectorAll("#wochenkarte [data-zeile]")].filter((z) => {
+    if (!z.querySelector("input") || z.dataset.aus) return false;
+    const [id, datum] = z.dataset.zeile.split("|");
+    const kind = (zustand.kinder || []).find((k) => k.id === id), t = kind && kind.tage.find((x) => x.datum === datum);
+    return !!t && zellePasst(kind, t) && passt(id, datum);  // dieselbe Filterregel wie die Sammelknöpfe: ausgeblendete Zellen bleiben unberührt
+  });
 }
 function gruppenKasten(passt, beschriftung) {
   const kasten = el("input", {type: "checkbox", klasse: "gruppenkasten", "aria-label": beschriftung, onchange: () => gruppeUmschalten(passt)});
@@ -930,14 +939,15 @@ function abrufText(a) {
 async function abrufen() {
   const knopf = $("#abrufen");
   knopf.disabled = true;
-  const datum = fensterVon();
+  const fenster = fensterVon();
   const grenze = zustand.status && zustand.status.abrufbar_bis;  // letzter abrufbarer Montag
-  let wochen = zustand.wochen;
+  const heute = montagVon(heuteIso());
+  const datum = fenster < heute ? heute : fenster;  // vergangene Wochen lassen sich nicht abrufen: ab der laufenden Woche lesen
+  let wochen = zustand.wochen - Math.round(kalendertage(new Date(fenster + "T12:00:00"), new Date(datum + "T12:00:00")) / 7);
   if (grenze) {
     const montag = new Date(datum + "T12:00:00"); montag.setDate(montag.getDate() - ((montag.getDay() + 6) % 7));
     wochen = Math.min(wochen, Math.floor(kalendertage(montag, new Date(grenze + "T12:00:00")) / 7) + 1);
   }
-  if (wochen < 1) { knopf.disabled = false; $("#abrufstand").textContent = "Diese Woche kann noch nicht abgerufen werden."; return; }
   const teil = wochen < zustand.wochen;
   zustand.abrufTeil = teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : "";  // bleibt nach dem Neuaufbau der Ansicht sichtbar
   const r = await api("POST", "abruf", {datum, wochen});
@@ -949,7 +959,7 @@ async function abrufen() {
     if ($("#wochenkarte")) await statusZeilenAktualisieren();
     return;
   }
-  if (teil) zeigen(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (weiter voraus ist bei MensaMax noch nichts abrufbar).`);
+  if (teil) zeigen(`Es werden nur ${wochen} von ${zustand.wochen} angezeigten Wochen gelesen (vergangene Wochen und Wochen weiter voraus sind bei MensaMax nicht abrufbar).`);
   zustand.abrufLokal = true;  // dieses Fenster schreibt den Abrufstand selbst, bis der Abruf endet
   const warten = async () => {
     const s = await api("GET", "abruf");
