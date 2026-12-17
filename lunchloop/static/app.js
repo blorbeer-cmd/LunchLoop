@@ -601,6 +601,10 @@ function zeitraumAnwenden(u) {
   const neu = zeitraumTage(u.kinder, a);
   for (const kind of u.kinder) if (neu.some((n) => n.startsWith(kind.id + "|"))) auswahlMerken(kind);
   const gesamt = new Set([...zustand.auswahl, ...neu]);
+  if (gesamt.size <= 200) {
+    // Im Zeitraum gilt das Standardmenü: Eine frühere Tageswahl eines abgewählten Tages darf nicht unbemerkt wieder greifen.
+    for (const s of neu) if (!zustand.auswahl.has(s)) { delete zustand.menueTag[s]; menueHinweisLoeschen(s); }
+  }
   if (gesamt.size > 200) { zustand.zrMeldung = `Zu viele Tage (${gesamt.size}, höchstens 200 je Auftrag). Bitte den Zeitraum verkleinern.`; return; }
   zustand.auswahl = gesamt;
   zustand.zrMeldung = neu.length ? null : "Im Zeitraum gibt es keine wählbaren Tage (nur gewählte Wochentage ab heute).";
@@ -853,7 +857,8 @@ async function vorschau(aktion) {
   const verb = aktion === "bestellen" ? "bestellen" : "abbestellen";
   const trotz = fristTrotz(v);
   const zeilen = v.kinder.flatMap((k) => k.tage.map((t) => el("tr", {},
-    el("td", {}, k.name, (t.menue || menueDe(k.kind)) ? el("br") : null, (t.menue || menueDe(k.kind)) ? el("span", {klasse: "muted small", "data-vorschau-menue": k.kind}, t.menue || menueDe(k.kind)) : null), el("td", {}, datumKurz(t.datum)),
+    el("td", {}, k.name, (t.menue || menueDe(k.kind)) ? el("br") : null, (t.menue || menueDe(k.kind)) ? el("span", {klasse: "muted small", "data-vorschau-menue": k.kind}, t.menue || menueDe(k.kind)) : null,
+      t.gericht ? el("br") : null, t.gericht ? el("span", {klasse: "muted small", "data-vorschau-gericht": k.kind}, t.gericht) : null), el("td", {}, datumKurz(t.datum)),
     el("td", {}, t.art === aktion ? (aktion === "bestellen" ? "Bestellen" : "Abbestellen") : "Nichts tun", el("br"), el("span", {klasse: "muted small"}, t.text),
       trotz.includes(t.datum) && t.art === "abbestellen" ? el("span", {klasse: "small warnung-frist"}, " · Bestellfrist vorbei, danach kein erneutes Bestellen") : null),
     el("td", {}, t.art === aktion ? euro(t.preis_cent) : ""))));

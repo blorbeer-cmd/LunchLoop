@@ -32,6 +32,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.zeilen_bestellt: dict[str, set[date]] = {}  # je weiterer Menüzeile die bestellten Tage
         self.ablehnen: set[date] = set()
         self.gesperrt: set[date] = set()
+        self.fremde_klasse: set[date] = set()  # Zelle des Menüs des Portals mit unbekannter Markierung (Klasse tdWarnung)
         self.ohne_knopf: set[date] = set()
         self.titel_bestellt = "Stornieren"  # Aufschrift der Aktion an einem bestellten Tag
         self.ohne_gericht: set[date] = set()
@@ -159,7 +160,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
             tag = self.start + timedelta(days=i)
             preis = self.preise.get(tag, 380)
             bestellt = tag in self.bestellt
-            klassen = "speiseplan-menue" + (" tdSelected" if bestellt else "") + (" tdDisabled" if tag in self.gesperrt else "")
+            klassen = "speiseplan-menue" + (" tdSelected" if bestellt else "") + (" tdDisabled" if tag in self.gesperrt else "") + (" tdWarnung" if tag in self.fremde_klasse else "")
             aufruf = "showBitteWarten();addMenu(this)" if self.wie_mensamax else "klick(this)"
             knopf = "" if tag in self.ohne_knopf else (
                 f'<tr><td title="{self.titel_bestellt if bestellt else "Bestellen"}" onclick="{aufruf}">Auswählen</td></tr>')
@@ -358,6 +359,20 @@ class KlickablaufImBrowser(unittest.TestCase):
         montag = ergebnis["tage"][MONTAG]
         self.assertEqual((montag["ergebnis"], montag.get("manuell")), ("unklar", True))
         self.assertIn("nicht gesendete Tage", montag["grund"])
+
+    def test_unbekannter_tagesstand_sendet_auch_beim_anderen_menue_nichts(self):
+        # Review PR #17: Ist die Markierung der Standardzelle unbekannt, lässt sich eine bestehende Bestellung in der anderen Zeile nicht
+        # ausschließen: Der Tag wird nicht gesendet, auch wenn die Zelle des gewählten Menüs selbst eindeutig aussieht.
+        portal = self.portal_mit_menues()
+        portal.fremde_klasse = {MONTAG}
+        portal.zeichnen()
+        self.assertIsNone(portal.woche_lesen(MONTAG)["tage"][0]["status"])
+        ergebnis, _ = self.buchen(portal, {MONTAG: 420, DIENSTAG: 380}, menues={MONTAG: "Allergikeressen"})
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("unklar", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "bestaetigt")  # der Nachbartag ist davon nicht betroffen
+        self.assertEqual(portal.klicks, ["td20261208_2"])
+        self.assertEqual(portal.zeilen_bestellt, {})
 
     def test_menue_je_tag_nicht_angebotenes_menue_sendet_nichts(self):
         portal = self.portal_mit_menues()

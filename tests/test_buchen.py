@@ -16,11 +16,13 @@ EINST = regeln.Einstellungen()
 
 
 def auswertung(start: date, bestellt: set, preise: dict | None = None, kind: str = "anna", zeilen: dict | None = None,
-               gewaehlt: dict | None = None, menue: str = mensamax.MENUE, ohne_standard: frozenset | set = frozenset()) -> dict:
+               gewaehlt: dict | None = None, menue: str = mensamax.MENUE, ohne_standard: frozenset | set = frozenset(),
+               fremd_markiert: frozenset | set = frozenset()) -> dict:
     """Wochenseite eines Kindes als Auswertung: Montag bis Freitag mit Menü, bestellte Tage markiert.
 
     zeilen: weitere Menüzeilen, die MensaMax jeden Tag anbietet (Name -> (Gericht, Preis in Cent oder None für den Tagespreis));
-    gewaehlt: (Kind, Tag) -> Name des bestellten Menüs (sonst das Menü des Kindes); menue: Menüzeile des Kindes; ohne_standard: Tage, an denen das Menü des Kindes fehlt (nur die weiteren Zeilen)."""
+    gewaehlt: (Kind, Tag) -> Name des bestellten Menüs (sonst das Menü des Kindes); menue: Menüzeile des Kindes; ohne_standard: Tage, an denen das Menü des Kindes fehlt (nur die weiteren Zeilen);
+    fremd_markiert: (Tag, Menüname) mit unbekannter Markierung der Zelle."""
     zellen = []
     for i in range(5):
         tag = start + timedelta(days=i)
@@ -30,6 +32,8 @@ def auswertung(start: date, bestellt: set, preise: dict | None = None, kind: str
         for nr, (name, (gericht, preis)) in enumerate(alle.items()):
             ausgewaehlt = (kind, tag) in bestellt and name == bestellt_name
             klassen = ("speiseplan-menue", "tdselected") if ausgewaehlt else ("speiseplan-menue",)
+            if (tag, name) in fremd_markiert:
+                klassen += ("tdwarnung",)
             zellen.append(zelle(tag, i * 10 + nr + 1, kategorie=name, klassen=klassen, text=(gericht,), preis=f"{preis // 100},{preis % 100:02d} €"))
     return mensamax.woche_auswerten(woche(*zellen), start, menue)
 
@@ -61,6 +65,7 @@ class Anbieter:
         self.menue_gesendet: dict[tuple[str, date], str] = {}  # Menüzeile, aus der gesendet wurde (Kind, Tag)
         self.zeilen: dict[str, tuple[str, int | None]] = {}  # weitere Menüzeilen, die jeden Tag angeboten werden (siehe auswertung)
         self.bestellt_menue: dict[tuple[str, date], str] = {}  # bestelltes Menü (Kind, Tag); ohne Eintrag das Menü des Kindes
+        self.fremd_markiert: set[tuple[date, str]] = set()  # (Tag, Menü) mit unbekannter Markierung der Zelle
         self.ohne_standard: set[date] = set()  # Tage, an denen MensaMax das Menü des Kindes nicht anbietet (nur die weiteren Zeilen)
 
     def _zeile_fehlt(self, kind: str, menue) -> bool:
@@ -131,7 +136,8 @@ class Anbieter:
                                 else:
                                     self.bestellt_menue.pop(schluessel, None)
                         ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
-                woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind, self.zeilen, self.bestellt_menue, eigenes, self.ohne_standard)
+                woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind, self.zeilen, self.bestellt_menue, eigenes, self.ohne_standard,
+                                    self.fremd_markiert)
                 for tag in gesendet:
                     if (konto.kind, tag) in self.nach_senden_defekt:
                         woche_ = "MensaMax nach dem Senden nicht lesbar."
@@ -153,7 +159,7 @@ class Anbieter:
         self.menue_gelesen = {k.kind: mensamax.menue_von(menue if menue is not None else mensamax.MENUE, k.kind) for k in konten}
         return {k.kind: {"wochen": {w: ("Menüzeile im Speiseplan nicht erkennbar." if self._zeile_fehlt(k.kind, menue)
                                         else self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind, self.zeilen, self.bestellt_menue,
-                                                                              self.menue_gelesen[k.kind], self.ohne_standard)) for w in wochen}}
+                                                                              self.menue_gelesen[k.kind], self.ohne_standard, self.fremd_markiert)) for w in wochen}}
                 for k in konten}
 
 
@@ -362,6 +368,19 @@ class Fehlerfaelle(BuchenBasis):
         self._abbestellung_unklar_ohne_standard()
         self.jetzt += timedelta(minutes=5)
         self.abrufen()  # der Tag zeigt jetzt „kein Angebot“ für das Standardmenü, Allergikeressen bleibt angeboten und ist nicht bestellt
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "bestaetigt"})
+
+    def test_klaerung_bleibt_offen_wenn_die_markierung_des_abbestellten_menues_unbekannt_ist(self):
+        self._abbestellung_unklar_ohne_standard()
+        self.anbieter.fremd_markiert = {(MONTAG, "Allergikeressen")}  # der neue Abruf zeigt die Zelle mit unbekannter Markierung
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 0)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "unklar"})  # nie „bestätigt“ ohne eindeutig gelesenen Stand
+        self.anbieter.fremd_markiert = set()  # ein späterer, eindeutiger Abruf klärt es
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
         self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
         self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "bestaetigt"})
 

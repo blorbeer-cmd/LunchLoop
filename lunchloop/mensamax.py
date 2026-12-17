@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef
-# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick); die Diagnose aus homebase PR #53 ist nicht übernommen. Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“). Menü je Tag: tag_auswerten liefert zusätzlich angebote (alle Mittagsmenüs des Tages mit Gericht und Preis) und bestellt_menue; ein anderes ausgewähltes Mittagsmenü zählt als bestellt (mit dessen Gericht und Preis); buchen_woche und buchen nehmen menues bzw. menue_je_tag (Menü je Tag), klicken die Zelle dieses Menüs, stornieren nur das bestellte Menü und bestätigen nur dieses Menü (an homebase zurückmelden).
+# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick); die Diagnose aus homebase PR #53 ist nicht übernommen. Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“). Menü je Tag: tag_auswerten liefert zusätzlich angebote (alle Mittagsmenüs des Tages mit Gericht und Preis) und bestellt_menue; ein anderes ausgewähltes Mittagsmenü zählt als bestellt (mit dessen Gericht und Preis); buchen_woche und buchen nehmen menues bzw. menue_je_tag (Menü je Tag), klicken die Zelle dieses Menüs, stornieren nur das bestellte Menü und bestätigen nur dieses Menü; bei unbekanntem Tagesstand wird nie geklickt, jedes Angebot trägt den eindeutig gelesenen Bestellstatus (stand); eine Woche, deren sichtbare Standardzeile an jedem Tag „Keine Ausgabe“ zeigt, bleibt mit anderen Menüzeilen lesbar (an homebase zurückmelden).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -231,7 +231,13 @@ def tag_auswerten(tag: date, items: list[dict], menue: str = MENUE) -> dict:
     for i in tages:
         if i.get("category") in mittagsmenues and not any(a["menue"] == i["category"] for a in angebote):
             g, p = _gericht_preis(i)
-            angebote.append({"menue": i["category"], "gericht": g, "preis_cent": p if p is not None and 0 <= p <= MAX_PREIS_CENT else None})
+            klassen = set(i.get("classes", []))
+            # stand = eindeutig gelesener Bestellstatus dieser Menüzelle (bestellt / nicht bestellt); None bei unbekannter Markierung
+            # oder doppelter Zelle. Nur damit lässt sich später belegen, dass genau dieses Menü nicht (mehr) bestellt ist.
+            stand = (None if sum(1 for z in tages if z.get("category") == i["category"]) != 1 else regeln.BESTELLT if "tdselected" in klassen
+                     else regeln.NICHT_BESTELLT if klassen <= {"speiseplan-menue", "tddisabled"} else None)
+            angebote.append({"menue": i["category"], "gericht": g, "preis_cent": p if p is not None and 0 <= p <= MAX_PREIS_CENT else None,
+                             "stand": stand})
     bestellt_menue = gewaehlt[0].get("category") if len(gewaehlt) == 1 and gewaehlt[0].get("category") in mittagsmenues else None
     if preis is not None and not 0 <= preis <= MAX_PREIS_CENT:
         # Unplausibler Preis heißt: Seite anders gelesen als gedacht. Nur dieser Tag wird "unbekannt".
@@ -316,8 +322,11 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
         return {"guthaben_cent": _guthaben(konten[0]),
                 "tage": [{"datum": start + timedelta(days=i), "gericht": None, "preis_cent": None,
                           "status": regeln.KEIN_ANGEBOT, "hinweis": hinweise[start + timedelta(days=i)]} for i in range(7)]}
+    ohne_standard = None  # {Tag: Hinweis}: Standardzeile sichtbar, aber an jedem Tag ausdrücklich „Keine Ausgabe“ (andere Menüs können bleiben)
     if not any(i.get("category") == menue for i in items):
-        raise MensaMaxFehler(f"Die Menüzeile „{menue}“ fehlt im Speiseplan.")
+        ohne_standard = _ganze_woche_ohne_ausgabe(snapshot, start, menue)
+        if ohne_standard is None:
+            raise MensaMaxFehler(f"Die Menüzeile „{menue}“ fehlt im Speiseplan.")
     # Jede Menüzelle muss über ihre Kennung genau einem Tag dieser Woche zugeordnet sein. Sonst würde eine Bestellung
     # mit geänderter Kennung übersehen und der Tag als "kein Angebot" gezeigt.
     tage = {f"{start + timedelta(days=i):%Y%m%d}" for i in range(7)}
@@ -326,8 +335,12 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
         if not treffer or treffer.group(1) not in tage:
             raise MensaMaxFehler("Menüzellen lassen sich keinem Tag dieser Woche zuordnen – Seitenaufbau unbekannt.")
     konten = snapshot.get("accounts") or [""]
-    return {"guthaben_cent": _guthaben(konten[0]),
-            "tage": [tag_auswerten(start + timedelta(days=i), items, menue) for i in range(7)]}
+    tage_ = [tag_auswerten(start + timedelta(days=i), items, menue) for i in range(7)]
+    if ohne_standard is not None:
+        for t in tage_:
+            if t["status"] == regeln.KEIN_ANGEBOT and not t.get("hinweis"):
+                t["hinweis"] = ohne_standard[t["datum"]]
+    return {"guthaben_cent": _guthaben(konten[0]), "tage": tage_}
 
 
 # Wörter, aus denen die Bestätigungsfrage einer Einzelaktion bestehen darf (Positivliste). Datumsangaben und Satzzeichen werden vorher
@@ -588,7 +601,10 @@ class Portal:
         """Zeigt die Woche und liest sie vollständig: (Rohdaten der Seite, Auswertung). MensaMaxFehler bei unbekanntem Aufbau."""
         self.zeigen(start)
         schnappschuss = self.frame.locator("#lblWoche").evaluate(SNAPSHOT_JS)
-        fehlt = seitencheck.wochenseite(schnappschuss, self.menue)
+        items = schnappschuss.get("items") if isinstance(schnappschuss, dict) else None
+        standardzeile_ohne_ausgabe = (isinstance(items, list) and bool(items) and not any(i.get("category") == self.menue for i in items)
+                                      and _ganze_woche_ohne_ausgabe(schnappschuss, montag(start), self.menue) is not None)
+        fehlt = seitencheck.wochenseite(schnappschuss, self.menue, standardzeile_ohne_ausgabe)
         if fehlt:
             raise SeitenFehler(fehlt)
         try:
@@ -879,6 +895,11 @@ class Portal:
                         continue
                     je_tag = {t["datum"]: t for t in frisch["tage"]}
                 menue_tag = (menues or {}).get(tag, self.menue)
+                if tag in je_tag and je_tag[tag]["status"] is None:
+                    # Der Tagesstand ist unbekannt (z. B. unbekannte Markierung am Standardmenü): Eine bestehende Bestellung in einer
+                    # anderen Menüzeile lässt sich dann nicht ausschließen, auch nicht beim Klick auf ein anderes Menü.
+                    nein(tag, "Der Stand dieses Tages ist in MensaMax unklar – nichts gesendet. Bitte in MensaMax prüfen.")
+                    continue
                 # Der Stand des Tages gilt für das Menü dieses Tages (ohne Wahl: das Standardmenü des Kindes).
                 heute = tag_auswerten(tag, schnappschuss["items"], menue_tag) if tag in je_tag else None
                 zellen = [i for i in schnappschuss["items"] if str(i.get("id", "")).startswith(f"td{tag:%Y%m%d}_") and i.get("category") == menue_tag]

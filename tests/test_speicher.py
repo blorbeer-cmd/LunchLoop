@@ -104,8 +104,8 @@ class Stand(unittest.TestCase):
     def test_angebote_und_bestelltes_menue_werden_gespeichert_und_gelesen(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
         kennzeichen = speicher.mensamax_kennzeichen()
-        angebote = [{"menue": "Tagesessen Kita", "gericht": "Nudeln", "preis_cent": 380},
-                    {"menue": "Allergikeressen", "gericht": "Seelachs", "preis_cent": 420}]
+        angebote = [{"menue": "Tagesessen Kita", "gericht": "Nudeln", "preis_cent": 380, "stand": "nicht_bestellt"},
+                    {"menue": "Allergikeressen", "gericht": "Seelachs", "preis_cent": 420, "stand": "bestellt"}]
         mit = {**tage("bestellt")[0], "angebote": angebote, "bestellt_menue": "Allergikeressen"}
         speicher.essen_speichern("anna", [mit] + tage()[1:], None, JETZT, kennzeichen["anna"])
         daten = speicher.daten()
