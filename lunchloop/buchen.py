@@ -223,15 +223,15 @@ def _anderes_menue(eintrag: dict, buchung: dict, standard: str | None) -> str | 
 
 
 def _abbestellung_menue_stand(eintrag: dict, buchung: dict) -> str | None:
-    """Nur für eine Abbestellung eines gespeicherten Menüs an einem Tag, an dem das Standardmenü fehlt (Status "kein_angebot"):
-    der eindeutig gelesene Bestellstatus genau dieses Menüs ("bestellt" / "nicht_bestellt"); None, wenn er unbekannt ist (unbekannte
-    Markierung, Menü nicht mehr angeboten, Stand aus einer früheren Version). Außerhalb dieses Falls "nicht_zutreffend"."""
+    """Nur für eine Abbestellung eines gespeicherten Menüs: der eindeutig gelesene Bestellstatus genau dieses Menüs nach dem Nachlesen
+    ("bestellt" / "nicht_bestellt"); None, wenn er unbekannt ist (unbekannte Markierung, Stand aus einer früheren Version, oder das
+    Menü fehlt und der Tag hat auch kein Standardmenü, das den Tag belegt). "nicht_zutreffend" ohne gespeichertes Menü."""
     menue = buchung.get("menue")
-    if buchung["aktion"] != "abbestellen" or not menue or eintrag["status"] != regeln.KEIN_ANGEBOT:
+    if buchung["aktion"] != "abbestellen" or not menue:
         return "nicht_zutreffend"
     angebot = next((a for a in eintrag.get("angebote") or [] if a.get("menue") == menue), None)
-    if angebot is None:
-        return None
+    if angebot is None:  # Zelle fehlt: bestellt sein kann sie nicht; den Tag belegt dann das Standardmenü, sonst fehlt der Beleg
+        return "nicht_zutreffend" if eintrag["status"] == regeln.NICHT_BESTELLT else None
     if eintrag.get("bestellt_menue") == menue:
         return regeln.BESTELLT
     return angebot.get("stand")
@@ -287,8 +287,9 @@ def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
                 neu, grund = "nicht_gebucht", b["grund"]
             elif eintrag["status"] == ziel and b["aktion"] == "bestellen" and (anderes := _anderes_menue(eintrag, b, menues.get(b["kind"]))):
                 neu, grund = "nicht_gebucht", f"MensaMax zeigt „{anderes}“ als bestellt, nicht das gesendete Menü – bitte dort prüfen."
-            elif eintrag["status"] == ziel or menue_stand == regeln.NICHT_BESTELLT:
-                neu, grund = "bestaetigt", None
+            elif ((eintrag["status"] == ziel and menue_stand in ("nicht_zutreffend", regeln.NICHT_BESTELLT))
+                  or (eintrag["status"] == regeln.KEIN_ANGEBOT and menue_stand == regeln.NICHT_BESTELLT)):
+                neu, grund = "bestaetigt", None  # eine Abbestellung zählt nur, wenn auch das abbestellte Menü selbst als nicht bestellt gelesen wurde
             else:
                 neu = "nicht_gebucht"
                 grund = "Beim Nachlesen zeigt MensaMax den Zielzustand nicht – bitte dort prüfen."

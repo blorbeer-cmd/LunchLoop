@@ -310,7 +310,7 @@ class LesebetriebImBrowser(unittest.TestCase):
         allergie = "<tr><td class=\"menueCell\">Allergikeressen</td>" + "".join(zelle_html(11, i) for i in range(5)) + "</tr>"
         ergebnis = LokalesPortal(self.geschlossene_seite(weitere_zeilen=allergie)).woche_lesen(MO)
         montag = ergebnis["tage"][0]
-        self.assertEqual((montag["status"], montag["hinweis"]), (regeln.KEIN_ANGEBOT, "Keine Ausgabe (Weihnachts-Betriebsferien)"))
+        self.assertEqual((montag["status"], montag["hinweis"]), (regeln.KEIN_ANGEBOT, None))  # kein Tageshinweis: die Alternativen bleiben sichtbar
         self.assertEqual(montag["angebote"], [{"menue": "Allergikeressen", "gericht": "Seelachs", "preis_cent": 420, "stand": regeln.NICHT_BESTELLT}])
         self.assertEqual(seitencheck.wochenseite(LokalesPortal(self.geschlossene_seite(weitere_zeilen=allergie)).frame.locator("#lblWoche")
                                                  .evaluate(mensamax.SNAPSHOT_JS), mensamax.MENUE, True), [])
