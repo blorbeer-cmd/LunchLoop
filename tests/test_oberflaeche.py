@@ -1454,6 +1454,19 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         self.assertEqual(anfragen, [])
 
+    def test_gruppenkaesten_haben_eine_beruehrungsflaeche_von_44_pixeln(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator("tr.wochenzeile").first.wait_for()
+        for name in ("Alle angezeigten Tage wählen", "Ben: alle Tage wählen", "KW 50: alle Tage wählen", "Mo., 07.12.: alle Kinder wählen"):
+            with self.subTest(name=name):
+                flaeche = seite.get_by_label(name).evaluate("""e => { const l = e.closest('label'); const r = l.getBoundingClientRect();
+                    const v = getComputedStyle(l, '::before'); return [r.width - 2 * parseFloat(v.top), r.height - 2 * parseFloat(v.top)]; }""")
+                self.assertGreaterEqual(min(flaeche), 44, flaeche)
+        seite.get_by_label("KW 50: alle Tage wählen").locator("xpath=..").click(position={"x": -6, "y": -6})  # neben dem sichtbaren Kästchen
+        self.assertGreater(seite.evaluate("zustand.auswahl.size"), 0)
+
     def test_zeitraum_behaelt_abgewaehlte_wochentage_beim_neuaufbau(self):
         self.kinder_anlegen()
         seite = self.seite("pc")

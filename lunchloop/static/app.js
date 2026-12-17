@@ -349,7 +349,7 @@ function zellenImBereich(passt) {
 function gruppenKasten(passt, beschriftung) {
   const kasten = el("input", {type: "checkbox", klasse: "gruppenkasten", "aria-label": beschriftung, onchange: () => gruppeUmschalten(passt)});
   kasten._passt = passt;
-  return kasten;
+  return el("label", {klasse: "gruppenwahl"}, kasten);  // das Label vergrößert die Berührungsfläche auf 44 px, ohne die Zeile höher zu machen
 }
 function gruppeUmschalten(passt) {
   const zellen = zellenImBereich(passt);
