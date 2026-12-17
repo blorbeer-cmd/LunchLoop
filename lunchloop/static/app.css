@@ -164,6 +164,17 @@ td, th { text-align: left; padding: var(--space-2); border-top: 1px solid var(--
 .tag-wahl input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--plum); }
 .gericht-zelle { flex-basis: 100%; padding-left: calc(1.25rem + var(--space-3)); }
 tr.gleich .gericht-zelle { display: none; }
+.menue-bestellt { display: block; padding-left: calc(1.25rem + var(--space-3)); color: var(--plum); font-weight: 650; }
+.menue-wahl { padding-left: calc(1.25rem + var(--space-3)); margin-top: var(--space-1); }
+.menue-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; max-width: 100%; padding: 0 var(--space-2); font: inherit; font-size: var(--text-s); color: var(--plum); background: transparent; border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; }
+.menue-chip:hover { background: var(--lilac); }
+.menue-chip .menue-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menue-chip .symbol { width: 14px; height: 14px; flex: none; }
+.menue-liste { margin: 0 0 var(--space-3); padding: 0; border: 0; display: grid; gap: var(--space-1); min-width: 0; }
+.menue-gericht { display: block; }
+.menue-option { display: flex; gap: var(--space-2); align-items: flex-start; min-height: var(--touch); padding: var(--space-1) var(--space-2); cursor: pointer; border-radius: var(--radius-s); }
+.menue-option:hover { background: var(--lilac); }
+.menue-option input { width: 1.1rem; height: 1.1rem; margin-top: 3px; flex: none; accent-color: var(--plum); }
 
 /* Übersicht der nächsten Wochen: ein Block je Woche, ein Quadrat je Tag und Kind. */
 .wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: var(--space-3); }
@@ -225,7 +236,9 @@ tr.gleich .gericht-zelle { display: none; }
   .block-kopf { flex-direction: column; gap: 0; }
   .voraus-karte { flex-wrap: wrap; }
   .voraus-karte .knopf { margin-left: 0; width: 100%; }
-  .gericht-zelle { padding-left: 0; }
+  .gericht-zelle, .menue-wahl, .menue-bestellt { padding-left: 0; }
+  .tafel td { min-width: 0; }
+  .menue-option { padding-left: 0; padding-right: 0; }
   .auswahl-knoepfe { margin-left: 0; width: 100%; flex-wrap: nowrap; }
   .auswahl-knoepfe .knopf { flex: 1; padding: 0 var(--space-2); }
   .auswahl-knoepfe .lang { display: none; }
