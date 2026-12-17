@@ -24,6 +24,9 @@
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
   --radius-s: 8px; --radius-m: 14px;
   --touch: 44px; --knopf: 40px;
+  --sq-rand: light-dark(#c9c5bb, #6a6c82); --space-6: 32px; --seitenleiste: 216px; --tabbar: 64px;
+  --sky: light-dark(#dcecf3, #1f3a46); --sky-ink: light-dark(#1f5268, #b5e0f2);
+  --schatten: light-dark(rgb(30 30 50 / 7%), rgb(0 0 0 / 35%));
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -44,56 +47,215 @@ a { color: var(--plum); }
 .skip { position: absolute; left: var(--space-2); top: -60px; min-height: var(--touch); display: inline-flex; align-items: center; background: var(--sheet); padding: 0 var(--space-3); border-radius: var(--radius-s); z-index: 10; }
 .skip:focus { top: var(--space-2); }
 
-.leiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-4); background: var(--sheet); border-bottom: 1px solid var(--edge); }
-.navigation { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.navigation a { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch); padding: 0 var(--space-3); border-radius: var(--radius-s); text-decoration: none; color: var(--ink); }
-.leiste .leise { order: 1; }  /* rechts neben der Darstellung */
-.navigation a[aria-current="page"] { background: var(--lilac); color: var(--plum); font-weight: 650; }
-.plakette { background: var(--berry); color: var(--paper); border-radius: 999px; padding: 0 var(--space-2); font-size: var(--text-s); }
-main { max-width: 64rem; margin: 0 auto; padding: var(--space-4); display: grid; gap: var(--space-4); }
-.banner { padding: var(--space-3) var(--space-4); background: var(--apricot); color: var(--alert); border-bottom: 1px solid var(--edge); }
-.banner.fehler { background: var(--rose); color: var(--berry); }
 
+/* --- Rahmen: Seitenleiste am PC, Kopfzeile und Leiste unten am Handy ------------------------------------------------ */
+.symbol { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nur-vorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.leiste { background: var(--sheet); border-right: 1px solid var(--edge); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-5) var(--space-3) var(--space-4); position: fixed; inset: 0 auto 0 0; width: var(--seitenleiste); z-index: 3; }
+.marke { white-space: nowrap; display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-l); font-weight: 750; letter-spacing: -0.02em; padding: 0 var(--space-3) var(--space-4); }
+.marke-zeichen { width: 26px; height: 26px; border-radius: var(--radius-s); background: var(--plum); color: var(--on-plum); display: inline-grid; place-items: center; font-size: var(--text-s); }
+.navigation { display: grid; gap: var(--space-1); }
+.navigation a { display: flex; align-items: center; gap: var(--space-3); min-height: var(--touch); padding: 0 var(--space-3); border-radius: var(--radius-s); text-decoration: none; color: var(--ink); }
+.navigation a[aria-current="page"] { background: var(--lilac); color: var(--plum); font-weight: 650; }
+.plakette { margin-left: auto; background: var(--berry); color: var(--paper); border-radius: 999px; padding: 0 var(--space-2); font-size: var(--text-s); font-weight: 650; }
+.leiste-fuss { margin-top: auto; display: grid; gap: var(--space-2); border-top: 1px solid var(--edge); padding-top: var(--space-3); }
+.leiste-fuss .knopf { justify-content: flex-start; gap: var(--space-3); }
+.darstellung { padding: 0 var(--space-3); justify-content: space-between; }
+.darstellung select { min-height: var(--knopf); padding: 0 var(--space-2); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); }
+.spalte { margin-left: var(--seitenleiste); min-width: 0; }
+main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; gap: var(--space-4); }
+.banner { padding: var(--space-3) var(--space-6); background: var(--apricot); color: var(--alert); border-bottom: 1px solid var(--edge); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.banner.fehler { background: var(--rose); color: var(--berry); }
+#update-hinweis { padding: var(--space-2) var(--space-6); }
+
+@media (max-width: 899px) {
+  .leiste { position: sticky; inset: 0 0 auto; width: auto; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--edge); padding: var(--space-2) var(--space-4); }
+  .marke { padding: 0; }
+  .leiste-fuss { margin: 0 0 0 auto; border: 0; padding: 0; display: flex; align-items: center; }
+  .beenden-text, .darstellung > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .darstellung { padding: 0; }
+  .navigation { position: fixed; inset: auto 0 0; grid-template-columns: repeat(4, 1fr); gap: 0; background: var(--sheet); border-top: 1px solid var(--edge); padding: var(--space-1) 0 var(--space-2); z-index: 3; }
+  .navigation a { flex-direction: column; justify-content: center; gap: 2px; font-size: 0.75rem; padding: var(--space-1) 0; position: relative; }
+  .navigation a[aria-current="page"] { background: none; }
+  .navigation a .symbol { width: 22px; height: 22px; }
+  .plakette { position: absolute; top: 0; left: calc(50% + 6px); margin: 0; }
+  .spalte { margin-left: 0; padding-bottom: var(--tabbar); }
+  main { padding: var(--space-4); }
+  .banner, #update-hinweis { padding-left: var(--space-4); padding-right: var(--space-4); }
+}
+
+/* --- Bausteine ---------------------------------------------------------------------------------------------------- */
 .karte { background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-4); display: grid; gap: var(--space-3); }
 .zeile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .zeile.getrennt { justify-content: space-between; }
 .raster { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+.raster.zwei { grid-template-columns: 1fr 1fr; }
 
-.knopf { position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: var(--knopf); padding: 0 var(--space-4); border-radius: var(--radius-s); border: 1px solid var(--field-edge); background: var(--sheet); cursor: pointer; }
+.knopf { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--knopf); padding: 0 var(--space-4); border-radius: var(--radius-s); border: 1px solid var(--field-edge); background: var(--sheet); cursor: pointer; font-weight: 550; text-decoration: none; color: var(--ink); white-space: nowrap; }
 .knopf::before { content: ""; position: absolute; inset: calc((var(--touch) - var(--knopf)) / -2) 0; }
 .knopf.haupt { background: var(--plum); color: var(--on-plum); border-color: var(--plum); font-weight: 650; }
 .knopf.gefahr { background: var(--rose); color: var(--berry); border-color: var(--berry); }
+.knopf.leise { border-color: transparent; background: transparent; color: var(--plum); }
+.knopf.symbolknopf { width: var(--knopf); padding: 0; }
 .knopf:disabled { opacity: 0.55; cursor: not-allowed; }
+.verweis { border: 0; background: none; color: var(--plum); font-weight: 600; font-size: var(--text-s); padding: var(--space-2) var(--space-1); min-height: var(--touch); cursor: pointer; }
 .feld { display: grid; gap: var(--space-1); }
 .feld input, .feld select { min-height: var(--touch); padding: 0 var(--space-3); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); }
 .haken { display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch); }
 .haken input { width: 22px; height: 22px; }
 
-.status { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: 999px; font-size: var(--text-s); background: var(--stone); color: var(--stone-ink); }
+.status { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2) 2px 6px; border-radius: 999px; font-size: var(--text-s); font-weight: 550; background: var(--stone); color: var(--stone-ink); white-space: nowrap; }
+.status .symbol { width: 14px; height: 14px; stroke-width: 2.4; }
 .status.bestellt { background: var(--mint); color: var(--pine); }
 .status.unbekannt { background: var(--apricot); color: var(--alert); }
-.status.kein_angebot { background: var(--stone); color: var(--stone-ink); }
-.tag { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--edge); }
-.tag:first-of-type { border-top: 0; }
-.tag-wahl { display: flex; align-items: center; gap: var(--space-3); min-height: var(--touch); cursor: pointer; }
-.tag-wahl input { width: 1.4rem; height: 1.4rem; flex: none; }
-.tag .datum { min-width: 6.5rem; font-weight: 600; }
-.tag .gericht { color: var(--muted-ink); }
-@media (max-width: 520px) { .tag { grid-template-columns: auto 1fr; } .tag .status { grid-column: 2; justify-self: start; } }
+.status.kein_angebot { background: transparent; color: var(--muted-ink); box-shadow: inset 0 0 0 1px var(--edge); }
+
+/* --- Essen -------------------------------------------------------------------------------------------------------- */
+.seitenkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.seitenkopf h1 { margin-right: var(--space-2); }
+.seitenkopf-rechts { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+.wochenwahl { display: inline-flex; align-items: stretch; height: var(--touch); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); overflow: hidden; }
+.wochenwahl button { border: 0; background: none; width: var(--touch); display: grid; place-items: center; cursor: pointer; color: var(--ink); }
+.wochenwahl button:hover { background: var(--lilac); }
+.wochenwahl-mitte { display: grid; place-items: center; align-content: center; padding: 0 var(--space-4); min-width: 11rem; border-inline: 1px solid var(--edge); line-height: 1.15; text-align: center; }
+.wochenwahl-mitte span { font-size: 0.75rem; color: var(--muted-ink); }
+
+.aufgaben { background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
+.aufgabe { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--edge); }
+.aufgabe:first-of-type { border-top: 0; }
+.aufgabe-symbol { width: 36px; height: 36px; border-radius: var(--radius-s); display: grid; place-items: center; flex: none; background: var(--stone); color: var(--stone-ink); }
+.aufgabe-symbol.essen { background: var(--lilac); color: var(--plum); }
+.aufgabe-symbol.frage, .aufgabe-symbol.hinweis { background: var(--apricot); color: var(--alert); }
+.aufgabe-text { display: grid; min-width: 0; }
+.aufgabe-knoepfe { margin-left: auto; display: flex; gap: var(--space-2); }
+
+.kuerzel { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-weight: 700; font-size: 0.75rem; flex: none; }
+.farbe-0 { background: var(--lilac); color: var(--plum); }
+.farbe-1 { background: var(--sky); color: var(--sky-ink); }
+.farbe-2 { background: var(--mint); color: var(--pine); }
+.farbe-3 { background: var(--apricot); color: var(--alert); }
+
+.woche { display: grid; gap: var(--space-2); }
+.woche-kopf { display: flex; align-items: center; gap: var(--space-3); }
+.tafel-rahmen { overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
+.tafel-leer { padding: var(--space-3) 0; }
 table { border-collapse: collapse; width: 100%; }
 td, th { text-align: left; padding: var(--space-2); border-top: 1px solid var(--edge); }
+.tafel { table-layout: fixed; }
+.tafel th, .tafel td { padding: var(--space-2) var(--space-4); vertical-align: middle; }
+.tafel thead th { border-top: 0; background: var(--paper); font-weight: 650; }
+.tafel thead th:first-child { width: 34%; }
+.tafel td, .tafel thead th + th { border-left: 1px solid var(--edge); }
+.spaltenkopf { display: flex; align-items: center; gap: var(--space-2); }
+.spaltenkopf .verweis { margin-left: auto; }
+.tagkopf { display: table-cell; font-weight: 400; }
+.tagkopf .datum { display: block; font-weight: 650; }
+.gericht-zeile { display: block; }
+.zelle { cursor: pointer; }
+.zelle.leer { cursor: default; text-align: left; }
+.zelle.gewaehlt { background: var(--lilac); box-shadow: inset 0 0 0 2px var(--plum); }
+.zelle.gewaehlt[data-status="bestellt"] { background: var(--rose); box-shadow: inset 0 0 0 2px var(--berry); }
+.zelle.fest { cursor: default; }
+.zellkind { display: none; }
+.frist { display: inline-flex; align-items: center; gap: var(--space-1); }
+.frist .symbol { width: 13px; height: 13px; }
+.guthaben, .menue-kopf { display: block; }
+.tag-wahl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--touch); cursor: pointer; }
+.tag-wahl input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--plum); }
+.gericht-zelle { flex-basis: 100%; padding-left: calc(1.25rem + var(--space-3)); }
+tr.gleich .gericht-zelle { display: none; }
 
+/* Übersicht der nächsten Wochen: ein Block je Woche, ein Quadrat je Tag und Kind. */
+.wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: var(--space-3); }
+.wochenblock { display: grid; gap: var(--space-2); text-align: left; padding: var(--space-2) var(--space-3); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; min-height: var(--touch); }
+.wochenblock:hover { border-color: var(--field-edge); }
+.wochenblock.zeigt { border-color: var(--plum); box-shadow: 0 0 0 2px var(--plum); background: var(--lilac); }
+.block-kopf { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
+.quadrate { display: flex; gap: 4px; align-items: center; }
+.kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
+.sq { flex: 1; min-width: 0; height: 28px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
+.sq .symbol { width: 13px; height: 13px; stroke-width: 3; }
+.sq.bestellt { background: var(--mint); color: var(--pine); box-shadow: none; }
+.sq.unbekannt { background: var(--apricot); color: var(--alert); box-shadow: none; }
+.sq.kein { background: transparent; color: var(--muted-ink); box-shadow: none; }
+.sq.vorbei { opacity: 0.55; }
+.sq.heute::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--ink); border-radius: 8px; }
+.sq.gewaehlt { box-shadow: 0 0 0 2px var(--plum); }
+.sq.bestellt.gewaehlt { box-shadow: 0 0 0 2px var(--berry); }
+.legende { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.legenden-punkt { display: inline-flex; align-items: center; gap: var(--space-2); }
+.legenden-punkt .sq { flex: none; width: 22px; height: 22px; }
+.ueberblick, .voraus { display: grid; gap: var(--space-2); }
+.voraus-karte { display: flex; align-items: center; gap: var(--space-4); }
+.voraus-karte .knopf { margin-left: auto; }
+
+.auswahlleiste { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); margin: 0 calc(-1 * var(--space-2)); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); box-shadow: 0 -6px 20px var(--schatten); }
+.auswahlleiste.aktiv { border-color: var(--plum); }
+.auswahl-text { display: grid; }
+.auswahl-knoepfe .kurz { display: none; }
+.auswahl-knoepfe { margin-left: auto; display: flex; gap: var(--space-2); flex-wrap: wrap; }
+#auswahlliste-platz:empty { display: none; }
+.auswahlliste ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); max-height: 40vh; overflow: auto; }
+.auswahlliste summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; color: var(--plum); font-weight: 600; font-size: var(--text-s); }
+
+@media (max-width: 899px) {
+  .seitenkopf h1 { flex-basis: 100%; }
+  .wochenwahl { flex: 1; }
+  .wochenwahl-mitte { flex: 1; min-width: 0; padding: 0 var(--space-2); }
+  .seitenkopf-rechts { margin-left: 0; flex-basis: 100%; justify-content: flex-start; }
+  #abrufstand { flex-basis: 100%; order: 3; }
+  .auswahlleiste { bottom: calc(var(--tabbar) + var(--space-2)); margin: 0; }
+  .aufgabe { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+  .aufgabe-text { flex: 1 1 10rem; min-width: 0; }
+  .aufgabe-knoepfe { flex-basis: 100%; margin-left: calc(36px + var(--space-3)); }
+}
+@media (max-width: 560px) {
+  .tafel, .tafel tbody { display: block; }
+  .tafel thead tr, .tafel tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--edge); }
+  .tafel thead tr { border-top: 0; background: var(--paper); }
+  .tafel th, .tafel td { padding: 0; border: 0; }
+  .tafel thead .tagspalte { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tafel tbody .tagkopf { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); margin-bottom: var(--space-1); }
+  .tafel td { border: 1px solid var(--edge); border-radius: var(--radius-s); padding: var(--space-2); }
+  .tafel td.zelle.leer { border-style: dashed; }
+  .zellkind { display: inline-grid; width: 22px; height: 22px; font-size: 0.6875rem; }
+  .spaltenkopf { flex-wrap: wrap; gap: 0 var(--space-2); }
+  .spaltenkopf .verweis { margin-left: 0; padding-left: 0; flex-basis: 100%; text-align: left; }
+  .wochenbloecke { grid-template-columns: repeat(2, 1fr); }
+  .block-kopf { flex-direction: column; gap: 0; }
+  .voraus-karte { flex-wrap: wrap; }
+  .voraus-karte .knopf { margin-left: 0; width: 100%; }
+  .gericht-zelle { padding-left: 0; }
+  .auswahl-knoepfe { margin-left: 0; width: 100%; flex-wrap: nowrap; }
+  .auswahl-knoepfe .knopf { flex: 1; padding: 0 var(--space-2); }
+  .auswahl-knoepfe .lang { display: none; }
+  .auswahl-knoepfe .kurz { display: inline; }
+}
+
+/* --- Fenster und Seitenleiste ------------------------------------------------------------------------------------- */
 dialog { width: min(36rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100vh - 2 * var(--space-4)); overflow: auto; background: var(--sheet); color: var(--ink); border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-4); }
 dialog::backdrop { background: var(--scrim); }
 dialog .kopf { display: flex; justify-content: space-between; align-items: start; gap: var(--space-3); margin-bottom: var(--space-3); }
-.schliessen { min-width: var(--touch); min-height: var(--touch); border: 0; background: none; font-size: 1.4rem; cursor: pointer; }
+dialog.seitenleiste[open] { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(28rem, 100vw); border-radius: 0; border-width: 0 0 0 1px; padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
+.seitenleiste .kopf { margin: 0; }
+.zeitraum { display: grid; gap: var(--space-4); }
+.chips { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chips legend { font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); margin-bottom: var(--space-2); padding: 0; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--touch); padding: 0 var(--space-4); border: 1px solid var(--field-edge); border-radius: 999px; cursor: pointer; font-weight: 550; }
+.chip input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.chip::before { content: ""; width: 0.9rem; height: 0.9rem; border-radius: 50%; border: 1.5px solid currentColor; }
+.chip:has(input:checked)::before { border: 0; width: 0.95rem; height: 0.55rem; border-radius: 0; border-left: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg) translate(1px, -2px); }
+.chip:has(input:checked) { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
+.chip:has(input:focus-visible) { outline: 3px solid var(--plum); outline-offset: 2px; }
+.wirkung { display: grid; gap: 2px; padding: var(--space-3) var(--space-4); background: var(--paper); border-radius: var(--radius-m); }
+.wirkung strong { font-size: var(--text-l); }
+.seitenleiste-fuss { margin-top: auto; display: flex; justify-content: flex-end; gap: var(--space-2); }
+.schliessen { min-width: var(--touch); min-height: var(--touch); border: 0; background: none; font-size: 1.4rem; cursor: pointer; color: var(--ink); }
 .meldung { padding: var(--space-3); border-radius: var(--radius-s); background: var(--apricot); color: var(--alert); }
 .meldung.gut { background: var(--mint); color: var(--pine); }
 .meldung.schlecht { background: var(--rose); color: var(--berry); }
 
-.darstellung { margin-left: auto; }
-.darstellung select, #wochenzahl { min-height: var(--touch); padding: 0 var(--space-2); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); }
-.ohneverbindung .tag .status { font-style: italic; }  /* volle Deckkraft: der Text braucht 4,5:1 */
+#auto-wochen, #auto-preis { max-width: 14rem; }
+.ohneverbindung .status { font-style: italic; }  /* volle Deckkraft: der Text braucht 4,5:1 */
 details.karte summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; }
-.auswahlliste ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); }
-.auswahlliste summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; }
+.knopf.abbestellen { color: var(--berry); border-color: var(--berry); }

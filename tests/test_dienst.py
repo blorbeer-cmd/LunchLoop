@@ -166,6 +166,87 @@ class Zweite(DienstBasis):
         self.assertIsNone(bestaetigte_preise({"bestaetigt": {"preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": "3"}]}}))
 
 
+class MenueJeKind(DienstBasis):
+    def test_standardmenue_wird_gespeichert_geaendert_und_geprueft(self):
+        eingabe = {"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test"}
+        status, antwort = self.aendern({**eingabe, "menue": "Glutenfreies Menü"})
+        self.assertEqual(status, HTTPStatus.OK)
+        ben = {k["id"]: k for k in antwort["kinder"]}["ben"]
+        anna = {k["id"]: k for k in antwort["kinder"]}["anna"]
+        self.assertEqual((ben["menue"], ben["menue_wirksam"], anna["menue"], anna["menue_wirksam"]), ("Glutenfreies Menü", "Glutenfreies Menü", None, "Tagesessen Kita"))
+        status, antwort = self.aendern(eingabe)  # nicht angegeben: bleibt
+        self.assertEqual({k["id"]: k["menue"] for k in antwort["kinder"]}["ben"], "Glutenfreies Menü")
+        status, antwort = self.aendern({**eingabe, "menue": "<b>"})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertEqual({k["id"]: k["menue"] for k in self.dienst.kinder_json()}["ben"], "Glutenfreies Menü")
+        status, antwort = self.aendern({**eingabe, "menue": ""})  # leer: wieder das Menü aus den Einstellungen
+        self.assertEqual({k["id"]: k["menue"] for k in antwort["kinder"]}["ben"], None)
+
+    def _ben_vegetarisch(self):
+        self.aendern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test", "menue": "Vegetarische Alternative"})
+
+    def _abrufen_mit_menues(self, jetzt=JETZT, wochen=None):
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), jetzt, None, wochen or [mensamax.montag(date(2026, 12, 4)), MONTAG],
+                               anbieter=self.dienst.speicher.anbieter_parameter())
+
+    def test_abruf_und_bestellen_nutzen_je_kind_das_eigene_menue(self):
+        self._ben_vegetarisch()
+        self.anbieter.menue_je_kind = {"anna": "Tagesessen Kita", "ben": "Vegetarische Alternative"}  # MensaMax hat je Kind genau diese Zeile
+        self._abrufen_mit_menues()
+        self.assertEqual(self.anbieter.menue_gelesen, {"anna": "Tagesessen Kita", "ben": "Vegetarische Alternative"})
+        status, antwort = self.bestellen(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(self.anbieter.menue_gesendet, {("anna", MONTAG): "Tagesessen Kita", ("ben", MONTAG): "Vegetarische Alternative"})
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("ben", MONTAG)})
+        status, _ = self.bestellen(("anna", MONTAG), ("ben", MONTAG), kennung="auftrag-0001")  # Wiederholung derselben Kennung
+        self.assertEqual(len(self.anbieter.gesendet), 2)  # sendet nichts erneut
+        self.assertEqual((mensamax.menue_von("Eins", "ben"), mensamax.menue_von({"anna": "X"}, "ben")), ("Eins", mensamax.MENUE))
+
+    def test_fehlt_dem_kind_die_menuezeile_bleibt_der_stand_unbekannt_und_nichts_wird_gesendet(self):
+        self._ben_vegetarisch()
+        self.anbieter.menue_je_kind = {"anna": "Tagesessen Kita", "ben": "Tagesessen Kita"}  # Ben hat dort keine „Vegetarische Alternative“
+        self._abrufen_mit_menues()
+        uebersicht = {k["id"]: {t["datum"]: t["status"] for t in k["tage"]} for k in self.dienst.uebersicht(MONTAG)["kinder"]}
+        self.assertEqual(uebersicht["anna"]["2026-12-07"], "nicht_bestellt")
+        self.assertEqual(uebersicht["ben"]["2026-12-07"], "unbekannt")  # nie „nicht bestellt“
+        self.bestellen(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "bestellen")])  # für Ben wurde nichts gesendet
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
+
+    def test_automatik_bestellt_je_kind_aus_dem_eigenen_menue(self):
+        self._ben_vegetarisch()
+        self.anbieter.menue_je_kind = {"anna": "Tagesessen Kita", "ben": "Vegetarische Alternative"}
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        ziel = date(2026, 12, 14)
+        self._abrufen_mit_menues(montag, [ziel])
+        self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertEqual({k for k, _, _ in self.anbieter.gesendet}, {"anna", "ben"})
+        self.assertEqual({k: m for (k, _), m in self.anbieter.menue_gesendet.items()}, {"anna": "Tagesessen Kita", "ben": "Vegetarische Alternative"})
+        zahl = len(self.anbieter.gesendet)
+        self.dienst.automatik_pruefen()
+        self.assertEqual(len(self.anbieter.gesendet), zahl)  # Wiederholung sendet nichts erneut
+
+    def test_automatik_sendet_nichts_fuer_ein_kind_dessen_menuezeile_fehlt(self):
+        self._ben_vegetarisch()
+        self.anbieter.menue_je_kind = {"anna": "Tagesessen Kita", "ben": "Tagesessen Kita"}
+        montag = JETZT.replace(day=7, hour=7)
+        self.dienst.jetzt_fest = montag
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})
+        self._abrufen_mit_menues(montag, [date(2026, 12, 14)])
+        self.dienst.automatik_pruefen()
+        self.assertNotIn("ben", {k for k, _, _ in self.anbieter.gesendet})  # kein Kind wird aus dem falschen Menü bestellt
+
+    def test_menuewechsel_eines_kindes_vor_dem_klick_sendet_nichts(self):
+        self.abrufen()
+        self.anbieter.vor_hook = lambda kind, tag: self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                                                  "benutzer": "anna-test", "menue": "Allergikeressen"})
+        self.bestellen(("anna", MONTAG))
+        self.assertEqual(self.anbieter.bestellt, set())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+
 class Dritte(DienstBasis):
     def test_menuewechsel_vor_dem_klick_sendet_nichts(self):
         self.abrufen()
@@ -975,6 +1056,19 @@ class Fristabfrage(DienstBasis):
     def test_unlesbares_protokoll_bedeutet_nur_keine_zusaetzliche_warnung(self):
         with patch.object(self.dienst.speicher, "frist_gemeldet", side_effect=sqlite3.OperationalError("gesperrt")):
             self.assertEqual(self.dienst.frist_gemeldet(), frozenset())
+
+    def test_uebersicht_meldet_je_tag_ob_die_hinterlegte_frist_vorbei_ist(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        ohne = self.dienst.uebersicht(MONTAG)["kinder"][0]["tage"][0]
+        self.assertEqual((ohne["frist_bestellen_vorbei"], ohne["frist_abbestellen_vorbei"]), (False, False))  # ohne hinterlegte Frist prüft MensaMax
+        status, e = self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00",
+                                                         "abbestellen_tage_vorher": 1, "abbestellen_bis": "08:00"})
+        self.assertEqual(status, HTTPStatus.OK, e)
+        tage = {t["datum"]: t for t in self.dienst.uebersicht(MONTAG)["kinder"][0]["tage"]}
+        # Jetzt Donnerstag 03.12. 07:00. Montag 07.12.: Bestellfrist Do 06:00 vorbei, Abbestellfrist Sa 08:00 nicht. Dienstag 08.12.: beide offen.
+        self.assertEqual((tage["2026-12-07"]["frist_bestellen_vorbei"], tage["2026-12-07"]["frist_abbestellen_vorbei"]), (True, False))
+        self.assertEqual((tage["2026-12-08"]["frist_bestellen_vorbei"], tage["2026-12-08"]["frist_abbestellen_vorbei"]), (False, False))
 
     def test_vorschau_kennzeichnet_abgelaufene_bestellfrist_beim_abbestellen(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", DIENSTAG)}

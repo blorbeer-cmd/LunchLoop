@@ -49,6 +49,12 @@ class Anbieter:
         self.beim_klick = None  # optional: nach dem Speichern von "gesendet", unmittelbar vor dem Klick (Kind, Tag)
         self.frist_meldung: set[tuple[str, date]] = set()  # Stornieren nur nach „Ja“ auf die Fristmeldung (trotz_frist, aus homebase)
         self.trotz: list[list[date]] = []  # trotz_frist (Tage) je Aufruf
+        self.menue_je_kind: dict[str, str] = {}  # leer: jede Menüzeile passt; sonst die einzige Zeile, die MensaMax für dieses Kind hat
+        self.menue_gesendet: dict[tuple[str, date], str] = {}  # Menüzeile, aus der gesendet wurde (Kind, Tag)
+
+    def _zeile_fehlt(self, kind: str, menue) -> bool:
+        """Wie das Portal: Hat die Seite die gewünschte Menüzeile nicht, wird nicht gelesen und nichts gesendet."""
+        return bool(self.menue_je_kind) and self.menue_je_kind.get(kind, mensamax.MENUE) != mensamax.menue_von(menue if menue is not None else mensamax.MENUE, kind)
 
     def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, start_url=None, menue=None,
                  trotz_frist=frozenset()):
@@ -60,6 +66,9 @@ class Anbieter:
             je_woche = {}
             ergebnis[konto.kind] = {"wochen": je_woche}
             for montag, tage in auftraege[konto.kind].items():
+                if self._zeile_fehlt(konto.kind, menue):
+                    je_woche[montag] = "Menüzeile im Speiseplan nicht erkennbar. Nichts gesendet."
+                    continue
                 if self.seitenfehler or konto.kind in self.seitenfehler_kinder:
                     je_woche[montag] = f"{self.seitenfehler or 'Unbekannter Seitenaufbau.'} Nichts gesendet."
                     continue
@@ -91,6 +100,7 @@ class Anbieter:
                             if self.beim_klick:
                                 self.beim_klick(konto.kind, tag)
                             self.gesendet.append((konto.kind, tag, aktion))
+                            self.menue_gesendet[(konto.kind, tag)] = mensamax.menue_von(menue if menue is not None else mensamax.MENUE, konto.kind)
                             gesendet.append(tag)
                             if self.absturz_nach_senden:
                                 raise ConnectionResetError("Verbindung abgebrochen")
@@ -118,7 +128,9 @@ class Anbieter:
     def lesen(self, konten, geheim_, wochen, kanal=None, fortschritt=None, abbruch=None, start_url=None, menue=None):
         """Ersatz für mensamax.lesen: liest den Stand dieses Anbieters."""
         self.lesen_aufrufe.append(list(wochen))
-        return {k.kind: {"wochen": {w: (self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind)) for w in wochen}}
+        self.menue_gelesen = {k.kind: mensamax.menue_von(menue if menue is not None else mensamax.MENUE, k.kind) for k in konten}
+        return {k.kind: {"wochen": {w: ("Menüzeile im Speiseplan nicht erkennbar." if self._zeile_fehlt(k.kind, menue)
+                                        else self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind)) for w in wochen}}
                 for k in konten}
 
 
