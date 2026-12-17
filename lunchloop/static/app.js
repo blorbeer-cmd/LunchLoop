@@ -325,15 +325,16 @@ async function ansichtWoche(ziel) {
 
 /* Welche Tage der Zeitraum zeigt: sichtbare Tage der nicht ausgeblendeten Wochentage; bei mehreren Wochen zusätzlich nach dem Filter
    (alle, offene, bestellte, Abweichungen vom Standardmenü). Ein Filter blendet nur aus, er ändert die Auswahl nicht. */
+/* Passt die Zelle eines Kindes zum Anzeigefilter? Auch die Sammelknöpfe und die Leiste ohne Auswahl wählen nur passende Zellen. */
+function zellePasst(kind, t) {
+  if (zustand.spanne === 1 || zustand.filter === "alle") return true;
+  if (zustand.filter === "offen") return statusEff(kind.id, t) === "nicht_bestellt";
+  if (zustand.filter === "bestellt") return t.status === "bestellt";
+  return !!bestelltesMenue(kind, t) || !!gewaehltesMenue(kind.id, t);
+}
 function tagPasst(kinder, datum) {
   if (zustand.spanne === 1 || zustand.filter === "alle") return true;
-  return kinder.some((k) => {
-    const t = k.tage.find((x) => x.datum === datum);
-    if (!kindAktiv(k.id) || !t || !tagSichtbar(t)) return false;
-    if (zustand.filter === "offen") return statusEff(k.id, t) === "nicht_bestellt";
-    if (zustand.filter === "bestellt") return t.status === "bestellt";
-    return !!bestelltesMenue(k, t) || !!gewaehltesMenue(k.id, t);
-  });
+  return kinder.some((k) => { const t = k.tage.find((x) => x.datum === datum); return kindAktiv(k.id) && t && tagSichtbar(t) && zellePasst(k, t); });
 }
 function tageImBereich(kinder, montag) {
   const alle = Array.from({length: 7 * zustand.spanne}, (_, i) => isoPlus(montag, i));
@@ -375,9 +376,11 @@ function statusWaehlen(status) {
   for (const z of zellenImBereich(() => true)) {
     if (z.dataset.status !== status) continue;
     const schluessel = z.dataset.zeile;
+    const [id, datum] = schluessel.split("|");
+    const kind = zustand.kinder.find((k) => k.id === id), t = kind && kind.tage.find((x) => x.datum === datum);
+    if (!t || !zellePasst(kind, t)) continue;
     zustand.auswahl.add(schluessel);
-    const kind = (zustand.kinder || []).find((k) => k.id === schluessel.split("|")[0]);
-    if (kind) auswahlMerken(kind);
+    auswahlMerken(kind);
     menueHinweisLoeschen(schluessel);
   }
   auswahlAktualisieren();
@@ -393,10 +396,18 @@ function kindUmschalten(kind, aktiv) {
   document.querySelector(`[data-kind-chip="${CSS.escape(kind.id)}"]`)?.focus();
 }
 
+/* Zahl der Tage je Status in einer Woche (gewählte Kinder und Wochentage) als Text für die Wochenzeile. */
+function wochenZaehlung(kinder, m) {
+  const zahl = (status) => kinder.filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => t.datum >= m && t.datum <= isoPlus(m, 6) && tagSichtbar(t) && !wochentagAus(t.datum) && statusEff(k.id, t) === status)).length;
+  return [[zahl("nicht_bestellt"), "offen"], [zahl("bestellt"), "bestellt"], [zahl("unbekannt"), "unbekannt"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
+}
+
 /* Der Zeitraum: Tage als Zeilen, Kinder als Spalten, bei mehreren Wochen mit einer Zeile je Woche. Ein Tag erscheint, wenn er für mindestens
    ein Kind sichtbar ist. Oben im selben Rahmen: blättern, Kinder, Zeitraum, Wochentage, Auswahl und die Knöpfe zum Bestellen. */
 function wochenKarte(kinder, montag) {
   zustand.kinder = kinder;
+  for (const id of [...zustand.kinderAus]) if (!kinder.some((k) => k.id === id)) zustand.kinderAus.delete(id);  // entfernte Kinder fallen aus der Wahl
+  if (kinder.length && kinder.every((k) => zustand.kinderAus.has(k.id))) zustand.kinderAus.clear();  // mindestens ein Kind bleibt gewählt
   const mehrere = zustand.spanne > 1;
   const eintrag = (kind, datum) => kind.tage.find((t) => t.datum === datum);
   const zeilen = tageImBereich(kinder, montag);
@@ -453,11 +464,10 @@ function wochenKarte(kinder, montag) {
     if (mehrere && m !== woche) {
       woche = m;
       const inWoche = (d) => d >= m && d <= isoPlus(m, 6);
-      const zahl = (status) => kinder.filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => inWoche(t.datum) && tagSichtbar(t) && !wochentagAus(t.datum) && statusEff(k.id, t) === status)).length;
-      const zaehlung = [[zahl("nicht_bestellt"), "offen"], [zahl("bestellt"), "bestellt"], [zahl("unbekannt"), "unbekannt"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
+      const zaehlung = wochenZaehlung(kinder, m);
       koerper.push(el("tr", {klasse: "wochenzeile", "data-woche": m}, el("th", {scope: "colgroup", colspan: 1 + kinder.length},
         el("div", {klasse: "wochenkopf"}, gruppenKasten((id, d) => inWoche(d), `KW ${kalenderwoche(m)}: alle Tage wählen`), el("strong", {}, "KW " + kalenderwoche(m)),
-          el("span", {klasse: "muted small"}, `${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}`), zaehlung ? el("span", {klasse: "muted small"}, "· " + zaehlung) : null))));
+          el("span", {klasse: "muted small"}, `${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}`), el("span", {klasse: "muted small", "data-zaehlung": m}, zaehlung ? "· " + zaehlung : "")))));
     }
     koerper.push(tagZeile(datum));
   }
@@ -632,13 +642,21 @@ function wochenTage(status) {
   const u = zustand.uebersicht;
   if (!u || !zustand.von) return [];
   const bis = bereichBis(zustand.von);
-  return u.kinder.filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => t.datum >= zustand.von && t.datum <= bis && !wochentagAus(t.datum) && waehlbar(t, k) && t.status === status)
+  return u.kinder.filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => t.datum >= zustand.von && t.datum <= bis && !wochentagAus(t.datum) && waehlbar(t, k) && t.status === status && zellePasst(k, t))
     .map((t) => ({kind: k, schluessel: k.id + "|" + t.datum})));
 }
 
+/* Ein Auftrag umfasst höchstens 200 Tage (Dienst). Zu viele Tage werden nie gekürzt, sondern mit einer klaren Meldung abgelehnt. */
+const MAX_TAGE_AUFTRAG = 200;
+function zuVieleTage(anzahl) {
+  fensterOeffnen("Zu viele Tage", el("p", {klasse: "meldung schlecht"}, `Es sind ${anzahl} Tage für diese Aktion gewählt, höchstens ${MAX_TAGE_AUFTRAG} je Auftrag. Es wurde nichts gesendet. Bitte weniger Tage wählen, zum Beispiel einen kürzeren Zeitraum, ein Kind oder „Nur offene“.`),
+    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")));
+}
 function aktionStarten(aktion) {
   if (!zustand.auswahl.size) {
-    for (const {kind, schluessel} of wochenTage(aktion === "bestellen" ? "nicht_bestellt" : "bestellt")) { zustand.auswahl.add(schluessel); auswahlMerken(kind); }
+    const kandidaten = wochenTage(aktion === "bestellen" ? "nicht_bestellt" : "bestellt");
+    if (kandidaten.length > MAX_TAGE_AUFTRAG) { zuVieleTage(kandidaten.length); return; }
+    for (const {kind, schluessel} of kandidaten) { zustand.auswahl.add(schluessel); auswahlMerken(kind); }
     auswahlAktualisieren();
   }
   vorschau(aktion);
@@ -651,6 +669,7 @@ function zeilenUnbekannt() {
   for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, null));
   if ($("#auswahlzahl")) auswahlAktualisieren();
   for (const zeile of document.querySelectorAll("[data-zeile]")) statusSetzen(zeile.querySelector(".status"), "unbekannt");
+  for (const z of document.querySelectorAll("[data-zaehlung]")) z.textContent = "· Stand unbekannt";  // keine Zahlen ohne gültigen Stand
   for (const q of document.querySelectorAll("[data-quadrat]")) {
     if (q.classList.contains("kein")) continue;
     q.className = "sq unbekannt"; q.title = "Stand unbekannt"; q.replaceChildren(symbol("frage"));
@@ -702,6 +721,7 @@ async function statusZeilenAktualisieren() {
     if (stand) { stand.textContent = guthabenText(kind); stand.title = guthabenStand(kind); }
   }
   zustand.unbekannt = false;  // gültiger Stand
+  for (const z of document.querySelectorAll("[data-zaehlung]")) { const text = wochenZaehlung(r.daten.kinder, z.dataset.zaehlung); z.textContent = text ? "· " + text : ""; }
   for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, r.daten.kinder));
   zustand.uebersicht = r.daten;
   if ($("#auswahlzahl")) auswahlAktualisieren();
@@ -768,7 +788,7 @@ function auswahlAktualisieren() {
     z.textContent = `${zahl} gewählt`;
     $("#auswahlsumme").textContent = Object.entries(jeKind).map(([id, n]) => `${namen[id] || id} ${n}`).join(", ");
   } else {
-    const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)));
+    const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t) && zellePasst(k, t)));
     const je = (status) => tage.filter((t) => t.status === status).length;
     z.textContent = zustand.von ? (zustand.spanne === 1 ? wochenName(zustand.von) : `${zustand.spanne} Wochen, KW ${kalenderwoche(zustand.von)}–${kalenderwoche(isoPlus(zustand.von, 7 * zustand.spanne - 7))}`) : "";
     $("#auswahlsumme").textContent = [[je("nicht_bestellt"), "nicht bestellt"], [je("bestellt"), "bestellt"], [je("unbekannt"), "unbekannt"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
@@ -965,6 +985,7 @@ async function vorschau(aktion) {
   const wunsch = aktion === "bestellen" ? "nicht_bestellt" : "bestellt";  // je Aktion nur die passenden Tage der Auswahl
   const tage = auswahlTage().filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === wunsch)
     .map((t) => { const m = aktion === "bestellen" ? zustand.menueTag[t.kind + "|" + t.datum] : null; return m ? {...t, menue: m} : t; });  // Menü je Tag nur beim Bestellen und nur, wenn gewählt
+  if (tage.length > MAX_TAGE_AUFTRAG) { zuVieleTage(tage.length); return; }
   if (!tage.length) { fensterOeffnen("Nichts gewählt", el("p", {}, aktion === "bestellen" ? "Unter den gewählten Tagen ist keiner noch nicht bestellt." : "Unter den gewählten Tagen ist keiner bestellt.")); return; }
   const konten = Object.fromEntries(Object.entries(zustand.auswahlKonto).filter(([id]) => tage.some((t) => t.kind === id)));
   const r = await api("POST", "vorschau", {aktion, tage, konten});  // der Dienst prüft die beim Ankreuzen gemerkte Zuordnung
