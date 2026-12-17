@@ -181,9 +181,9 @@ def handler_bauen(app: Anwendung):
                 if muster == ("GET", "status"):
                     return antwort(HTTPStatus.OK, dienst.status())
                 if muster == ("GET", "uebersicht"):
-                    wochen = _ganzzahl(abfrage.get("wochen", ["1"])[0], 1, 8)
+                    wochen = _ganzzahl(abfrage.get("wochen", ["1"])[0], 1, 12)
                     if wochen is None:
-                        return fehler(HTTPStatus.BAD_REQUEST, "Bitte 1 bis 8 Wochen angeben.")
+                        return fehler(HTTPStatus.BAD_REQUEST, "Bitte 1 bis 12 Wochen angeben.")
                     angegeben = abfrage.get("von", [None])[0]
                     if angegeben is None:
                         von = regeln.lokal(dienst.jetzt()).date()
