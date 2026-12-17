@@ -47,7 +47,10 @@ Zustimmung des Nutzers.
 - Prüfbefehl: `bash scripts/qa.sh` (Markdown, YAML, Review-Skills, Python-Tests, Secret-Scan). Die
   Python-Tests einschließlich der Browsertests laufen mit `python -m unittest discover -s tests -t .`; sie brauchen
   `requirements.txt` und Microsoft Edge (lokal ersatzweise ein Chromium über `LUNCHLOOP_TEST_BROWSER`; ohne Browser werden
-  die Browsertests übersprungen, in der CI sind sie Pflicht).
+  die Browsertests übersprungen, in der CI sind sie Pflicht). Der Prüfbefehl lässt sie in drei gleichzeitigen Teilen laufen
+  (`tests/teilen.py`, `QA_TEILE`; mit `QA_TEILE=1` nacheinander).
+- Die Klick- und Testportal-Tests verkürzen die MensaMax-Zeitlimits (`ZEITLIMIT_MS`, `NACH_KLICK_SEKUNDEN`) auf wenige
+  Sekunden, weil die Testseiten sofort antworten. Im Betrieb gelten die vollen Werte.
 - Mensahaus wird in Tests immer simuliert (erfundene lokale Seiten und `Anbieter`-Simulator, aus homebase übernommen). Keine
   echten Konten, keine Netzwerkzugriffe auf Mensahaus; die Tests des Testportals sperren jede andere Adresse.
 - Jede geänderte fachliche Regel bekommt einen Test mit erfundenen Daten für zwei Kinder,

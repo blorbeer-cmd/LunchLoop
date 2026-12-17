@@ -82,8 +82,28 @@ fi
 if [ ! -d tests ]; then
   echo "Noch keine Tests (Ordner tests/ fehlt)."
 elif [ -n "$PY" ]; then
-  if ! "$PY" -m unittest discover -s tests -t . -v; then
-    fail "Python-Tests"
+  # Die Tests laufen in QA_TEILE gleichzeitigen Teilen (tests/teilen.py, Standard 3; 1 = nacheinander wie früher).
+  # Jeder Test läuft in genau einem Teil; die Ausgaben erscheinen danach Teil für Teil.
+  QA_TEILE="${QA_TEILE:-3}"
+  if [ "$QA_TEILE" -le 1 ] 2>/dev/null; then
+    if ! "$PY" -m unittest discover -s tests -t . -v; then
+      fail "Python-Tests"
+    fi
+  else
+    teile_dir="$(mktemp -d)"
+    pids=()
+    for nummer in $(seq 1 "$QA_TEILE"); do
+      "$PY" -m tests.teilen "$nummer" "$QA_TEILE" >"$teile_dir/$nummer.log" 2>&1 &
+      pids+=("$!")
+    done
+    for nummer in $(seq 1 "$QA_TEILE"); do
+      status=0
+      wait "${pids[$((nummer - 1))]}" || status=$?
+      printf -- '--- Teil %s von %s ---\n' "$nummer" "$QA_TEILE"
+      cat "$teile_dir/$nummer.log"
+      [ "$status" -eq 0 ] || fail "Python-Tests (Teil $nummer von $QA_TEILE)"
+    done
+    rm -rf "$teile_dir"
   fi
 else
   skip "Python-Tests (Python nicht gefunden)"
