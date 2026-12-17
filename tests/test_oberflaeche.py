@@ -1584,6 +1584,50 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_label("Alle angezeigten Tage wählen").check()
         self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-07", "ben|2026-12-07"])
 
+    def test_tag_mit_gewaehltem_alternativmenue_zaehlt_ohne_auswahl_als_offen(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+        self.anbieter.ohne_standard = {MONTAG}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
+        self.menue_uebernehmen(seite, "Allergikeressen")
+        seite.locator('[id="w-anna|2026-12-07"]').uncheck()  # Menü bleibt gewählt, der Tag ist nicht angekreuzt
+        for tag in ("di", "mi", "do", "fr"):
+            seite.locator(f'[data-wochentag="{tag}"]').uncheck()  # nur der Montag bleibt sichtbar
+        zahl_preis = lambda: re.search(r"(\d+) .*?· ([\d,]+ €)", seite.locator("#bestellen").text_content()).groups()
+        ohne_auswahl = zahl_preis()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), [])
+        self.assertFalse(seite.locator("#bestellen").is_disabled())  # der offene Tag zählt auch ohne Haken
+        seite.locator("#bestellen").click()
+        seite.locator("#bestaetigen").wait_for()
+        ohne_vorschau = seite.locator("dialog[open]").text_content()
+        seite.get_by_role("button", name="Abbrechen").click()
+        seite.locator("#alle-offenen").click()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])
+        self.assertEqual(zahl_preis(), ohne_auswahl)  # gleiche Zahl und gleicher Preis
+        self.assertEqual(ohne_auswahl, ("1", "4,20 €"))
+        seite.locator("#bestellen").click()
+        seite.locator("#bestaetigen").wait_for()
+        self.assertEqual(seite.locator("dialog[open]").text_content(), ohne_vorschau)  # gleiche Vorschau mit Menü und Preis
+        self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
+        self.assertIn("4,20", ohne_vorschau)
+
+    def test_menuewahl_ohne_standardangebot_folgt_dem_anzeigefilter_je_zelle(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+        self.anbieter.ohne_standard = {MONTAG}  # beide Kinder haben am Montag nur die Alternativmenüs
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.anbieter.bestellt_menue = {("anna", MONTAG): "Allergikeressen"}  # Anna hat eine Alternative bestellt, Ben nicht
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.get_by_role("radio", name="Nur bestellte").check()
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"]').count(), 1)
+        ben = seite.locator('[data-zeile="ben|2026-12-07"]')
+        self.assertEqual(ben.get_attribute("data-gefiltert"), "1")
+        self.assertEqual(seite.locator('[data-menue-wahl="ben|2026-12-07"]').count(), 0)  # kein Menüknopf für ein ausgeblendetes Kind
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))  # der Statusabgleich baut die Ansicht nicht neu auf
+        self.assertEqual(seite.locator('[data-menue-wahl="ben|2026-12-07"]').count(), 0)
+
     def test_abruf_startet_nicht_wenn_nur_vergangene_wochen_sichtbar_sind(self):
         self.kinder_anlegen()
         seite = self.seite("pc", woche=None)
