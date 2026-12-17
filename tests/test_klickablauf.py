@@ -32,6 +32,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.zeilen_bestellt: dict[str, set[date]] = {}  # je weiterer Menüzeile die bestellten Tage
         self.ablehnen: set[date] = set()
         self.gesperrt: set[date] = set()
+        self.fremde_zellen: set[tuple[str, date]] = set()  # (weitere Menüzeile, Tag) mit unbekannter Markierung (Klasse tdWarnung)
         self.fremde_klasse: set[date] = set()  # Zelle des Menüs des Portals mit unbekannter Markierung (Klasse tdWarnung)
         self.ohne_knopf: set[date] = set()
         self.titel_bestellt = "Stornieren"  # Aufschrift der Aktion an einem bestellten Tag
@@ -173,7 +174,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
                 tag = self.start + timedelta(days=i)
                 bestellt = tag in self.zeilen_bestellt.get(name, ())
                 aufruf = "showBitteWarten();addMenu(this)" if self.wie_mensamax else "klick(this)"
-                zellen += (f'<td id="td{tag:%Y%m%d}_{nr * 10 + i + 1}" class="speiseplan-menue{" tdSelected" if bestellt else ""}"><table>'
+                zellen += (f'<td id="td{tag:%Y%m%d}_{nr * 10 + i + 1}" class="speiseplan-menue{" tdSelected" if bestellt else ""}{" tdWarnung" if (name, tag) in self.fremde_zellen else ""}"><table>'
                            f'<tr><td title="{self.titel_bestellt if bestellt else "Bestellen"}" onclick="{aufruf}">Auswählen</td></tr>'
                            f'<tr><td><ul><li>{gericht}</li></ul></td></tr></table>'
                            f'<span class="menue-preis">{preis // 100},{preis % 100:02d} €</span></td>')
@@ -371,6 +372,19 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
         self.assertIn("unklar", ergebnis["tage"][MONTAG]["grund"])
         self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "bestaetigt")  # der Nachbartag ist davon nicht betroffen
+        self.assertEqual(portal.klicks, ["td20261208_2"])
+        self.assertEqual(portal.zeilen_bestellt, {})
+
+    def test_unbekannte_markierung_in_einer_dritten_menuezeile_sendet_nichts(self):
+        # Review PR #17: Standardmenü und gewähltes Menü sehen ungewählt aus, die Zelle einer dritten Zeile hat aber eine unbekannte
+        # Markierung: Eine bestehende Bestellung dort lässt sich nicht ausschließen, also wird an diesem Tag nichts gesendet.
+        portal = self.portal_mit_menues()
+        portal.fremde_zellen = {("Allergikeressen", MONTAG)}
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 360, DIENSTAG: 380}, menues={MONTAG: "Vegetarische Alternative"})
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("unklar", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "bestaetigt")
         self.assertEqual(portal.klicks, ["td20261208_2"])
         self.assertEqual(portal.zeilen_bestellt, {})
 

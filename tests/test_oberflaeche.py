@@ -606,6 +606,25 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').first.text_content(), "Tagesessen Kita")
         self.assertIn("(15,20", seite.locator("#bestaetigen").text_content())  # 4 × 3,80 € wie in der Zeitraumwahl
 
+    def test_zeitraum_rechnet_schon_gewaehlte_tagesmenues_mit_ihrem_preis(self):
+        # Review PR #17: Der Vorabpreis des Zeitraums gilt für dieselben Menüs wie die folgende Vorschau.
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
+        self.menue_uebernehmen(seite, "Allergikeressen")  # Anna, Montag: 4,20 €, schon angekreuzt
+        seite.locator("#mehrere-wochen").click()
+        seite.locator("#zr-von").fill("2026-12-07")
+        seite.locator("#zr-bis").fill("2026-12-07")
+        seite.locator("#zr-bis").dispatch_event("change")
+        seite.get_by_text("2 Tage werden gewählt").wait_for()
+        self.assertIn("(8,00", seite.locator("#seitenleiste").text_content())  # 4,20 € Allergikeressen + 3,80 € Standardmenü
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("2 gewählt").wait_for()
+        seite.locator("#bestellen").click()
+        seite.locator("#bestaetigen").wait_for()
+        self.assertIn("(8,00", seite.locator("#bestaetigen").text_content())  # dieselbe Summe wie in der Vorschau
+
     def test_zeitraum_ueber_mehr_wochen_zeigt_und_zaehlt_alle_gewaehlten_tage(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
