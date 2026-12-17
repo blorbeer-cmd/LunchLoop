@@ -24,7 +24,7 @@
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
   --radius-s: 8px; --radius-m: 14px;
   --touch: 44px; --knopf: 40px;
-  --space-6: 32px; --seitenleiste: 216px; --tabbar: 64px;
+  --sq-rand: light-dark(#c9c5bb, #6a6c82); --space-6: 32px; --seitenleiste: 216px; --tabbar: 64px;
   --sky: light-dark(#dcecf3, #1f3a46); --sky-ink: light-dark(#1f5268, #b5e0f2);
   --schatten: light-dark(rgb(30 30 50 / 7%), rgb(0 0 0 / 35%));
 }
@@ -119,7 +119,6 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .wochenwahl button:hover { background: var(--lilac); }
 .wochenwahl-mitte { display: grid; place-items: center; align-content: center; padding: 0 var(--space-4); min-width: 11rem; border-inline: 1px solid var(--edge); line-height: 1.15; text-align: center; }
 .wochenwahl-mitte span { font-size: 0.75rem; color: var(--muted-ink); }
-.wochenzahl select { min-height: var(--touch); padding: 0 var(--space-2); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); }
 
 .aufgaben { background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
 .aufgabe { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--edge); }
@@ -129,10 +128,7 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .aufgabe-symbol.frage, .aufgabe-symbol.hinweis { background: var(--apricot); color: var(--alert); }
 .aufgabe-text { display: grid; min-width: 0; }
 .aufgabe-knoepfe { margin-left: auto; display: flex; gap: var(--space-2); }
-.aufgaben.erledigt { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); color: var(--pine); background: var(--mint); border-color: transparent; }
 
-.kinderleiste { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.kindmarke { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1); border: 1px solid var(--edge); border-radius: 999px; background: var(--sheet); }
 .kuerzel { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-weight: 700; font-size: 0.75rem; flex: none; }
 .farbe-0 { background: var(--lilac); color: var(--plum); }
 .farbe-1 { background: var(--sky); color: var(--sky-ink); }
@@ -140,7 +136,7 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .farbe-3 { background: var(--apricot); color: var(--alert); }
 
 .woche { display: grid; gap: var(--space-2); }
-.woche-kopf { display: flex; align-items: baseline; gap: var(--space-3); margin-top: var(--space-2); }
+.woche-kopf { display: flex; align-items: center; gap: var(--space-3); }
 .tafel-rahmen { overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
 .tafel-leer { padding: var(--space-3) 0; }
 table { border-collapse: collapse; width: 100%; }
@@ -158,10 +154,40 @@ td, th { text-align: left; padding: var(--space-2); border-top: 1px solid var(--
 .zelle { cursor: pointer; }
 .zelle.leer { cursor: default; text-align: left; }
 .zelle.gewaehlt { background: var(--lilac); box-shadow: inset 0 0 0 2px var(--plum); }
+.zelle.gewaehlt[data-status="bestellt"] { background: var(--rose); box-shadow: inset 0 0 0 2px var(--berry); }
+.zelle.fest { cursor: default; }
+.zellkind { display: none; }
+.frist { display: inline-flex; align-items: center; gap: var(--space-1); }
+.frist .symbol { width: 13px; height: 13px; }
+.guthaben { display: block; }
 .tag-wahl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--touch); cursor: pointer; }
 .tag-wahl input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--plum); }
 .gericht-zelle { flex-basis: 100%; padding-left: calc(1.25rem + var(--space-3)); }
 tr.gleich .gericht-zelle { display: none; }
+
+/* Übersicht der nächsten Wochen: ein Block je Woche, ein Quadrat je Tag und Kind. */
+.wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: var(--space-3); }
+.wochenblock { display: grid; gap: var(--space-2); text-align: left; padding: var(--space-2) var(--space-3); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; min-height: var(--touch); }
+.wochenblock:hover { border-color: var(--field-edge); }
+.wochenblock.zeigt { border-color: var(--plum); box-shadow: 0 0 0 2px var(--plum); background: var(--lilac); }
+.block-kopf { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
+.quadrate { display: flex; gap: 4px; align-items: center; }
+.kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
+.sq { flex: 1; min-width: 0; height: 28px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
+.sq .symbol { width: 13px; height: 13px; stroke-width: 3; }
+.sq.bestellt { background: var(--mint); color: var(--pine); box-shadow: none; }
+.sq.unbekannt { background: var(--apricot); color: var(--alert); box-shadow: none; }
+.sq.kein { background: transparent; color: var(--muted-ink); box-shadow: none; }
+.sq.vorbei { opacity: 0.55; }
+.sq.heute::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--ink); border-radius: 8px; }
+.sq.gewaehlt { box-shadow: 0 0 0 2px var(--plum); }
+.sq.bestellt.gewaehlt { box-shadow: 0 0 0 2px var(--berry); }
+.legende { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.legenden-punkt { display: inline-flex; align-items: center; gap: var(--space-2); }
+.legenden-punkt .sq { flex: none; width: 22px; height: 22px; }
+.ueberblick, .voraus { display: grid; gap: var(--space-2); }
+.voraus-karte { display: flex; align-items: center; gap: var(--space-4); }
+.voraus-karte .knopf { margin-left: auto; }
 
 .auswahlleiste { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); margin: 0 calc(-1 * var(--space-2)); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); box-shadow: 0 -6px 20px var(--schatten); }
 .auswahlleiste.aktiv { border-color: var(--plum); }
@@ -180,14 +206,25 @@ tr.gleich .gericht-zelle { display: none; }
   #abrufstand { flex-basis: 100%; order: 3; }
   .auswahlleiste { bottom: calc(var(--tabbar) + var(--space-2)); margin: 0; }
   .aufgabe { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-  .aufgabe-text { flex: 1; }
-  .aufgabe-knoepfe { margin-left: calc(36px + var(--space-3)); }
+  .aufgabe-text { flex: 1 1 10rem; min-width: 0; }
+  .aufgabe-knoepfe { flex-basis: 100%; margin-left: calc(36px + var(--space-3)); }
 }
 @media (max-width: 560px) {
-  .tafel th, .tafel td { padding: var(--space-2); }
-  .tafel thead th:first-child { width: 28%; }
+  .tafel, .tafel tbody { display: block; }
+  .tafel thead tr, .tafel tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--edge); }
+  .tafel thead tr { border-top: 0; background: var(--paper); }
+  .tafel th, .tafel td { padding: 0; border: 0; }
+  .tafel thead .tagspalte { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tafel tbody .tagkopf { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); margin-bottom: var(--space-1); }
+  .tafel td { border: 1px solid var(--edge); border-radius: var(--radius-s); padding: var(--space-2); }
+  .tafel td.zelle.leer { border-style: dashed; }
+  .zellkind { display: inline-grid; width: 22px; height: 22px; font-size: 0.6875rem; }
   .spaltenkopf { flex-wrap: wrap; gap: 0 var(--space-2); }
-  .spaltenkopf .verweis { margin-left: 0; padding-left: 0; }
+  .spaltenkopf .verweis { margin-left: 0; padding-left: 0; flex-basis: 100%; text-align: left; }
+  .wochenbloecke { grid-template-columns: repeat(2, 1fr); }
+  .block-kopf { flex-direction: column; gap: 0; }
+  .voraus-karte { flex-wrap: wrap; }
+  .voraus-karte .knopf { margin-left: 0; width: 100%; }
   .gericht-zelle { padding-left: 0; }
   .auswahl-knoepfe { margin-left: 0; width: 100%; flex-wrap: nowrap; }
   .auswahl-knoepfe .knopf { flex: 1; padding: 0 var(--space-2); }
@@ -221,3 +258,4 @@ dialog.seitenleiste[open] { margin: 0 0 0 auto; height: 100vh; max-height: 100vh
 #auto-wochen, #auto-preis { max-width: 14rem; }
 .ohneverbindung .status { font-style: italic; }  /* volle Deckkraft: der Text braucht 4,5:1 */
 details.karte summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; }
+.knopf.abbestellen { color: var(--berry); border-color: var(--berry); }

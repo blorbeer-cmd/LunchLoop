@@ -53,13 +53,25 @@ class Oberflaeche(unittest.TestCase):
                                         "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
 
-    def seite(self, breite):
+    def seite(self, breite, woche="2026-12-07"):
+        """Öffnet die Oberfläche; die meisten Tests arbeiten mit der Woche ab Montag 07.12. (woche=None: es bleibt bei der aktuellen Woche)."""
         kontext = self.browser.new_context(viewport=BREITEN[breite])
         self.addCleanup(kontext.close)
         seite = kontext.new_page()
         seite.set_default_timeout(8000)
         seite.goto(self.app.startadresse())
+        if woche:
+            self.zur_woche(seite, woche)
         return seite
+
+    def zur_woche(self, seite, woche="2026-12-07"):
+        """Öffnet eine Woche über die Übersicht (wie ein Klick darauf). Ohne Kind gibt es keine Wochen: dann bleibt alles stehen."""
+        try:
+            seite.locator(f'[data-montag="{woche}"]').wait_for(timeout=2500)
+        except Exception:
+            return
+        seite.locator(f'[data-montag="{woche}"]').click()
+        seite.locator(f'[data-montag="{woche}"][aria-current="true"]').wait_for()
 
     def kein_seitwaerts_scrollen(self, seite):
         self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
@@ -110,7 +122,7 @@ class Oberflaeche(unittest.TestCase):
                 seite.locator('[id="w-anna|2026-12-07"]').check()
                 seite.locator('[id="w-ben|2026-12-08"]').check()
                 self.kein_seitwaerts_scrollen(seite)
-                seite.get_by_role("button", name="Auswahl bestellen").click()
+                seite.locator("#bestellen").click()
                 seite.get_by_role("button", name="2 Essen bestellen").wait_for()
                 self.assertEqual(self.anbieter.gesendet, [])  # Vorschau sendet nichts
                 seite.get_by_role("button", name="2 Essen bestellen").click()
@@ -147,7 +159,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("handy")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.locator("#bestellen").click()
         seite.get_by_role("button", name="Abbrechen").click()
         self.assertEqual(self.anbieter.gesendet, [])
 
@@ -156,10 +168,80 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.locator("#abbestellen").click()
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
+
+    def test_gemischte_auswahl_bestellt_und_bestellt_ab_je_mit_eigener_zahl(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()  # bestellt: zum Abbestellen
+        seite.locator('[id="w-ben|2026-12-07"]').check()  # nicht bestellt: zum Bestellen
+        self.assertIn("1 bestellen", seite.locator("#bestellen").get_attribute("aria-label"))
+        self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
+        seite.locator("#bestellen").click()
+        seite.get_by_role("button", name="1 Essen bestellen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("ben", MONTAG)})  # Anna blieb unberührt
+        seite.get_by_role("button", name="Schließen", exact=True).click()
+        seite.locator("#abbestellen").wait_for()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])  # die Auswahl zum Abbestellen bleibt stehen
+        self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
+        expect(seite.locator("#bestellen")).to_be_disabled()
+
+    def test_einzelner_bestellter_tag_laesst_sich_abbestellen(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.locator('[id="w-anna|2026-12-08"]').check()
+        seite.locator("#abbestellen").click()
+        seite.get_by_role("button", name="1 Essen abbestellen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
+
+    def test_leiste_ohne_auswahl_bestellt_nur_ab_was_in_der_woche_bestellt_ist(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        self.assertIn("2 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
+        seite.locator("#abbestellen").click()
+        seite.get_by_role("button", name="2 Essen abbestellen").wait_for()
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("ben", MONTAG)})  # die Vorschau sendet nichts
+
+    def test_tag_nach_ablauf_der_frist_ist_gesperrt_und_bleibt_aus_offene_waehlen(self):
+        self.kinder_anlegen()
+        status, e = self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00"})  # Montag 07.12.: Frist Do 06:00 vorbei
+        self.assertEqual(status, 200, e)
+        seite = self.seite("pc")
+        zeile = seite.locator('[data-zeile="anna|2026-12-07"]')
+        zeile.wait_for()
+        self.assertEqual(seite.locator('[id="w-anna|2026-12-07"]').count(), 0)  # nicht wählbar
+        expect(zeile).to_contain_text("Frist vorbei")
+        self.assertEqual(seite.locator('[id="w-anna|2026-12-08"]').count(), 1)  # Dienstag ist noch offen
+        seite.get_by_role("button", name="Anna: alle offenen Tage dieser Woche wählen").click()
+        auswahl = seite.evaluate("[...zustand.auswahl]")
+        self.assertNotIn("anna|2026-12-07", auswahl)
+        self.assertIn("anna|2026-12-08", auswahl)
+
+    def test_uebersicht_springt_in_die_woche_und_zeigt_gewaehlte_tage_anderer_wochen(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                seite.locator('[id="w-anna|2026-12-08"]').check()
+                seite.locator('[data-montag="2026-12-14"]').click()
+                seite.locator('[data-zeile="anna|2026-12-14"]').wait_for()
+                self.assertEqual(seite.locator('[data-montag="2026-12-14"]').get_attribute("aria-current"), "true")
+                self.assertEqual(seite.locator('[data-zeile="anna|2026-12-08"]').count(), 0)  # eine andere Woche
+                self.assertIn("1 gewählt", seite.locator("#auswahlzahl").text_content())  # die Auswahl bleibt über Wochen bestehen
+                self.assertEqual(seite.locator('[data-quadrat="anna|2026-12-08"]').get_attribute("class").count("gewaehlt"), 1)
+                self.assertIn("Bestellt", seite.locator('[data-quadrat="anna|2026-12-07"]').get_attribute("title"))  # Status auch als Text
+                seite.get_by_role("button", name="Eine Woche zurück").click()
+                seite.locator('[data-zeile="anna|2026-12-08"]').wait_for()
+                self.kein_seitwaerts_scrollen(seite)
 
     def test_geaenderte_seite_zeigt_pause_und_sperrt_bestellen(self):
         self.kinder_anlegen()
@@ -167,7 +249,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("handy")
         seite.get_by_text("Mensahaus hat seine Seite geändert").wait_for()
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.locator("#bestellen").click()
         self.assertTrue(seite.get_by_role("button", name="1 Essen bestellen").is_disabled())
         self.assertEqual(self.anbieter.gesendet, [])
 
@@ -214,50 +296,111 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#darstellung").select_option("system")
         self.assertIsNone(seite.evaluate("document.documentElement.dataset.theme"))
 
+    def test_zeitraum_nur_fuer_ein_kind_nennt_vorher_die_wirkung(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator("#mehrere-wochen").click()
+        seite.locator("#zr-von").fill("2026-12-07")
+        seite.locator("#zr-bis").fill("2026-12-08")
+        seite.locator("#zr-bis").dispatch_event("change")
+        seite.get_by_text("4 Tage werden gewählt").wait_for()  # die Wirkung steht vor dem Klick da
+        seite.locator("#seitenleiste").get_by_label("Ben", exact=True).uncheck()
+        seite.get_by_text("2 Tage werden gewählt").wait_for()
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("2 gewählt").wait_for()
+        self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-07", "anna|2026-12-08"])
+
+    def test_offene_waehlen_nimmt_nur_nicht_bestellte_tage_des_kindes(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("button", name="Anna: alle offenen Tage dieser Woche wählen").last.click()
+        auswahl = seite.evaluate("[...zustand.auswahl]")
+        self.assertTrue(auswahl)
+        self.assertNotIn("anna|2026-12-07", auswahl)  # schon bestellt: nicht gewählt
+        self.assertTrue(all(a.startswith("anna|") for a in auswahl))  # Ben bleibt unberührt
+        self.assertEqual(seite.locator("#auswahlzahl").text_content(), f"{len(auswahl)} gewählt")
+
+    def test_leiste_ohne_auswahl_meint_die_offenen_tage_der_woche_und_zeigt_zuerst_die_vorschau(self):
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                self.assertIn("offene bestellen", seite.locator("#bestellen").get_attribute("aria-label"))
+                self.assertTrue(seite.locator("#abbestellen").is_disabled())  # nichts bestellt: es gibt nichts abzubestellen
+                seite.locator("#bestellen").click()
+                seite.locator("#bestaetigen").wait_for()  # die Vorschau steht, gesendet ist nichts
+                self.assertEqual(self.anbieter.gesendet, [])
+                woche = {s for s in seite.evaluate("[...zustand.auswahl]")}
+                self.assertEqual({s.split("|")[1] for s in woche}, {"2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"} & {s.split("|")[1] for s in woche})
+                self.assertTrue(all("2026-12-07" <= s.split("|")[1] <= "2026-12-13" for s in woche))  # nur die angezeigte Woche
+                self.assertEqual(self.anbieter.bestellt, set())
+                self.kein_seitwaerts_scrollen(seite)
+
+    def test_aufgaben_verschwinden_ohne_gueltigen_stand(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-zeile="anna|2026-12-07"] .status').wait_for()
+        self.assertGreater(seite.locator("[data-quadrat].nicht_bestellt").count(), 0)
+        seite.route("**/api/status", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+        seite.evaluate("statusLaden().then((ok) => ok || zeilenUnbekannt())")
+        seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
+        self.assertEqual(seite.locator("[data-quadrat].nicht_bestellt").count(), 0)  # auch die Übersicht sagt dann nie „nicht bestellt“
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
+
+    def test_automatik_zeigt_ohne_pause_kein_null(self):
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Automatik").click()
+        seite.locator("#auto-speichern").wait_for()
+        self.assertNotIn("null", seite.locator("#inhalt").inner_text())
+
     def test_zeitraum_kreuzt_alle_kinder_an(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#mehrere-wochen").click()
         seite.locator("#zr-von").fill("2026-12-07")
         seite.locator("#zr-bis").fill("2026-12-08")
         seite.locator("#zr-waehlen").click()
-        seite.get_by_text("4 Tag(e) gewählt").wait_for()
+        seite.get_by_text("4 gewählt").wait_for()
 
     def test_zeitraum_ueber_mehr_wochen_zeigt_und_zaehlt_alle_gewaehlten_tage(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#mehrere-wochen").click()
         seite.locator("#zr-von").fill("2026-12-07")
         seite.locator("#zr-bis").fill("2026-12-28")
         seite.locator("#zr-waehlen").click()
-        seite.get_by_text("32 Tag(e) gewählt").wait_for()
+        seite.get_by_text("32 gewählt").wait_for()
+        seite.locator('[data-montag="2026-12-28"]').click()  # die letzte Woche aus der Übersicht öffnen
+        seite.locator('[data-montag="2026-12-28"][aria-current="true"]').wait_for()
+        seite.locator('[id="w-anna|2026-12-28"]').wait_for()
         self.assertTrue(seite.locator('[id="w-anna|2026-12-28"]').is_checked())  # auch die letzte Woche ist sichtbar und einzeln änderbar
         seite.locator('[id="w-anna|2026-12-28"]').uncheck()
-        seite.get_by_text("31 Tag(e) gewählt").wait_for()
+        seite.get_by_text("31 gewählt").wait_for()
         seite.get_by_text("Gewählte Tage ansehen (31)").click()
         seite.get_by_role("button", name="Anna Mo., 14.12. abwählen").click()
-        seite.get_by_text("30 Tag(e) gewählt").wait_for()
+        seite.get_by_text("30 gewählt").wait_for()
 
     def test_zu_langer_zeitraum_wird_abgelehnt_nicht_gekuerzt(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
-        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#mehrere-wochen").click()
         seite.locator("#zr-von").fill("2026-12-07")
         seite.locator("#zr-bis").fill("2027-03-01")
         seite.locator("#zr-waehlen").click()
         seite.get_by_text("höchstens 8 Wochen").wait_for()
-        self.assertEqual(seite.locator("#auswahlzahl").text_content(), "0 Tag(e) gewählt")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
 
     def test_statuszeilen_werden_auch_bei_offenem_zeitraumformular_aktualisiert(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#mehrere-wochen").click()
         seite.locator("#zr-von").focus()
         status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
         self.assertEqual(status.text_content(), "Nicht bestellt")
         self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)  # Stand ist nun zu alt: „Stand unbekannt“
         seite.evaluate("statusZeilenAktualisieren()")
-        seite.get_by_text("Stand unbekannt").first.wait_for()
+        seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         self.assertEqual(status.text_content(), "Stand unbekannt")
         self.assertTrue(seite.evaluate("document.activeElement.id === 'zr-von'"))  # Fokus und Formular bleiben
 
@@ -293,12 +436,10 @@ class Oberflaeche(unittest.TestCase):
     def test_abruf_wird_auf_abrufbare_wochen_begrenzt_und_angezeigt(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.locator("#wochenzahl").select_option("4")
-        seite.evaluate("neuLaden()")  # wartet, bis der Neuaufbau der Ansicht durch ist (sonst setzt er „von“ danach zurück)
         anfragen = []
         seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
         self.assertEqual(seite.evaluate("zustand.status.abrufbar_bis"), "2027-01-25")  # letzte abrufbare Woche laut Dienst
-        seite.evaluate("zustand.von = '2027-01-11'")  # ab hier nur noch 3 Wochen abrufbar
+        seite.evaluate("zustand.von = '2027-01-11'")  # ab hier nur noch 3 von 4 Wochen abrufbar (das Fenster beginnt in der angezeigten Woche)
         seite.locator("#abrufen").click()
         seite.get_by_text("nur 3 von 4 angezeigten Wochen").first.wait_for()
         self.assertTrue(anfragen and json.loads(anfragen[0])["wochen"] == 3)
@@ -321,13 +462,13 @@ class Oberflaeche(unittest.TestCase):
     def test_ladefehler_der_uebersicht_macht_zeilen_unbekannt_und_haelt_den_fokus(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#mehrere-wochen").click()
         seite.locator("#zr-von").focus()
         status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
         self.assertEqual(status.text_content(), "Nicht bestellt")
         seite.route("**/api/uebersicht*", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
         seite.evaluate("statusZeilenAktualisieren()")
-        seite.get_by_text("Stand unbekannt").first.wait_for()
+        seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         self.assertEqual(status.text_content(), "Stand unbekannt")
         self.assertTrue(seite.evaluate("document.activeElement.id === 'zr-von'"))
 
@@ -382,7 +523,8 @@ class Oberflaeche(unittest.TestCase):
 
     def test_guthabenstand_gehoert_zum_betrag_nicht_zu_den_sichtbaren_wochen(self):
         seite = self.seite("pc")
-        text = seite.evaluate("guthabenText({guthaben_cent: 1234, guthaben_abgerufen: '2026-12-03T07:00', tage: []})")
+        kind = "{guthaben_cent: 1234, guthaben_abgerufen: '2026-12-03T07:00', tage: []}"
+        text = seite.evaluate(f"guthabenText({kind}) + ' ' + guthabenStand({kind})")  # der Stand steht im Tooltip des Betrags
         self.assertIn("12,34 €", text)
         self.assertIn("Stand", text)
         self.assertNotIn("noch nicht abgerufen", text)
@@ -415,7 +557,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(status.text_content(), "Nicht bestellt")
         with patch.object(abruf, "playwright_pruefen", side_effect=abruf.AbrufFehler("Browser fehlt.")):
             seite.locator("#abrufen").click()
-            seite.get_by_text("Stand unbekannt").first.wait_for()
+            seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         self.assertEqual(status.text_content(), "Stand unbekannt")
 
     def test_statusfehler_laesst_beim_ansichtswechsel_keine_alten_zeilen_aufleben(self):
@@ -433,7 +575,7 @@ class Oberflaeche(unittest.TestCase):
     def test_zeitraum_laesst_eingaben_bei_einem_fehler_zur_korrektur_stehen(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#mehrere-wochen").click()
         seite.locator("#zr-von").fill("2026-12-10")
         seite.locator("#zr-bis").fill("2026-12-08")
         seite.locator("#zeitraum input[type=checkbox]").first.uncheck()
@@ -463,9 +605,9 @@ class Oberflaeche(unittest.TestCase):
         seite.route("**/api/abruf", lambda route: route.fulfill(status=409, body=json.dumps({"fehler": "Nein."}), content_type="application/json"))
         seite.route("**/api/status", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
         seite.locator("#abrufen").click()
-        seite.get_by_text("Stand unbekannt").first.wait_for()
+        seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         self.assertEqual(status.text_content(), "Stand unbekannt")
-        self.assertEqual(seite.evaluate("getComputedStyle(document.querySelector('.tag .status')).opacity"), "1")
+        self.assertEqual(seite.evaluate("getComputedStyle(document.querySelector('.zelle .status')).opacity"), "1")
 
     def test_essensstand_wird_beim_schliessen_der_vorschau_aktualisiert(self):
         self.kinder_anlegen()
@@ -476,7 +618,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name="1 Essen bestellen").wait_for()
         self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)  # der Abrufstand läuft ab, während der Dialog offen ist
         seite.get_by_role("button", name="Abbrechen").click()
-        seite.get_by_text("Stand unbekannt").first.wait_for()
+        seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         self.assertEqual(status.text_content(), "Stand unbekannt")
 
     def test_spaete_alte_antwort_ueberschreibt_keinen_neueren_stand(self):
@@ -501,7 +643,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(gehalten)
         self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)  # neuerer Stand: „Stand unbekannt“
         seite.evaluate("statusZeilenAktualisieren()")
-        seite.get_by_text("Stand unbekannt").first.wait_for()
+        seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         route, antwort = gehalten[0]
         route.fulfill(response=antwort)
         seite.evaluate("window.erste")
@@ -549,7 +691,7 @@ class Oberflaeche(unittest.TestCase):
     def test_zeitraum_ausserhalb_der_grenzen_bleibt_korrigierbar(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#mehrere-wochen").click()
         seite.locator("#zr-von").fill("2019-12-03")
         seite.locator("#zr-bis").fill("2019-12-05")
         seite.locator("#zr-waehlen").click()
@@ -562,7 +704,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("handy")
         box = seite.locator('[data-zeile="anna|2026-12-07"] .tag-wahl').bounding_box()
         self.assertGreaterEqual(box["height"], 44)
-        seite.locator('[data-zeile="anna|2026-12-07"] .datum').click()  # ein Tipp auf das Datum wählt den Tag
+        seite.locator('[data-zeile="anna|2026-12-07"] .status').click()  # ein Tipp auf den Status in der Zelle wählt den Tag
         self.assertTrue(seite.locator('[id="w-anna|2026-12-07"]').is_checked())
 
     def test_wochenwechsel_rechnet_mit_kalenderdaten_in_jeder_zeitzone(self):
@@ -574,10 +716,10 @@ class Oberflaeche(unittest.TestCase):
         seite.goto(self.app.startadresse())
         seite.locator("#abrufen").wait_for()
         seite.evaluate("zustand.von = '2026-11-30'")
-        seite.evaluate("woche(7)")
+        seite.evaluate("wocheSetzen(isoPlus(zustand.von, 7))")
         seite.evaluate("neuLaden()")  # den Neuaufbau abwarten, sonst überschreibt er das nächste Datum
         self.assertEqual(seite.evaluate("zustand.von"), "2026-12-07")
-        seite.evaluate("woche(-7)")
+        seite.evaluate("wocheSetzen(isoPlus(zustand.von, -7))")
         seite.evaluate("neuLaden()")
         self.assertEqual(seite.evaluate("zustand.von"), "2026-11-30")
 
@@ -611,7 +753,7 @@ class Oberflaeche(unittest.TestCase):
 
         seite.route("**/api/bestellen", antwort_geht_verloren)
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.locator("#bestellen").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for(timeout=15000)  # über den Auftragsstatus nachgelesen
         self.assertEqual(seite.get_by_text("Nichts gesendet").count(), 0)
@@ -629,7 +771,7 @@ class Oberflaeche(unittest.TestCase):
 
         seite.route("**/api/bestellen", abgeschnitten)
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.locator("#bestellen").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for(timeout=15000)
         self.assertEqual([a for a in anfragen if a == ("POST", "bestellen")], [("POST", "bestellen")])
@@ -643,7 +785,7 @@ class Oberflaeche(unittest.TestCase):
         seite.on("request", lambda a: anfragen.append(a.url.split("/api/")[-1]) if "/api/auftrag/" in a.url else None)
         seite.route("**/api/bestellen", lambda route: route.abort())  # der POST erreicht den Dienst nie
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.locator("#bestellen").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("bei LunchLoop nicht angekommen").wait_for(timeout=15000)
         self.assertEqual(seite.get_by_text("Nicht erneut bestellen").count(), 0)
@@ -657,7 +799,7 @@ class Oberflaeche(unittest.TestCase):
         seite.route("**/api/bestellen", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
         seite.route("**/api/auftrag/*", lambda route: route.fulfill(status=200, body='{"status": "laeuft"}', content_type="application/json"))
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl bestellen").click()
+        seite.locator("#bestellen").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("Ausgang unklar").first.wait_for()
         seite.evaluate("document.querySelector('#fenster').close()")
@@ -719,7 +861,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("handy")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.locator("#abbestellen").click()
         self.assertEqual(seite.locator("#frist-warnung").count(), 0)  # noch nichts bekannt: keine Warnung
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Bestellfrist in MensaMax abgelaufen", exact=False).wait_for()
@@ -729,8 +871,9 @@ class Oberflaeche(unittest.TestCase):
         self.dienst.jetzt_fest = spaeter
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), spaeter, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
         seite.reload()
+        self.zur_woche(seite)
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.locator("#abbestellen").click()
         warnung = seite.locator("#frist-warnung")
         warnung.wait_for()
         self.assertIn("kein erneutes Bestellen", warnung.inner_text())
@@ -747,7 +890,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.locator("#abbestellen").click()
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Abbestellung nicht bestätigt").wait_for()
         self.assertEqual(seite.get_by_text("Nicht gebucht", exact=True).count(), 0)
@@ -761,7 +904,7 @@ class Oberflaeche(unittest.TestCase):
         seite.route("**/api/bestellen", lambda route: gehalten.append(route))
         for kind in ("anna", "ben"):
             seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
-            seite.get_by_role("button", name="Auswahl bestellen").click()
+            seite.locator("#bestellen").click()
             seite.get_by_role("button", name="1 Essen bestellen").click()
             while len(gehalten) < (2 if kind == "ben" else 1):
                 seite.wait_for_timeout(50)
@@ -853,38 +996,40 @@ class Oberflaeche(unittest.TestCase):
     def test_zeitraum_behaelt_abgewaehlte_wochentage_beim_neuaufbau(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_text("Zeitraum auswählen").click()
+        seite.locator("#mehrere-wochen").click()
         seite.get_by_label("Mo", exact=True).uncheck()
         seite.locator("#zr-von").fill("2026-12-07")
         seite.locator("#zr-bis").fill("2026-12-11")
         seite.locator("#zr-waehlen").click()
-        seite.get_by_text("8 Tag(e) gewählt").wait_for()
-        seite.get_by_text("Zeitraum auswählen").click()
+        seite.get_by_text("8 gewählt").wait_for()
+        seite.locator("#mehrere-wochen").click()
         self.assertFalse(seite.get_by_label("Mo", exact=True).is_checked())
         seite.locator("#zr-waehlen").click()
-        seite.get_by_text("8 Tag(e) gewählt").wait_for()  # die Wiederholung fügt keinen ausgeschlossenen Tag hinzu
+        seite.get_by_text("8 gewählt").wait_for()  # die Wiederholung fügt keinen ausgeschlossenen Tag hinzu
 
     def test_abbestellergebnis_behauptet_nie_weiterhin_bestellt_ohne_nachweis(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.locator("#abbestellen").click()
         self.anbieter.bestellt = set()  # inzwischen direkt in MensaMax abbestellt: der Dienst findet den Zielzustand vor
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Ergebnis", exact=True).wait_for()
         self.assertEqual(seite.get_by_text("weiterhin bestellt").count(), 0)
 
-    def test_ausgelassene_tage_stehen_im_abbestellergebnis(self):
+    def test_abbestellen_nimmt_nur_bestellte_tage_der_auswahl_mit(self):
         self.anbieter.bestellt = {("anna", MONTAG)}  # Ben hat nichts bestellt
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.locator("#abbestellen").click()
+        expect(seite.locator("#fenster")).not_to_contain_text("Ben")  # Ben ist nicht bestellt: nicht Teil des Abbestellens
         seite.get_by_role("button", name="1 Essen abbestellen").click()
-        seite.get_by_text("Übersprungen (nichts gesendet)").wait_for()
-        self.assertIn("Ben", seite.locator("#fenster").inner_text())
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        self.assertEqual(self.anbieter.bestellt, set())
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen")])  # nur Anna, Ben wurde nicht angefasst
 
     def test_abbestellen_ist_waehrend_der_pause_gesperrt(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
@@ -892,7 +1037,7 @@ class Oberflaeche(unittest.TestCase):
         self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", JETZT)
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.get_by_role("button", name="Auswahl abbestellen").click()
+        seite.locator("#abbestellen").click()
         self.assertTrue(seite.get_by_role("button", name="1 Essen abbestellen").is_disabled())
 
     def test_fehler_beim_speichern_der_darstellung_wird_gezeigt_und_zurueckgesetzt(self):
@@ -955,7 +1100,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(gehalten)
         self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)
         seite.evaluate("neuLaden()")
-        seite.get_by_text("Stand unbekannt").first.wait_for()
+        seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         route, antwort = gehalten[0]
         route.fulfill(response=antwort)
         seite.evaluate("window.erste")
@@ -1007,7 +1152,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(gehalten)
         seite.route("**/api/status", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
         seite.evaluate("statusLaden().then((ok) => { if (!ok) zeilenUnbekannt(); })")
-        seite.get_by_text("Stand unbekannt").first.wait_for()
+        seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         route, antwort = gehalten[0]
         route.fulfill(response=antwort)
         seite.evaluate("window.erste")
@@ -1021,6 +1166,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()  # in einem zweiten Fenster
         seite.evaluate("fensterOeffnen('Test')")  # das Schließen eines Fensters gleicht den Stand ab (wie der Takt)
         seite.get_by_role("button", name="Fenster schließen").click()
+        self.zur_woche(seite)
         seite.locator('[data-zeile="anna|2026-12-07"]').wait_for()
         self.assertEqual(seite.get_by_text("Noch kein Kind angelegt").count(), 0)
 
