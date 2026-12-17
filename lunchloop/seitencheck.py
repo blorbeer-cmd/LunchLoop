@@ -32,9 +32,10 @@ def anmeldefelder(page) -> list[str]:
     return [name for kennung, name in ANMELDEFELDER.items() if page.locator("#" + kennung).count() != 1]
 
 
-def wochenseite(snapshot: dict, menue: str) -> list[str]:
+def wochenseite(snapshot: dict, menue: str, standardzeile_ohne_ausgabe: bool = False) -> list[str]:
     """Fehlende Teile einer gelesenen Wochenseite. Eine Woche ganz ohne Menüzellen ist kein Fehler dieser Prüfung (sie kann
-    „Keine Ausgabe“ heißen; das entscheidet woche_auswerten)."""
+    „Keine Ausgabe“ heißen; das entscheidet woche_auswerten). standardzeile_ohne_ausgabe: Die Menüzeile ist sichtbar und zeigt an jedem
+    Werktag ausdrücklich „Keine Ausgabe“ (belegt von mensamax._ganze_woche_ohne_ausgabe): ihre fehlenden Zellen sind dann kein Fehler."""
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get("items"), list):
         return ["Speiseplan"]
     fehlt = []
@@ -42,7 +43,7 @@ def wochenseite(snapshot: dict, menue: str) -> list[str]:
         fehlt.append(MARKIERUNG)
     items = snapshot["items"]
     if items:
-        if not any(i.get("category") == menue for i in items):
+        if not standardzeile_ohne_ausgabe and not any(i.get("category") == menue for i in items):
             fehlt.append(f"Menüzeile „{menue}“")
         if any(not re.fullmatch(r"td\d{8}_\w+", str(i.get("id", ""))) for i in items):
             fehlt.append("Kennungen der Menüzellen")
