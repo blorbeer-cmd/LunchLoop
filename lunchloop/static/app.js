@@ -733,6 +733,7 @@ async function statusZeilenAktualisieren() {
   for (const z of document.querySelectorAll("[data-zaehlung]")) { const text = wochenZaehlung(r.daten.kinder, z.dataset.zaehlung); z.textContent = text ? "· " + text : ""; }
   for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, r.daten.kinder));
   zustand.uebersicht = r.daten;
+  zustand.kinder = r.daten.kinder;  // Gruppenkästchen und Sammelknöpfe prüfen den Filter gegen denselben, aktuellen Stand wie die Zeilen
   if ($("#auswahlzahl")) auswahlAktualisieren();
   const aufgaben = document.querySelector(".aufgaben");
   if (aufgaben && !aufgaben.contains(document.activeElement)) aufgaben.replaceWith(aufgabenListe(r.daten));  // Aufgaben folgen dem Stand
