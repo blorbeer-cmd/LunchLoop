@@ -568,7 +568,7 @@ function auswahlAktualisieren() {
   for (const box of document.querySelectorAll("[data-zeile]")) box.classList.toggle("gewaehlt", zustand.auswahl.has(box.dataset.zeile));
   for (const q of document.querySelectorAll("[data-quadrat]")) q.classList.toggle("gewaehlt", zustand.auswahl.has(q.dataset.quadrat));
   const aufgaben = document.querySelector(".aufgaben");
-  if (aufgaben && !aufgaben.hidden && zustand.uebersicht && !aufgaben.contains(document.activeElement)) aufgaben.replaceWith(aufgabenListe(zustand.uebersicht));
+  if (aufgaben && zustand.uebersicht && !aufgaben.contains(document.activeElement)) aufgaben.replaceWith(aufgabenListe(zustand.uebersicht));
   const platz = $("#auswahlliste-platz");
   const alt = $("#auswahlliste");
   const offen = alt ? alt.open : false;
