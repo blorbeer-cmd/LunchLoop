@@ -250,6 +250,7 @@ async function ansichtWoche(ziel) {
     return;
   }
   const u = r.daten;
+  zustand.unbekannt = false;  // gültiger Stand: die Aktionsleiste rechnet wieder
   zeitraumAnwenden(u);
   preiseMerken(u.kinder);
   zustand.uebersicht = u;
@@ -339,13 +340,15 @@ function quadratStatus(t) {
 
 /* Zugänglicher Name eines Wochenblocks: Woche und je Kind die Zahl der Tage je Status als Text (die Quadrate selbst sind nur Zeichen). */
 function wochenblockName(m, kinder) {
+  const kopf = `${wochenName(m)}, ${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}`;
+  if (!kinder) return `${kopf}: Stand unbekannt. Anzeigen`;  // ohne gültigen Stand keine Zahlen
   const je = kinder.map((k) => {
     const zahlen = {};
     for (let d = 0; d < 5; d += 1) { const [status, text] = quadratStatus(k.tage.find((t) => t.datum === isoPlus(m, d))); if (status !== "kein") zahlen[text] = (zahlen[text] || 0) + 1; }
-    const teile = Object.entries(zahlen).map(([text, n]) => `${n} ${text.toLowerCase()}`);
+    const teile = Object.entries(zahlen).map(([text, n]) => `${text} ${n}`);
     return `${k.name}: ${teile.length ? teile.join(", ") : "kein Kita-Tag"}`;
   });
-  return `${wochenName(m)}, ${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}. ${je.join("; ")}. Anzeigen`;
+  return `${kopf}: ${je.join("; ")}. Anzeigen`;
 }
 
 function quadratSetzen(knoten, kind, t, datum) {
@@ -362,7 +365,7 @@ function uebersichtLeiste(u, aktiv) {
     const zeilen = u.kinder.map((k, i) => el("div", {klasse: "quadrate"}, el("span", {klasse: "kuerzel klein farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase()),
       [0, 1, 2, 3, 4].map((d) => { const datum = isoPlus(m, d); const q = el("span", {"data-quadrat": k.id + "|" + datum}); quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; })));
     bloecke.push(el("button", {klasse: "wochenblock" + (m === aktiv ? " zeigt" : ""), type: "button", "data-montag": m, "aria-current": m === aktiv ? "true" : null,
-      "aria-label": wochenblockName(m, u.kinder), onclick: () => wocheSetzen(m)},
+      "aria-label": wochenblockName(m, zustand.unbekannt ? null : u.kinder), onclick: () => wocheSetzen(m)},
       el("span", {klasse: "block-kopf"}, el("strong", {}, "KW " + kalenderwoche(m)), el("span", {klasse: "muted small"}, `${datumKnapp(m)}–${datumKnapp(isoPlus(m, 4))}`)), zeilen));
   }
   const legende = [["bestellt", "Bestellt"], ["nicht_bestellt", "Nicht bestellt"], ["unbekannt", "Stand unbekannt"], ["kein", "Kein Kita-Tag"]].map(([status, text]) => {
@@ -435,6 +438,9 @@ function aktionStarten(aktion) {
 /* Lässt sich der Stand nicht laden, gilt jede angezeigte Zeile als „Stand unbekannt“ (Eingaben und Fokus bleiben erhalten). */
 function zeilenUnbekannt() {
   zustand.zeilenNr += 1;  // ausstehende Übersichtsantworten sind überholt und dürfen „Stand unbekannt“ nie überschreiben
+  zustand.unbekannt = true;  // auch die Aktionsleiste und die Namen der Wochenblöcke sagen dann „Stand unbekannt“, ohne Zahlen
+  for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, null));
+  if ($("#auswahlzahl")) auswahlAktualisieren();
   for (const zeile of document.querySelectorAll("[data-zeile]")) statusSetzen(zeile.querySelector(".status"), "unbekannt");
   for (const q of document.querySelectorAll("[data-quadrat]")) {
     if (q.classList.contains("kein")) continue;
@@ -482,6 +488,7 @@ async function statusZeilenAktualisieren() {
     const stand = document.querySelector(`[data-guthaben="${CSS.escape(kind.id)}"]`);
     if (stand) { stand.textContent = guthabenText(kind); stand.title = guthabenStand(kind); }
   }
+  zustand.unbekannt = false;  // gültiger Stand
   for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, r.daten.kinder));
   zustand.uebersicht = r.daten;
   if ($("#auswahlzahl")) auswahlAktualisieren();
@@ -520,6 +527,15 @@ function zeitraumTage(kinder, a) {
 function auswahlAktualisieren() {
   const z = $("#auswahlzahl");
   if (!z) return;
+  if (zustand.unbekannt) {  // kein gültiger Stand: keine Zahlen, keine Summe, nichts zu bestellen oder abzubestellen
+    z.textContent = "Stand unbekannt";
+    $("#auswahlsumme").textContent = "Bitte MensaMax neu abrufen.";
+    for (const [knopf, text] of [[$("#bestellen"), "Bestellen"], [$("#abbestellen"), "Abbestellen"]]) {
+      knopf.querySelector(".lang").textContent = text; knopf.querySelector(".kurz").textContent = text;
+      knopf.disabled = true; knopf.setAttribute("aria-label", text + ": Stand unbekannt");
+    }
+    return;
+  }
   const preise = zustand.preise || {};
   const gewaehlt = [...zustand.auswahl];
   const zahl = gewaehlt.length;
