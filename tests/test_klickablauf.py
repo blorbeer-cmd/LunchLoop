@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_buchen.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef: Klassen LokalerAnbieterPortal und KlickablaufImBrowser
+# Herkunft: homebase tests/test_buchen.py @ 6eb6624bfbc4d60e385c948b2898fb602cfec9d7: Klassen LokalerAnbieterPortal und KlickablaufImBrowser
 # Angepasst für LunchLoop: Importe, gemeinsame Hilfen in tests/hilfen.py; Test zum Stopp nach unbekannter Bestätigungsfrage; Meldung der fehlenden Markierung als Seitenänderung. Simulator-Modus wie_mensamax und seine Tests aus homebase PR #54 (ohne den Test der Klickskripte aus PR #53).
 """Klickablauf von Bestellen und Abbestellen gegen eine erfundene lokale Wochenseite mit Bestätigungsdialog (nie das echte Portal)."""
 
