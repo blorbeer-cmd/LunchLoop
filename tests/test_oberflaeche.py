@@ -1523,6 +1523,35 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("statusZeilenAktualisieren()")  # ein erfolgreicher Abruf stellt den Stand wieder her
         expect(seite.locator("[data-zeile] .status", has_text="Nicht bestellt").first).to_be_visible()
 
+    def test_sammelauswahl_ist_ohne_gueltigen_stand_gesperrt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator("tr.wochenzeile").first.wait_for()
+        seite.evaluate("zeilenUnbekannt()")  # der Abgleich ist fehlgeschlagen (zum Beispiel HTTP 503)
+        self.assertTrue(seite.locator("#alle-offenen").is_disabled())
+        self.assertTrue(seite.locator("#alle-bestellten").is_disabled())
+        self.assertTrue(seite.get_by_label("Alle angezeigten Tage wählen").is_disabled())
+        seite.evaluate("statusWaehlen('nicht_bestellt'); gruppeUmschalten(() => true)")  # auch ein direkter Aufruf wählt nichts aus dem alten Stand
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        seite.evaluate("statusZeilenAktualisieren()")  # ein erfolgreicher Abgleich gibt die Sammelauswahl wieder frei
+        expect(seite.locator("#alle-offenen")).to_be_enabled()
+        seite.locator("#alle-offenen").click()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 10)
+
+    def test_abgelaufene_frist_nimmt_auch_ausgeblendete_tage_aus_der_auswahl(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-08"]').check()
+        seite.locator('[data-wochentag="mo"]').uncheck()  # Montag ausgeblendet, die Wahl bleibt
+        self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-07", "ben|2026-12-08"])
+        self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00"})  # Montag 07.12. ist jetzt gesperrt
+        seite.evaluate("statusZeilenAktualisieren()")
+        expect(seite.locator("#bestellen")).to_have_attribute("aria-label", re.compile(r"^1 bestellen"))
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-08"])  # Annas gesperrter, ausgeblendeter Montag zählt nicht mehr
+
     def test_tastaturfokus_bleibt_beim_zeitraumwechsel_in_der_zeitraumwahl(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
@@ -1580,6 +1609,36 @@ class Oberflaeche(unittest.TestCase):
                 self.assertGreaterEqual(min(flaeche), 44, flaeche)
         seite.get_by_label("KW 50: alle Tage wählen").locator("xpath=..").click(position={"x": -6, "y": -6})  # neben dem sichtbaren Kästchen
         self.assertGreater(seite.evaluate("zustand.auswahl.size"), 0)
+
+    def test_beruehrungsflaechen_der_gruppenkaesten_ueberlappen_nicht(self):
+        self.kinder_anlegen()
+        for breite in ("handy", "pc"):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+                seite.locator("tr.wochenzeile").first.wait_for()
+                labels = seite.locator("#wochenkarte label.gruppenwahl")
+                anzahl = labels.count()
+                self.assertGreater(anzahl, 10)
+                boxen = seite.evaluate("""() => [...document.querySelectorAll('#wochenkarte label.gruppenwahl')].map((l) => {
+                    const r = l.getBoundingClientRect(), a = window.scrollY;
+                    return {name: l.querySelector('input').getAttribute('aria-label'), x0: r.left - 12, y0: r.top - 12 + a, x1: r.right + 12, y1: r.bottom + 12 + a}; })""")
+                for i, a in enumerate(boxen):
+                    for b in boxen[i + 1:]:
+                        breit = min(a["x1"], b["x1"]) - max(a["x0"], b["x0"])
+                        hoch = min(a["y1"], b["y1"]) - max(a["y0"], b["y0"])
+                        self.assertFalse(breit > 0.5 and hoch > 0.5, f'{a["name"]} überlappt {b["name"]}')
+                # Ein Tipp an jeder Ecke und Kante der 44-Pixel-Fläche löst genau dieses Kästchen aus, nie das der Nachbarzeile.
+                for i in range(anzahl):
+                    labels.nth(i).scroll_into_view_if_needed()
+                    falsch = labels.nth(i).evaluate("""(l) => {
+                        const r = l.getBoundingClientRect(), x0 = r.left - 11, x1 = r.right + 11, y0 = r.top - 11, y1 = r.bottom + 11, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+                        return [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [xm, y0], [xm, y1], [x0, ym], [x1, ym]].filter(([x, y]) => {
+                            if (y < 0 || y > innerHeight) return false;  // außerhalb des Bildschirms nicht prüfbar
+                            const e = document.elementFromPoint(x, y);
+                            const fremd = e && e.closest('label.gruppenwahl') && e.closest('label.gruppenwahl') !== l;  // das Kästchen einer Nachbarzeile
+                            return !!fremd || !!(e && e.closest('td.zelle')); }).length; }""")
+                    self.assertEqual(falsch, 0, f"Kästchen {i} verliert Treffer an Nachbarn")
 
     def test_zeitraum_behaelt_abgewaehlte_wochentage_beim_neuaufbau(self):
         self.kinder_anlegen()

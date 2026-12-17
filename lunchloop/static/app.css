@@ -152,6 +152,8 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .gruppenwahl::before { content: ""; position: absolute; inset: -12px; }
 .gruppenwahl input { position: relative; z-index: 1; }
 .tagzeile { display: flex; align-items: center; gap: var(--space-2); }
+/* Jedes Gruppenkästchen hat 44 px Berührungsfläche (Label plus 12 px ringsum). Kopfzeilen (Spalte, Woche) sind hoch genug, dass die Ziele benachbarter Zeilen nie überlappen; die Tageszeilen bleiben kompakt. */
+.spaltenkopf, .wochenkopf { min-height: 56px; align-content: center; }  /* 44 px Ziel plus 6 px Luft je Seite für das Tageskästchen der Nachbarzeile */
 .tafel .wochenzeile th { background: var(--paper); border-top: 1px solid var(--field-edge); padding-block: var(--space-1); }
 .wochenkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
 .tafel-rahmen.lang { max-height: 70vh; overflow: auto; }

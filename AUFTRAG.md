@@ -4,7 +4,7 @@
 1/2/4/8/12 Wochen (Standard eine Woche), Pfeile springen um die Länge des Zeitraums, „Heute“ behält ihn. „Bestellen für“ wählt die Kinder (Standard alle),
 Wochentage und (bei mehreren Wochen) ein Filter blenden Tage aus. Aktionsleiste oben im Rahmen mit „Alle offenen“, „Alle bestellten“ und sichtbarem „Auswahl
 aufheben“. Kästchen je Tag, Woche, Kind und für alle angezeigten Tage; die Liste ist kompakter. Das Limit steigt von 8 auf 12 Wochen. **Pull Request 1 von 2:**
-dieser Umbau. Pull Request 2: Übersicht „Nächste Wochen“ mit Menükürzeln, Kalender für „Eigener Zeitraum“, das alte „Im Voraus bestellen“ entfällt.
+dieser Umbau. Pull Request 2: Übersicht „Nächste Wochen“ mit Menükürzeln, Kalender für „Eigener Zeitraum“, das alte „Im Voraus bestellen“ entfällt, und der MensaMax-Abruf (Dienst und Automatik) wird von acht auf zwölf Wochen angehoben, damit sich auch zwölf Wochen bestellen lassen. Das ändert den MensaMax-Kern (Meldung an homebase); Wochen, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und werden nie bestellt.
 MensaMax zeigt höchstens acht Wochen im Voraus: Tage dahinter bleiben „Stand unbekannt“ und nicht bestellbar. Nur Simulator und erfundene Daten.
 
 ## Frühere Aufträge
