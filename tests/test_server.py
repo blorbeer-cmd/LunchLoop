@@ -108,10 +108,12 @@ class Server(unittest.TestCase):
         self.assertEqual(len(antwort["kinder"][0]["tage"]), 14)
         self.assertNotIn("nicht bestellt", {t["status"] for k in antwort["kinder"] for t in k["tage"]})
         self.assertEqual(self.anfrage("GET", "/api/uebersicht?wochen=99")[0], 400)
+        self.assertEqual(self.anfrage("GET", "/api/uebersicht?von=2026-12-03&wochen=12")[0], 200)  # bis zu 12 Wochen
+        self.assertEqual(self.anfrage("GET", "/api/uebersicht?von=2026-12-03&wochen=13")[0], 400)
 
     def test_uebersicht_weist_ungueltige_datumsangaben_zurueck(self):
         for von in ("2026-02-30", "abc", "9999-12-31", "2019-12-31"):
-            self.assertEqual(self.anfrage("GET", f"/api/uebersicht?von={von}&wochen=8")[0], 400, von)
+            self.assertEqual(self.anfrage("GET", f"/api/uebersicht?von={von}&wochen=12")[0], 400, von)
         self.assertEqual(self.anfrage("GET", "/api/uebersicht?wochen=2")[0], 200)  # ohne von: die aktuelle Woche
         for von in ("", "20261203", "2026-1-3"):  # leer oder nicht im Format JJJJ-MM-TT
             self.assertEqual(self.anfrage("GET", f"/api/uebersicht?von={von}")[0], 400, von)

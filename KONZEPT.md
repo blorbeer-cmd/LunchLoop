@@ -53,9 +53,11 @@ Daraus folgen diese Grenzen:
   Benutzer und Kennwort. Eine Testanmeldung zeigt sofort, ob die Daten stimmen.
 - **Übersicht:** Wochenansicht für alle Kinder mit „bestellt“, „nicht bestellt“, „kein Angebot“
   oder „Stand unbekannt“, dazu Preis, Guthaben und Abrufzeit.
-- **Bestellen und abbestellen:** Kinder, Zeitraum (bis 8 Wochen, so weit zeigt MensaMax) und
-  Wochentage wählen, Vorschau mit Kind, Tagen und Summe, dann ausführen. Danach liest die App neu
-  und bestätigt jeden Tag einzeln.
+- **Bestellen und abbestellen:** Kinder, Zeitraum (wählbar 1, 2, 4, 8 oder 12 Wochen, später mit
+  eigenem Zeitraum) und Wochentage wählen, Vorschau mit Kind, Tagen und Summe, dann ausführen.
+  Danach liest die App neu und bestätigt jeden Tag einzeln. Der Abrufhorizont ist davon getrennt:
+  MensaMax zeigt höchstens acht Wochen im Voraus, Tage dahinter bleiben „Stand unbekannt“ und nicht
+  bestellbar (Abruf und Automatik lesen heute bis 8 Wochen, die Anhebung auf 12 folgt in Teil 2).
 - **Automatik:** Einmal pro Woche die Woche in X Wochen bestellen (1 bis 8), je Kind feste
   Wochentage, Preisgrenze je Essen, Ausnahmetage wie Urlaub. Standardmäßig aus.
 - **Meldungen:** Windows-Benachrichtigung nach jeder Automatik, bei Fehlern, bei geänderter
