@@ -13,12 +13,22 @@ from urllib.parse import urlsplit
 
 START_URL = "https://mensahaus.de/Login.aspx"
 MENUE = "Tagesessen Kita"
+# Menüzeilen, aus denen ein Kind sein Standardmenü wählen kann (Bezeichnungen wie bei Mensahaus; ein anderer Name lässt sich als
+# Einstellung eintragen). Passt eine Zeile nicht zur Speiseplanseite, bleibt der Stand „unbekannt“ und es wird nichts gesendet.
+MENUE_AUSWAHL = ("Tagesessen Kita", "Tagesessen Krippe", "Allergikeressen", "Vegetarische Alternative", "Glutenfreies Menü")
 ERLAUBTE_HOSTS = frozenset({"mensahaus.de"})
 _MENUE = re.compile(r"^[\w ().,+/&-]{1,60}$")
 
 
 class EinstellungFehler(ValueError):
     """Ungültige Einstellung; die Meldung ist für die Oberfläche bestimmt."""
+
+
+def menue_pruefen(wert) -> str:
+    """Name einer Menüzeile: Typ, Länge und erlaubte Zeichen; Leerzeichen werden vereinheitlicht."""
+    if not isinstance(wert, str) or not _MENUE.match(wert.strip()):
+        raise EinstellungFehler("Menü: 1 bis 60 Zeichen aus Buchstaben, Ziffern, Leerzeichen und ().,+/&-.")
+    return " ".join(wert.split())
 
 
 @dataclass(frozen=True)
@@ -51,9 +61,7 @@ def pruefen(alt: Anbieter, eingabe) -> Anbieter:
                 raise EinstellungFehler("Adresse der Anmeldeseite: LunchLoop unterstützt nur Mensahaus (mensahaus.de).")
             wert = wert.strip()
         elif feld == "menue":
-            if not isinstance(wert, str) or not _MENUE.match(wert.strip()):
-                raise EinstellungFehler("Menü: 1 bis 60 Zeichen aus Buchstaben, Ziffern, Leerzeichen und ().,+/&-.")
-            wert = " ".join(wert.split())
+            wert = menue_pruefen(wert)
         else:
             raise EinstellungFehler(f"Unbekannte Einstellung '{feld}'.")
         neu[feld] = wert

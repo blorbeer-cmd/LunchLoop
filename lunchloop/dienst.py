@@ -25,7 +25,7 @@ from . import speicher as speicher_modul
 from . import update as update_modul
 from .konto import KontoFehler, pruefen as konto_pruefen
 from .regeln import Einstellungen
-from .speicher import Speicher
+from .speicher import _BLEIBT, Speicher
 
 ABRUF_PAUSE = 60  # Sekunden zwischen zwei Abrufen per Knopf
 ERSTES_DATUM, LETZTES_DATUM = date(2020, 1, 1), date(2100, 12, 31)
@@ -258,6 +258,7 @@ class Dienst:
             konten = {k.kind: k for k in self.speicher.mensamax_stand()[0]}
             kinder = self.speicher.kinder()
             zuordnungen = self.speicher.mensamax_zuordnungen()
+        standard_menue = self.anbieter.menue
         ergebnis = []
         for kind in kinder:
             konto = konten.get(kind["id"])
@@ -267,7 +268,7 @@ class Dienst:
                 vorhanden = bool(self.geheim().lesen(konto.geheimnis))
             except geheim_modul.GeheimFehler:
                 vorhanden = False
-            ergebnis.append({**kind, "projekt": konto.projekt, "einrichtung": konto.einrichtung, "benutzer": konto.benutzer,
+            ergebnis.append({**kind, "menue_wirksam": kind["menue"] or standard_menue, "projekt": konto.projekt, "einrichtung": konto.einrichtung, "benutzer": konto.benutzer,
                              "kennwort_vorhanden": vorhanden,
                              "zuordnung": zuordnungen.get(kind["id"])})  # undurchsichtige Kennung der konkreten Zuordnung (für Bestätigungen)
         return ergebnis
@@ -275,7 +276,7 @@ class Dienst:
     def kind_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Legt ein Kind mit MensaMax-Konto an oder ändert es. Das Kennwort wird nur geschrieben (leer: unverändert)."""
         if not isinstance(eingabe, dict) or not {"kind", "name", "projekt", "einrichtung", "benutzer"} <= set(eingabe) \
-                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage", "wochentage_an", "wochentage_aus", "neu", "zuordnung"}:
+                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage", "wochentage_an", "wochentage_aus", "neu", "zuordnung", "menue"}:
             return fehler(HTTPStatus.BAD_REQUEST, "Bitte Kürzel, Name, Projekt, Einrichtung und Benutzer angeben.")
         try:
             kind = eingabe["kind"]
@@ -312,6 +313,9 @@ class Dienst:
                     raise ValueError("Name: 1 bis 40 Zeichen.")
                 if not all(isinstance(t, str) and t in regeln.WOCHENTAGE for t in wochentage) or len(set(wochentage)) != len(wochentage):
                     raise ValueError("Wochentage: nur mo bis so, je einmal.")
+                menue = _BLEIBT
+                if "menue" in eingabe:  # None oder leer: das Menü aus den Einstellungen; sonst Name einer Menüzeile
+                    menue = None if eingabe["menue"] in (None, "") else einstellungen.menue_pruefen(eingabe["menue"])
                 kennwort = eingabe.get("kennwort")
                 if kennwort is not None and (not isinstance(kennwort, str) or len(kennwort) > 200):
                     raise ValueError("Kennwort: höchstens 200 Zeichen.")
@@ -349,11 +353,11 @@ class Dienst:
                         zuruecknehmen()
                         return fehler(HTTPStatus.CONFLICT, f"{problem} Das Konto wurde nicht geändert. Bitte später noch einmal versuchen.")
                 try:
-                    self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage)
+                    self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage, menue)
                 except Exception:  # noqa: BLE001 - die Datenbank lehnt ab: die bisherige Zuordnung muss mit ihrem Kennwort bestehen bleiben
                     zuruecknehmen()
                     raise
-        except (ValueError, KontoFehler, geheim_modul.GeheimFehler) as problem:
+        except (ValueError, KontoFehler, geheim_modul.GeheimFehler) as problem:  # EinstellungFehler ist ein ValueError
             return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
 
@@ -402,6 +406,7 @@ class Dienst:
             daten = self.speicher.daten()
             jetzt, einst = self.jetzt(), self.einstellungen
             konten = self.speicher.mensamax_kennzeichen()
+            menues = self.speicher.anbieter_parameter()["menue"]
             offen |= self._ohne_nachweis(daten)
         erster = mensamax.montag(von)
         tage = [erster + timedelta(days=i) for i in range(7 * wochen)]
@@ -418,7 +423,7 @@ class Dienst:
                                "frist_abbestellen_vorbei": self._frist_vorbei(tag, "abbestellen", jetzt, einst),
                                "abgerufen": (eintrag or {}).get("abgerufen").isoformat(timespec="minutes") if eintrag else None})
             guthaben = next((g for g in daten["essen"]["guthaben"] if g["kind"] == kind["id"]), None)
-            kinder.append({"id": kind["id"], "name": kind["name"], "tage": zeilen,
+            kinder.append({"id": kind["id"], "name": kind["name"], "menue": menues.get(kind["id"]), "tage": zeilen,
                            "konto": buchen_modul.konto_stand(konten, [kind["id"]]),  # Kennzeichen der Zuordnung, kein Zugangsdatum
                            "guthaben_cent": guthaben["betrag_cent"] if guthaben else None,
                            "guthaben_abgerufen": guthaben["abgerufen"].isoformat(timespec="minutes") if guthaben else None})
@@ -763,7 +768,7 @@ class Dienst:
                     pause = automatik_modul.pause_grund(self.speicher)
                     if pause:
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
-                    anbieter = self.anbieter.als_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
+                    anbieter = self.speicher.anbieter_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
                     vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
                                                         frist_gemeldet=self.frist_gemeldet())
                     aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
@@ -800,7 +805,7 @@ class Dienst:
     def _vor_klick_manuell(self, aktion: str, kind: str, tag: date, anbieter: dict | None = None) -> str | None:
         """Unmittelbar vor jedem Klick: Frist, Pause und (nur beim Bestellen) der aktuelle Wochentag des Kindes. Läuft unter der
         Schreibsperre: Eine gleichzeitig gespeicherte Änderung der Wochentage wirkt entweder vor dem Klick oder danach."""
-        if anbieter is not None and self.anbieter.als_parameter() != anbieter:
+        if anbieter is not None and self.speicher.anbieter_parameter() != anbieter:
             return ANBIETER_GEAENDERT
         grund = buchen_modul.frist_grund(self.einstellungen, aktion, tag, self.jetzt())
         if grund:
@@ -879,7 +884,7 @@ class Dienst:
             try:
                 meldungen = abruf_modul.mensamax_abrufen(self.speicher, self.geheim(), jetzt, self.kanal, wochen, kind=kind,
                                                          fortschritt=fortschritt, abbruch=abbruch.is_set,
-                                                         anbieter=self.anbieter.als_parameter())
+                                                         anbieter=self.speicher.anbieter_parameter())
             finally:
                 self.browser_sperre.release()
             probleme = [m for m in meldungen if "Stand unbekannt" in m]
@@ -1127,7 +1132,7 @@ class Dienst:
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as problem:
             self._abruf_fehler_eintragen([ziel], None, self.jetzt(), str(problem))  # der alte Stand der Zielwoche gilt nicht mehr
             return aufgeben(str(problem)) if letzter else spaeter(str(problem))
-        anbieter = self.anbieter.als_parameter()
+        anbieter = self.speicher.anbieter_parameter()
         try:
             with self.browser_belegen():
                 konten_vorher = self.speicher.mensamax_stand()[0]  # die Zuordnungen, die der Abruf liest
@@ -1148,7 +1153,7 @@ class Dienst:
                         return "aus"
                     if automatik_modul.zielwoche(self.jetzt(), einst.wochen_voraus) != ziel:
                         return "spaeter"
-                    if self.anbieter.als_parameter() != anbieter:  # Adresse oder Menü wurden nach dem Abruf geändert: neu lesen
+                    if self.speicher.anbieter_parameter() != anbieter:  # Adresse oder Menü wurden nach dem Abruf geändert: neu lesen
                         return spaeter(ANBIETER_GEAENDERT, automatik_modul.PAUSE, zaehlt=False)
                     konten_liste = self.speicher.mensamax_stand()[0]
                     if konten_liste != konten_vorher:  # Kinder oder Konten änderten sich um den Abruf: erst mit denselben Zuordnungen neu lesen
@@ -1170,7 +1175,7 @@ class Dienst:
 
                 def vor_klick(kind: str, tag: date) -> str | None:
                     """Unmittelbar vor jedem Klick: Frist, Einstellung, Pause und Wochentag gelten im Augenblick des Sendens."""
-                    if self.anbieter.als_parameter() != anbieter:
+                    if self.speicher.anbieter_parameter() != anbieter:
                         return ANBIETER_GEAENDERT
                     grund = buchen_modul.frist_grund(self.einstellungen, "bestellen", tag, self.jetzt())
                     if grund:
@@ -1200,7 +1205,7 @@ class Dienst:
                     if senden:
                         buchen_modul.ausfuehren(self.speicher, geheim, kennung, "bestellen", ergebnis, senden, self.jetzt, self.kanal,
                                                 self.buchen_fn or mensamax.buchen, vor_klick, sperre=self.schreib_sperre, anbieter=anbieter)
-                    konfig_geaendert = self.anbieter.als_parameter() != anbieter
+                    konfig_geaendert = self.speicher.anbieter_parameter() != anbieter
                     folge = self._automatik_nachbereiten(kennung, letzter, konfig_geaendert)
         except Belegt:
             return spaeter("Ein anderer MensaMax-Abruf lief gerade.", automatik_modul.PAUSE_BELEGT, zaehlt=False)
@@ -1216,7 +1221,7 @@ class Dienst:
             with self.schreib_sperre:  # Vorlaufprüfung und Abschluss unteilbar: ein geänderter Vorlauf kann nicht dazwischenkommen
                 aktuell = self.automatik
                 if (automatik_modul.zielwoche(self.jetzt(), aktuell.wochen_voraus) != ziel or aktuell.preis_max_cent != einst.preis_max_cent
-                        or self.anbieter.als_parameter() != anbieter or self.speicher.mensamax_stand()[0] != konten_liste
+                        or self.speicher.anbieter_parameter() != anbieter or self.speicher.mensamax_stand()[0] != konten_liste
                         or [(k["id"], tuple(k["wochentage"])) for k in self.speicher.daten()["kinder"]] != plan_kinder):
                     # Vorlauf, Preisgrenze, Quelle (Adresse, Menü), Konten oder Wochentage der Kinder änderten sich nach der Auswahl: der leere Lauf
                     # gilt nicht, die Woche wird neu geplant

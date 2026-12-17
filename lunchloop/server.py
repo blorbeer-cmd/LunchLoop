@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import mensamax, regeln
+from . import einstellungen, mensamax, regeln
 from .dienst import ERSTES_DATUM, LETZTES_DATUM, Dienst, antwort, fehler
 
 STATISCH = Path(__file__).parent / "static"
@@ -208,7 +208,7 @@ def handler_bauen(app: Anwendung):
                 if muster == ("GET", "auftraege"):
                     return antwort(HTTPStatus.OK, {"auftraege": dienst.auftraege()})
                 if muster == ("GET", "kinder"):
-                    return antwort(HTTPStatus.OK, {"kinder": dienst.kinder_json()})
+                    return antwort(HTTPStatus.OK, {"kinder": dienst.kinder_json(), "menue_auswahl": list(einstellungen.MENUE_AUSWAHL), "menue_standard": dienst.anbieter.menue})
                 if muster == ("PUT", "kinder"):
                     return dienst.kind_speichern(eingabe)
                 if methode == "DELETE" and teile[0] == "kinder" and len(teile) == 2:

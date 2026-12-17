@@ -289,6 +289,26 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("schon vergeben").wait_for()
         self.assertEqual(next(k for k in self.dienst.kinder_json() if k["id"] == "anna")["name"], "Anna")
 
+    def test_standardmenue_je_kind_wird_gewaehlt_und_in_woche_und_vorschau_gezeigt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Kinder").click()
+        seite.get_by_role("button", name="Ändern").nth(1).click()
+        seite.locator('dialog [name="menue"]').select_option("Vegetarische Alternative")
+        seite.get_by_role("button", name="Speichern").click()
+        seite.locator('[data-menue="ben"]').get_by_text("Vegetarische Alternative").wait_for()
+        self.assertEqual({k["id"]: k["menue"] for k in self.dienst.kinder_json()}, {"anna": None, "ben": "Vegetarische Alternative"})
+        self.assertIn("wie in den Einstellungen", seite.locator('[data-menue="anna"]').text_content())
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 11, 30)), MONTAG],
+                               anbieter=self.dienst.speicher.anbieter_parameter())  # der Menüwechsel entwertet Bens alten Stand: neu lesen
+        seite.get_by_role("link", name="Essen").click()
+        self.zur_woche(seite)
+        seite.locator('[data-menue-kopf="ben"]').wait_for()  # verschiedene Menüs: jede Spalte nennt ihres
+        self.assertEqual(seite.locator('[data-menue-kopf="anna"]').text_content(), "Tagesessen Kita")
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        seite.locator("#bestellen").click()
+        self.assertEqual(seite.locator('dialog [data-vorschau-menue="ben"]').text_content(), "Vegetarische Alternative")
+
     def test_darstellung_hell_dunkel_system(self):
         seite = self.seite("handy")
         seite.locator("#darstellung").select_option("dunkel")

@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef
-# Angepasst für LunchLoop: Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick); die Diagnose aus homebase PR #53 ist nicht übernommen.
+# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick); die Diagnose aus homebase PR #53 ist nicht übernommen.
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -1027,8 +1027,13 @@ def _schliessen(objekt) -> None:
         pass
 
 
+def menue_von(menue: str | dict[str, str], kind: str) -> str:
+    """Menüzeile eines Kindes: ein Name für alle oder ein Name je Kind (fehlt das Kind, gilt der Standard)."""
+    return menue.get(kind, MENUE) if isinstance(menue, dict) else menue
+
+
 def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", start_url: str = START_URL,
-          portal=Portal, fortschritt=None, abbruch=None, menue: str = MENUE) -> dict:
+          portal=Portal, fortschritt=None, abbruch=None, menue: str | dict[str, str] = MENUE) -> dict:
     """Liest je Kind die angegebenen Wochen. Ergebnis je Kind: {"wochen": {start: auswertung | Fehlertext}}.
 
     Ein Fehler betrifft nur das Kind bzw. die Woche, in der er auftritt.
@@ -1064,7 +1069,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                 kontext = browser.new_context(locale="de-DE", timezone_id="Europe/Berlin")
                 try:
                     try:
-                        sitzung = portal(kontext.new_page(), konto, kennwort, start_url, menue)
+                        sitzung = portal(kontext.new_page(), konto, kennwort, start_url, menue_von(menue, konto.kind))
                     except (MensaMaxFehler, BrowserFehler) as fehler:
                         if abbruch and abbruch():
                             continue  # abgebrochen während der Anmeldung: nichts gelesen, kein Fehler für die ungelesenen Wochen
@@ -1089,7 +1094,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
 
 
 def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None]]], aktion: str, vor_senden, kanal: str | None = "msedge",
-           start_url: str = START_URL, portal=Portal, klick_sperre=None, menue: str = MENUE, trotz_frist: frozenset = frozenset()) -> dict:
+           start_url: str = START_URL, portal=Portal, klick_sperre=None, menue: str | dict[str, str] = MENUE, trotz_frist: frozenset = frozenset()) -> dict:
     """Bucht je Kind die Tage der Aufträge (Kind -> Wochenmontag -> Tag -> bestätigter Preis).
 
     Ergebnis je Kind: {"wochen": {Montag: Ergebnis von Portal.buchen_woche | Fehlertext}}. Ein Fehlertext heißt: In dieser Woche
@@ -1131,7 +1136,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                 kontext = browser.new_context(locale="de-DE", timezone_id="Europe/Berlin")
                 try:
                     try:
-                        sitzung = portal(kontext.new_page(), konto, kennwort, start_url, menue)
+                        sitzung = portal(kontext.new_page(), konto, kennwort, start_url, menue_von(menue, konto.kind))
                     except (MensaMaxFehler, BrowserFehler) as fehler:
                         meldung = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
                         if isinstance(fehler, SeitenFehler):

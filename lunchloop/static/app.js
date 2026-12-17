@@ -281,7 +281,8 @@ function wochenKarte(kinder, montag) {
       el("span", {klasse: "kindname"}, k.name),
       el("button", {klasse: "verweis", type: "button", "aria-label": `${k.name}: alle offenen Tage dieser Woche wählen`, title: "Alle nicht bestellten Tage dieser Woche wählen",
         onclick: () => offeneWaehlen(k, tage)}, "Offene wählen")),
-    el("span", {klasse: "muted small guthaben", "data-guthaben": k.id, title: guthabenStand(k)}, guthabenText(k)))));
+    el("span", {klasse: "muted small guthaben", "data-guthaben": k.id, title: guthabenStand(k)}, guthabenText(k)),
+    new Set(kinder.map((x) => x.menue)).size > 1 ? el("span", {klasse: "muted small menue-kopf", "data-menue-kopf": k.id}, k.menue) : null)));  // nur, wenn die Kinder verschiedene Menüs haben
   const koerper = zeilen.map((datum) => {
     const gerichte = kinder.map((k) => { const t = eintrag(k, datum); return t && tagSichtbar(t) ? (t.keine_ausgabe || t.gericht || "") + "|" + (t.preis_cent ?? "") : null; }).filter((g) => g !== null);
     const gleich = new Set(gerichte).size <= 1;
@@ -686,6 +687,9 @@ function auswahlTage() {
   return [...zustand.auswahl].map((s) => { const [kind, datum] = s.split("|"); return {kind, datum}; });
 }
 
+/* Menüzeile, aus der ein Kind bestellt wird (Standardmenü des Kindes oder das aus den Einstellungen). */
+function menueDe(kindId) { const k = zustand.uebersicht && zustand.uebersicht.kinder.find((x) => x.id === kindId); return k ? k.menue : null; }
+
 async function vorschau(aktion) {
   const marke = zustand.dialogNr, adresse = location.hash;
   const verfallen = () => zustand.dialogNr !== marke || location.hash !== adresse;  // inzwischen andere Ansicht oder anderes Fenster: Antwort nicht mehr zeigen
@@ -716,7 +720,7 @@ async function vorschau(aktion) {
   const verb = aktion === "bestellen" ? "bestellen" : "abbestellen";
   const trotz = fristTrotz(v);
   const zeilen = v.kinder.flatMap((k) => k.tage.map((t) => el("tr", {},
-    el("td", {}, k.name), el("td", {}, datumKurz(t.datum)),
+    el("td", {}, k.name, menueDe(k.kind) ? el("br") : null, menueDe(k.kind) ? el("span", {klasse: "muted small", "data-vorschau-menue": k.kind}, menueDe(k.kind)) : null), el("td", {}, datumKurz(t.datum)),
     el("td", {}, t.art === aktion ? (aktion === "bestellen" ? "Bestellen" : "Abbestellen") : "Nichts tun", el("br"), el("span", {klasse: "muted small"}, t.text),
       trotz.includes(t.datum) && t.art === "abbestellen" ? el("span", {klasse: "small warnung-frist"}, " · Bestellfrist vorbei, danach kein erneutes Bestellen") : null),
     el("td", {}, t.art === aktion ? euro(t.preis_cent) : ""))));
@@ -841,6 +845,7 @@ function ergebnisZeigen(e) {
 async function ansichtKinder(ziel) {
   const r = await api("GET", "kinder");
   const kinder = r.ok ? r.daten.kinder : [];
+  zustand.menues = r.ok ? {auswahl: r.daten.menue_auswahl, standard: r.daten.menue_standard} : {auswahl: [], standard: ""};
   const hinweis = r.ok
     ? [el("p", {klasse: "meldung"}, "Hier trägst du für jedes Kind das MensaMax-Konto ein. Das Kennwort bleibt auf diesem PC im Windows-Anmeldespeicher.")]
     : [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Kinder konnten nicht geladen werden: " + r.daten.fehler + " Die Konten sind nicht gelöscht."),
@@ -849,6 +854,7 @@ async function ansichtKinder(ziel) {
     el("div", {klasse: "zeile getrennt"}, el("h3", {}, k.name),
       el("span", {klasse: "muted small"}, k.kennwort_vorhanden ? "Kennwort gespeichert" : "Kein Kennwort gespeichert")),
     el("p", {klasse: "muted small"}, `Konto ${k.benutzer} · Projekt ${k.projekt} · Einrichtung ${k.einrichtung}`),
+    el("p", {klasse: "small", "data-menue": k.id}, el("span", {klasse: "muted"}, "Standardmenü: "), k.menue_wirksam, k.menue ? "" : el("span", {klasse: "muted"}, " (wie in den Einstellungen)")),
     el("div", {klasse: "zeile"},
       el("button", {klasse: "knopf", type: "button", onclick: () => kindFormular(k)}, "Ändern"),
       el("button", {klasse: "knopf gefahr", type: "button", onclick: () => kindEntfernen(k)}, "Entfernen"))));
@@ -865,6 +871,15 @@ function kuerzelAus(text) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30).replace(/-+$/, "");
 }
 
+/* Standardmenü eines Kindes: wird vorbelegt bestellt und von der Automatik genutzt. Leer = das Menü aus den Einstellungen. */
+function menueWahl(aktuell) {
+  const m = zustand.menues || {auswahl: [], standard: ""};
+  const namen = m.auswahl.includes(aktuell) || !aktuell ? m.auswahl : [aktuell, ...m.auswahl];  // ein eigener Name bleibt wählbar
+  return el("label", {klasse: "feld", title: "Dieses Menü wird für das Kind bestellt und von der Automatik verwendet. Nach einer Änderung MensaMax neu abrufen."}, "Standardmenü",
+    el("select", {name: "menue"}, el("option", {value: ""}, "Wie in den Einstellungen" + (m.standard ? " (" + m.standard + ")" : "")),
+      namen.map((n) => el("option", {value: n, selected: n === aktuell}, n))));
+}
+
 function kindFormular(kind) {
   const neu = kind === null;
   const feld = (name, beschriftung, wert = "", typ = "text", extra = {}) => el("label", {klasse: "feld"}, beschriftung, el("input", {name, type: typ, value: wert, ...extra}));
@@ -878,6 +893,7 @@ function kindFormular(kind) {
     feld("einrichtung", "Einrichtung", kind ? kind.einrichtung : "", "text", {required: true, autocomplete: "off"}),
     feld("benutzer", "Benutzername", kind ? kind.benutzer : "", "text", {required: true, autocomplete: "off"}),
     feld("kennwort", neu ? "Kennwort" : "Kennwort (leer lassen = unverändert)", "", "password", {autocomplete: "new-password"}),
+    menueWahl(kind ? kind.menue : null),
     el("fieldset", {klasse: "feld"}, el("legend", {}, "Bestellen an diesen Wochentagen"),
       el("div", {klasse: "zeile"}, WOCHENTAGE_ALLE.map(([k, name]) => el("label", {klasse: "haken"}, el("input", {type: "checkbox", name: "tag-" + k, checked: tage.has(k)}), name)))),
     meldung,
@@ -909,12 +925,13 @@ function kindFormular(kind) {
       if (aus.length) eingabe.wochentage_aus = aus;
     }
     if (f.get("kennwort")) eingabe.kennwort = f.get("kennwort");
+    if ((f.get("menue") || null) !== (kind ? kind.menue : null) || neu) eingabe.menue = f.get("menue") || null;  // nur senden, was sich geändert hat
     const marke = zustand.dialogNr;  // dieser Dialog: eine späte Antwort darf keinen später geöffneten schließen
     const r = await api("PUT", "kinder", eingabe);
     formular.querySelector('[name="kennwort"]').value = "";
     if (!r.ok) { if (zustand.dialogNr === marke) { meldung.hidden = false; meldung.textContent = r.daten.fehler; } return; }
     // Eine Auswahl gehört zu einem bestimmten MensaMax-Konto: wird es neu angelegt oder geändert, verfällt sie.
-    if (neu || ["projekt", "einrichtung", "benutzer"].some((n) => eingabe[n] !== kind[n]) || eingabe.kennwort) auswahlVerwerfen(eingabe.kind);
+    if (neu || ["projekt", "einrichtung", "benutzer"].some((n) => eingabe[n] !== kind[n]) || eingabe.kennwort || "menue" in eingabe) auswahlVerwerfen(eingabe.kind);
     if (zustand.dialogNr === marke) {
       $("#fenster").close();
       location.hash = "#/kinder";  // nach dem Speichern bei den Kindern bleiben
