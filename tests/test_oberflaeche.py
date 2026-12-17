@@ -401,6 +401,18 @@ class Oberflaeche(unittest.TestCase):
                 self.assertEqual(self.anbieter.bestellt, set())
                 self.kein_seitwaerts_scrollen(seite)
 
+    def test_automatische_wochenauswahl_setzt_auch_die_kaestchen(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator("#bestellen").click()
+        seite.locator("#bestaetigen").wait_for()
+        seite.get_by_role("button", name="Abbrechen").click()  # Vorschau abgebrochen, die Auswahl bleibt stehen
+        gewaehlt = seite.evaluate("zustand.auswahl.size")
+        self.assertGreater(gewaehlt, 0)
+        self.assertEqual(seite.locator('#wochenkarte input[type=checkbox]:checked').count(), gewaehlt)  # sichtbar = tatsächlich gewählt
+        seite.locator('#wochenkarte input[type=checkbox]:checked').first.uncheck()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), gewaehlt - 1)
+
     def test_aufgaben_verschwinden_ohne_gueltigen_stand(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
