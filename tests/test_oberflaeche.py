@@ -225,6 +225,40 @@ class Oberflaeche(unittest.TestCase):
         self.assertNotIn("anna|2026-12-07", auswahl)
         self.assertIn("anna|2026-12-08", auswahl)
 
+    def test_bestellter_tag_nach_ablauf_der_abbestellfrist_ist_gesperrt(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
+        self.kinder_anlegen()
+        status, e = self.dienst.einstellungen_speichern({"abbestellen_tage_vorher": 4, "abbestellen_bis": "06:00"})  # Montag: Frist vorbei, Dienstag noch offen
+        self.assertEqual(status, 200, e)
+        seite = self.seite("pc")
+        zeile = seite.locator('[data-zeile="anna|2026-12-07"]')
+        zeile.wait_for()
+        self.assertEqual(seite.locator('[id="w-anna|2026-12-07"]').count(), 0)
+        expect(zeile).to_contain_text("Frist vorbei")
+        self.assertEqual(seite.locator('[id="w-anna|2026-12-08"]').count(), 1)
+        expect(seite.locator("#abbestellen")).to_contain_text("1 abbestellen")  # ohne Auswahl zählt nur der noch frei wählbare Tag
+
+    def test_zeitraum_waehlt_keinen_tag_mit_abgelaufener_frist(self):
+        self.kinder_anlegen()
+        self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00"})  # Montag 07.12. gesperrt, Dienstag offen
+        seite = self.seite("pc")
+        seite.locator("#mehrere-wochen").click()
+        seite.locator("#zr-von").fill("2026-12-07")
+        seite.locator("#zr-bis").fill("2026-12-08")
+        seite.get_by_text("2 Tage werden gewählt").wait_for()  # nur Dienstag, für beide Kinder
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("2 gewählt").wait_for()
+        self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-08", "ben|2026-12-08"])
+
+    def test_wochenblock_nennt_den_status_je_kind_als_text(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        name = seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label")
+        self.assertIn("Anna: Bestellt 1, Nicht bestellt 4", name)
+        self.assertIn("Ben: Nicht bestellt 5", name)
+        self.assertNotIn("..", name)
+
     def test_uebersicht_springt_in_die_woche_und_zeigt_gewaehlte_tage_anderer_wochen(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
@@ -367,6 +401,14 @@ class Oberflaeche(unittest.TestCase):
         seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         self.assertEqual(seite.locator("[data-quadrat].nicht_bestellt").count(), 0)  # auch die Übersicht sagt dann nie „nicht bestellt“
         self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
+        expect(seite.locator("#auswahlzahl")).to_have_text("Stand unbekannt")  # auch die Aktionsleiste nennt dann keine Zahlen und Summen
+        expect(seite.locator("#bestellen")).to_be_disabled()
+        expect(seite.locator("#abbestellen")).to_be_disabled()
+        self.assertNotIn("nicht bestellt", seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label").lower())
+        self.assertIn("Stand unbekannt", seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label"))
+        seite.unroute_all(behavior="ignoreErrors")
+        seite.evaluate("statusZeilenAktualisieren()")  # wieder ein gültiger Stand: die Leiste rechnet wieder
+        expect(seite.locator("#bestellen")).to_be_enabled()
 
     def test_automatik_zeigt_ohne_pause_kein_null(self):
         seite = self.seite("pc")
