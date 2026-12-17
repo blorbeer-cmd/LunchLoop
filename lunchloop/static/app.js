@@ -583,14 +583,21 @@ function quadratStatus(t) {
   return [status, status === "kein" ? (t && t.status === "kein_angebot" ? "Kein Angebot" : "Kein Kita-Tag") : STATUS_TEXT[status]];
 }
 
-/* Zugänglicher Name eines Wochenblocks: Woche und je Kind die Zahl der Tage je Status als Text (die Quadrate selbst sind nur Zeichen). */
+/* Zugänglicher Name eines Wochenblocks: Woche und je Kind die Zahl der Tage je Status als Text (die Quadrate selbst sind nur Zeichen).
+   Bestellte Tage nennen ihr Menü mit dem Wochentag („Bestellt 2 (Montag Allergikeressen, Dienstag Tagesessen Kita)“): Kind, Tag und Menü gehören zusammen. */
 function wochenblockName(m, kinder) {
   const kopf = `${wochenName(m)}, ${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}`;
   if (!kinder) return `${kopf}: Stand unbekannt. Anzeigen`;  // ohne gültigen Stand keine Zahlen
   const je = kinder.map((k) => {
-    const zahlen = {};
-    for (let d = 0; d < 5; d += 1) { const [status, text] = quadratStatus(k.tage.find((t) => t.datum === isoPlus(m, d))); if (status !== "kein") zahlen[text] = (zahlen[text] || 0) + 1; }
-    const teile = Object.entries(zahlen).map(([text, n]) => `${text} ${n}`);
+    const zahlen = {}, menues = [];
+    for (let d = 0; d < 5; d += 1) {
+      const datum = isoPlus(m, d), t = k.tage.find((x) => x.datum === datum), [status, text] = quadratStatus(t);
+      if (status === "kein") continue;
+      zahlen[text] = (zahlen[text] || 0) + 1;
+      const menue = status === "bestellt" ? bestellteMenueName(k, t) : "";
+      if (menue) menues.push(`${new Date(datum + "T12:00:00").toLocaleDateString("de-DE", {weekday: "long"})} ${menue}`);
+    }
+    const teile = Object.entries(zahlen).map(([text, n]) => `${text} ${n}` + (text === STATUS_TEXT.bestellt && menues.length ? ` (${menues.join(", ")})` : ""));
     return `${k.name}: ${teile.length ? teile.join(", ") : "kein Kita-Tag"}`;
   });
   return `${kopf}: ${je.join("; ")}. Anzeigen`;
