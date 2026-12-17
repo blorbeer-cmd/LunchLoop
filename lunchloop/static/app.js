@@ -332,9 +332,24 @@ function offeneWaehlen(kind, tage) {
 }
 
 /* Ein Quadrat je Tag und Kind in der Übersicht: Status als Symbol und Text (Tooltip), nie nur als Farbe. */
-function quadratSetzen(knoten, kind, t, datum) {
+function quadratStatus(t) {
   const status = !t || (!t.gewaehlt && t.status !== "bestellt") || t.status === "kein_angebot" ? "kein" : t.status;
-  const text = status === "kein" ? (t && t.status === "kein_angebot" ? "Kein Angebot" : "Kein Kita-Tag") : STATUS_TEXT[status];
+  return [status, status === "kein" ? (t && t.status === "kein_angebot" ? "Kein Angebot" : "Kein Kita-Tag") : STATUS_TEXT[status]];
+}
+
+/* Zugänglicher Name eines Wochenblocks: Woche und je Kind die Zahl der Tage je Status als Text (die Quadrate selbst sind nur Zeichen). */
+function wochenblockName(m, kinder) {
+  const je = kinder.map((k) => {
+    const zahlen = {};
+    for (let d = 0; d < 5; d += 1) { const [status, text] = quadratStatus(k.tage.find((t) => t.datum === isoPlus(m, d))); if (status !== "kein") zahlen[text] = (zahlen[text] || 0) + 1; }
+    const teile = Object.entries(zahlen).map(([text, n]) => `${n} ${text.toLowerCase()}`);
+    return `${k.name}: ${teile.length ? teile.join(", ") : "kein Kita-Tag"}`;
+  });
+  return `${wochenName(m)}, ${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}. ${je.join("; ")}. Anzeigen`;
+}
+
+function quadratSetzen(knoten, kind, t, datum) {
+  const [status, text] = quadratStatus(t);
   knoten.className = "sq " + status + (datum < heuteIso() ? " vorbei" : "") + (datum === heuteIso() ? " heute" : "") + (zustand.auswahl.has(kind.id + "|" + datum) ? " gewaehlt" : "");
   knoten.title = `${kind.name}, ${datumKurz(datum)}: ${text}`;
   knoten.replaceChildren(...(status === "bestellt" ? [symbol("haken")] : status === "unbekannt" ? [symbol("frage")] : status === "kein" ? [symbol("strich")] : []));
@@ -347,7 +362,7 @@ function uebersichtLeiste(u, aktiv) {
     const zeilen = u.kinder.map((k, i) => el("div", {klasse: "quadrate"}, el("span", {klasse: "kuerzel klein farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase()),
       [0, 1, 2, 3, 4].map((d) => { const datum = isoPlus(m, d); const q = el("span", {"data-quadrat": k.id + "|" + datum}); quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; })));
     bloecke.push(el("button", {klasse: "wochenblock" + (m === aktiv ? " zeigt" : ""), type: "button", "data-montag": m, "aria-current": m === aktiv ? "true" : null,
-      "aria-label": `${wochenName(m)}, ${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}: anzeigen`, onclick: () => wocheSetzen(m)},
+      "aria-label": wochenblockName(m, u.kinder), onclick: () => wocheSetzen(m)},
       el("span", {klasse: "block-kopf"}, el("strong", {}, "KW " + kalenderwoche(m)), el("span", {klasse: "muted small"}, `${datumKnapp(m)}–${datumKnapp(isoPlus(m, 4))}`)), zeilen));
   }
   const legende = [["bestellt", "Bestellt"], ["nicht_bestellt", "Nicht bestellt"], ["unbekannt", "Stand unbekannt"], ["kein", "Kein Kita-Tag"]].map(([status, text]) => {
@@ -467,6 +482,7 @@ async function statusZeilenAktualisieren() {
     const stand = document.querySelector(`[data-guthaben="${CSS.escape(kind.id)}"]`);
     if (stand) { stand.textContent = guthabenText(kind); stand.title = guthabenStand(kind); }
   }
+  for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, r.daten.kinder));
   zustand.uebersicht = r.daten;
   if ($("#auswahlzahl")) auswahlAktualisieren();
   const aufgaben = document.querySelector(".aufgaben");
@@ -487,7 +503,7 @@ function zeitraumAnwenden(u) {
   zustand.zrMeldung = neu.length ? null : "Im Zeitraum gibt es keine wählbaren Tage (nur gewählte Wochentage ab heute).";
 }
 
-/* Die Tage, die ein Zeitraum auswählt: sichtbare, wählbare Tage der gewählten Kinder an den gewählten Wochentagen. */
+/* Die Tage, die ein Zeitraum auswählt: sichtbare Tage ohne abgelaufene Frist der gewählten Kinder an den gewählten Wochentagen. */
 function zeitraumTage(kinder, a) {
   const kuerzel = ["so", "mo", "di", "mi", "do", "fr", "sa"];
   const neu = [];
@@ -495,7 +511,7 @@ function zeitraumTage(kinder, a) {
     if (a.kinder && !a.kinder.includes(kind.id)) continue;
     for (const t of kind.tage) {
       const wochentag = kuerzel[new Date(t.datum + "T12:00:00").getDay()];
-      if (tagSichtbar(t) && t.datum >= a.von && t.datum <= a.bis && a.tage.includes(wochentag)) neu.push(kind.id + "|" + t.datum);
+      if (tagSichtbar(t) && !fristVorbei(t) && t.datum >= a.von && t.datum <= a.bis && a.tage.includes(wochentag)) neu.push(kind.id + "|" + t.datum);
     }
   }
   return neu;
