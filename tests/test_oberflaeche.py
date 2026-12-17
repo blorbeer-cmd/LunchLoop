@@ -1511,6 +1511,18 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#bestellen").click()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 10)  # nach dem Laden gilt die Beschriftung wieder
 
+    def test_lokales_neuzeichnen_behaelt_den_unbekannten_stand(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.evaluate("zeilenUnbekannt()")  # der Abgleich ist fehlgeschlagen, es gibt keinen Verbindungsbanner
+        self.assertFalse(seite.evaluate("document.body.classList.contains('ohneverbindung')"))
+        seite.locator('[data-wochentag="fr"]').uncheck()  # lokales Neuzeichnen aus dem alten Stand
+        self.assertEqual(seite.locator("[data-zeile] .status", has_text="Nicht bestellt").count(), 0)
+        self.assertGreater(seite.locator("[data-zeile] .status", has_text="Stand unbekannt").count(), 0)
+        self.assertTrue(seite.locator("#bestellen").is_disabled())
+        seite.evaluate("statusZeilenAktualisieren()")  # ein erfolgreicher Abruf stellt den Stand wieder her
+        expect(seite.locator("[data-zeile] .status", has_text="Nicht bestellt").first).to_be_visible()
+
     def test_tastaturfokus_bleibt_beim_zeitraumwechsel_in_der_zeitraumwahl(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
