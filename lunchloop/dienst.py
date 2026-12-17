@@ -388,6 +388,12 @@ class Dienst:
         return antwort(HTTPStatus.OK, {"kinder": self.kinder_json()})
 
     # --- Übersicht ------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _frist_vorbei(tag: date, aktion: str, jetzt: datetime, einst) -> bool:
+        """Ob die hinterlegte Kita-Frist für den Tag abgelaufen ist. Ohne hinterlegte Frist False: dann prüft MensaMax selbst."""
+        grenze = regeln.frist(tag, getattr(einst, f"{aktion}_tage_vorher"), getattr(einst, f"{aktion}_bis"))
+        return grenze is not None and regeln.frist_abgelaufen(jetzt, grenze)
+
     def uebersicht(self, von: date, wochen: int = 1) -> dict:
         """Wochenansicht aller Kinder: je Tag Status (bestellt, nicht bestellt, kein Angebot, Stand unbekannt), Gericht, Preis und
         Abrufzeit. Ein Tag mit offenem Auftrag gilt als „Stand unbekannt“, nie als „nicht bestellt“."""
@@ -408,6 +414,8 @@ class Dienst:
                 zeilen.append({"datum": tag.isoformat(), "status": status, "gericht": (eintrag or {}).get("gericht"),
                                "preis_cent": (eintrag or {}).get("preis_cent"), "keine_ausgabe": (eintrag or {}).get("keine_ausgabe"),
                                "gewaehlt": regeln.wochentag_kuerzel(tag) in kind["wochentage"],
+                               "frist_bestellen_vorbei": self._frist_vorbei(tag, "bestellen", jetzt, einst),
+                               "frist_abbestellen_vorbei": self._frist_vorbei(tag, "abbestellen", jetzt, einst),
                                "abgerufen": (eintrag or {}).get("abgerufen").isoformat(timespec="minutes") if eintrag else None})
             guthaben = next((g for g in daten["essen"]["guthaben"] if g["kind"] == kind["id"]), None)
             kinder.append({"id": kind["id"], "name": kind["name"], "tage": zeilen,
