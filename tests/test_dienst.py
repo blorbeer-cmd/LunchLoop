@@ -267,6 +267,19 @@ class MenueJeTag(DienstBasis):
                          {"Tagesessen Kita": ("Nudeln", 380), "Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)})
         self.assertIsNone(je_kind["ben"]["2026-12-07"]["bestellt_menue"])
 
+    def test_woche_ohne_standardmenue_laesst_die_alternativen_waehlen_und_bestellen(self):
+        # Review PR #17 (Codex): „Keine Ausgabe“ der Standardzeile gilt nur für diese Zeile, nicht für den ganzen Tag.
+        self.anbieter.ohne_standard = {MONTAG + timedelta(days=i) for i in range(5)}
+        self.abrufen()
+        je_kind = {k["id"]: {t["datum"]: t for t in k["tage"]} for k in self.dienst.uebersicht(MONTAG)["kinder"]}
+        anna = je_kind["anna"]["2026-12-07"]
+        self.assertEqual(anna["status"], "kein_angebot")
+        self.assertIsNone(anna["keine_ausgabe"])
+        self.assertEqual({a["menue"] for a in anna["angebote"]}, {"Vegetarische Alternative", "Allergikeressen"})  # die Alternativen bleiben
+        status, antwort = self.bestellen(("anna", MONTAG, "Allergikeressen"))
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(self.anbieter.menue_gesendet, {("anna", MONTAG): "Allergikeressen"})
+
     def test_bestellen_sendet_das_gewaehlte_menue_und_das_standardmenue_ohne_wahl(self):
         status, antwort = self.bestellen(("anna", MONTAG, "Vegetarische Alternative"), ("ben", MONTAG))
         self.assertEqual(status, HTTPStatus.CREATED, antwort)

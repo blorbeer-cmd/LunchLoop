@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from lunchloop import abruf, ansicht, buchen, einstellungen, mensamax, regeln, speicher as speicher_modul
 
-from .hilfen import JETZT, speicher_mit_zwei_kindern, woche, zelle
+from .hilfen import JETZT, speicher_mit_zwei_kindern, woche, woche_geschlossen, zelle
 
 FREITAG, MONTAG, DIENSTAG = date(2026, 12, 4), date(2026, 12, 7), date(2026, 12, 8)
 EINST = regeln.Einstellungen()
@@ -35,6 +35,9 @@ def auswertung(start: date, bestellt: set, preise: dict | None = None, kind: str
             if (tag, name) in fremd_markiert:
                 klassen += ("tdwarnung",)
             zellen.append(zelle(tag, i * 10 + nr + 1, kategorie=name, klassen=klassen, text=(gericht,), preis=f"{preis // 100},{preis % 100:02d} €"))
+    if all(start + timedelta(days=i) in ohne_standard for i in range(5)):
+        # Standardzeile sichtbar, aber die ganze Woche „Keine Ausgabe“; nur die weiteren Zeilen haben Zellen
+        return mensamax.woche_auswerten({**woche_geschlossen(start, tage=5), "items": zellen, "zeilen": [menue, *(zeilen or {})]}, start, menue)
     return mensamax.woche_auswerten(woche(*zellen), start, menue)
 
 
@@ -347,9 +350,9 @@ class Fehlerfaelle(BuchenBasis):
         self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "nicht_gebucht"})
         self.assertIn("Allergikeressen", self.speicher.buchungen("menue-0001")[0]["grund"])
 
-    def _abbestellung_unklar_ohne_standard(self):
+    def _abbestellung_unklar_ohne_standard(self, standard_vorhanden=False):
         """Allergikeressen ist das einzige Menü des Tages (Standardmenü fehlt) und bestellt; die Abbestellung bricht nach dem Senden ab."""
-        self.anbieter.ohne_standard = {MONTAG}
+        self.anbieter.ohne_standard = set() if standard_vorhanden else {MONTAG}
         self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
         self.anbieter.bestellt, self.anbieter.bestellt_menue = {("anna", MONTAG)}, {("anna", MONTAG): "Allergikeressen"}
         self.abrufen()
@@ -379,6 +382,20 @@ class Fehlerfaelle(BuchenBasis):
         self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 0)
         self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "unklar"})  # nie „bestätigt“ ohne eindeutig gelesenen Stand
         self.anbieter.fremd_markiert = set()  # ein späterer, eindeutiger Abruf klärt es
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "bestaetigt"})
+
+    def test_klaerung_bleibt_auch_mit_standardmenue_offen_wenn_die_markierung_des_abbestellten_menues_unbekannt_ist(self):
+        # Review PR #17 (Codex): Das ungewählte Standardmenü zeigt „nicht bestellt“, belegt aber nichts über das abbestellte Menü.
+        self._abbestellung_unklar_ohne_standard(standard_vorhanden=True)
+        self.anbieter.fremd_markiert = {(MONTAG, "Allergikeressen")}
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 0)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "unklar"})
+        self.anbieter.fremd_markiert = set()
         self.jetzt += timedelta(minutes=5)
         self.abrufen()
         self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)

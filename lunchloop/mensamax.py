@@ -338,7 +338,9 @@ def woche_auswerten(snapshot: dict, start: date, menue: str = MENUE) -> dict:
     tage_ = [tag_auswerten(start + timedelta(days=i), items, menue) for i in range(7)]
     if ohne_standard is not None:
         for t in tage_:
-            if t["status"] == regeln.KEIN_ANGEBOT and not t.get("hinweis"):
+            # Nur Tage ganz ohne Angebot heißen „Keine Ausgabe“; bietet der Tag andere Menüs an, gilt die Pause nur für die Standardzeile
+            # (kein Tageshinweis: sonst würden die Alternativen ausgeblendet).
+            if t["status"] == regeln.KEIN_ANGEBOT and not t.get("hinweis") and not t["angebote"]:
                 t["hinweis"] = ohne_standard[t["datum"]]
     return {"guthaben_cent": _guthaben(konten[0]), "tage": tage_}
 
