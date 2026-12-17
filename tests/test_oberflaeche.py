@@ -262,7 +262,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         name = seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label")
-        self.assertIn("Anna: Bestellt 1, Nicht bestellt 4", name)
+        self.assertIn("Anna: Bestellt 1 (Montag Tagesessen Kita), Nicht bestellt 4", name)
         self.assertIn("Ben: Nicht bestellt 5", name)
         self.assertNotIn("..", name)
 
@@ -1661,6 +1661,22 @@ class Oberflaeche(unittest.TestCase):
                 for text in ("Bestellt: Tagesessen Kita", "Bestellt: Allergikeressen", "Bestellt: Vegetarische Alternative", "Nicht bestellt", "Stand unbekannt", "Kein Kita-Tag"):
                     self.assertIn(text, legende)
                 self.kein_seitwaerts_scrollen(seite)
+
+    def test_wochenblock_nennt_je_kind_tag_und_menue_fuer_screenreader(self):
+        # Review PR #19: Das Menü darf nicht nur im title eines nicht fokussierbaren Quadrats stehen.
+        self.menues_bestellen()  # Anna Mo + Di Tagesessen Kita, Ben Mo Allergikeressen
+        seite = self.seite("pc")
+        name = seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label")
+        self.assertIn("Anna: Bestellt 2 (Montag Tagesessen Kita, Dienstag Tagesessen Kita)", name)
+        self.assertIn("Ben: Bestellt 1 (Montag Allergikeressen)", name)
+        # Ein geänderter Stand führt die Zuordnung mit: Ben bestellt am Dienstag ein anderes, schon bekanntes Menü.
+        self.anbieter.bestellt.add(("ben", MONTAG + timedelta(days=1)))
+        self.anbieter.bestellt_menue[("ben", MONTAG + timedelta(days=1))] = "Vegetarische Alternative"
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG])
+        seite.evaluate("neuLaden()")
+        seite.wait_for_function("() => document.querySelector('[data-montag=\"2026-12-07\"]').getAttribute('aria-label').includes('Ben: Bestellt 2')")
+        name = seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label")
+        self.assertIn("Ben: Bestellt 2 (Montag Allergikeressen, Dienstag Vegetarische Alternative)", name)
 
     def test_legende_nennt_auch_menues_bestellter_tage_vor_heute(self):
         # Review PR #19: Die Wochenblöcke zeichnen bestellte Tage vor heute (30.11., heute ist der 03.12.); die Legende muss ihr Menü nennen.
