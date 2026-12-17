@@ -1441,6 +1441,21 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(seite.locator("#bestellen").is_disabled())  # nichts Offenes in der Bestellvorschau
         self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
 
+    def test_gruppenkaesten_pruefen_den_filter_gegen_den_aktuellen_stand(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.get_by_role("radio", name="Nur offene").check()
+        self.anbieter.bestellt = {("anna", MONTAG)}  # in einem anderen Fenster bestellt, Ben bleibt offen
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
+        seite.evaluate("statusZeilenAktualisieren()")
+        expect(seite.locator('[data-zaehlung="2026-12-07"]')).to_contain_text("1 bestellt")
+        seite.get_by_label("Mo., 07.12.: alle Kinder wählen").check()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])  # Annas inzwischen bestelltes Essen wird nicht mitgewählt
+        seite.evaluate("zustand.auswahl = new Set()")
+        seite.get_by_label("Alle angezeigten Tage wählen").check()
+        self.assertNotIn("anna|2026-12-07", seite.evaluate("[...zustand.auswahl]"))
+
     def test_abruf_in_gemischtem_zeitraum_beginnt_in_der_laufenden_woche(self):
         self.kinder_anlegen()
         seite = self.seite("pc", woche=None)
