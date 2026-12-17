@@ -1014,10 +1014,10 @@ class Portal:
         je_tag = {t["datum"]: t for t in nachher["tage"]}
         # Sicherung gegen Seiten, die mehr ändern als gewählt (z. B. ein Sammeldialog): Ändert sich ein nicht gewählter Tag, ist
         # nichts mehr "bestätigt", sondern alles unklar und in MensaMax zu prüfen.
-        vorher_je_tag = {t["datum"]: t["status"] for t in vorher["tage"]}
+        vorher_je_tag = {t["datum"]: (t["status"], t.get("bestellt_menue")) for t in vorher["tage"]}  # auch ein Menüwechsel zählt als Änderung
         # Verglichen wird jeder Tag, den dieser Lauf nicht selbst gesendet hat: auch gewählte, aber vorher abgelehnte Tage
         # (Frist, Preis, gesperrt, Knopf fehlt) dürfen sich nicht verändert haben.
-        unerwartet = sorted(t for t in je_tag if t not in gesendet and vorher_je_tag.get(t) != je_tag[t]["status"])
+        unerwartet = sorted(t for t in je_tag if t not in gesendet and vorher_je_tag.get(t) != (je_tag[t]["status"], je_tag[t].get("bestellt_menue")))
         if unerwartet:
             liste = ", ".join(f"{t:%d.%m.}" for t in unerwartet)
             for tag in gesendet:
