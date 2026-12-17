@@ -565,7 +565,12 @@ function auswahlAktualisieren() {
   setzen($("#abbestellen"), `${abbestellen.length} abbestellen …`, `${abbestellen.length} abbestellen …`, abbestellen.length);
   document.querySelector(".auswahlleiste").classList.toggle("aktiv", zahl > 0);
   $("#auswahl-leeren").hidden = zahl === 0;
-  for (const box of document.querySelectorAll("[data-zeile]")) box.classList.toggle("gewaehlt", zustand.auswahl.has(box.dataset.zeile));
+  for (const box of document.querySelectorAll("[data-zeile]")) {
+    const gewaehlt = zustand.auswahl.has(box.dataset.zeile);
+    box.classList.toggle("gewaehlt", gewaehlt);
+    const eingabe = box.querySelector("input");
+    if (eingabe) eingabe.checked = gewaehlt;  // Kästchen und Auswahl bleiben gleich, auch wenn die Leiste die Woche automatisch wählt
+  }
   for (const q of document.querySelectorAll("[data-quadrat]")) q.classList.toggle("gewaehlt", zustand.auswahl.has(q.dataset.quadrat));
   const aufgaben = document.querySelector(".aufgaben");
   if (aufgaben && zustand.uebersicht && !aufgaben.contains(document.activeElement)) aufgaben.replaceWith(aufgabenListe(zustand.uebersicht));
