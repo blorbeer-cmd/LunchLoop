@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_automatik.py @ c6956083eb4034806f3462d0a48732bf44a184a1: Klasse Rechnung und Einstellungstests (sinngemäß, ohne Server)
+# Herkunft: homebase tests/test_automatik.py @ 52c165bbb55ac9fb501442d5a042c523e7c950ce: Klasse Rechnung und Einstellungstests (sinngemäß, ohne Server)
 # Neu für LunchLoop: Tests der Regeln von automatik.py ohne Server; der Lauf selbst folgt mit der Oberfläche.
 """Automatisch bestellen: Einstellung, Zielwoche, Fälligkeit und Begrenzung der Vorschau (erfundene Daten für zwei Kinder)."""
 

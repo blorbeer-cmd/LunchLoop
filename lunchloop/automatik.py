@@ -1,5 +1,5 @@
-# Herkunft: homebase homebase/automatik.py @ c6956083eb4034806f3462d0a48732bf44a184a1
-# Angepasst für LunchLoop: Importe, Wochenrhythmus und Ausnahmen durch feste Wochentage je Kind ersetzt (in ansicht.bestell_vorschau). Pause bei geänderter Mensahaus-Seite: pause_grund und Parameter pause (Etappe 3). WOCHEN_MAX = 12 statt 8 (an homebase melden).
+# Herkunft: homebase homebase/automatik.py @ 52c165bbb55ac9fb501442d5a042c523e7c950ce
+# Angepasst für LunchLoop: Importe, Wochenrhythmus und Ausnahmen durch feste Wochentage je Kind ersetzt (in ansicht.bestell_vorschau). Pause bei geänderter Mensahaus-Seite: pause_grund und Parameter pause (Etappe 3). WOCHEN_MAX = 12 statt 8 (in homebase PR #55 übernommen).
 # Der Lauf selbst (in homebase server.py: automatik_pruefen, _automatik_lauf, _automatik_nachbereiten) folgt mit Etappe 4/5.
 """Automatisch bestellen: einmal je Woche die Essen einer Woche in einigen Wochen bei MensaMax bestellen.
 
