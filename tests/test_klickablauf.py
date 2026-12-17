@@ -39,6 +39,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.nach_senden_defekt = False
         self.klicks: list[str] = []
         self.markierung = "tdselected"
+        self.menue_wechsel: dict[date, str] = {}  # Seite stellt beim Klick das bestellte Menü eines anderen Tages um (Tag -> neues Menü)
         self.mitaendern: set[date] = set()  # Seite ändert beim Klick auch andere Tage (z. B. Sammelstorno)
         self.preise_nach_klick: dict[date, int] = {}  # Preisänderungen, die MensaMax nach dem ersten Klick vornimmt
         self.neu_geladen = False
@@ -124,6 +125,14 @@ class LokalerAnbieterPortal(mensamax.Portal):
             self.zeilen_bestellt.setdefault(name, set()).symmetric_difference_update({tag})
             return {}
         self.bestellt.symmetric_difference_update({tag} | self.mitaendern)
+        for anderer, ziel in self.menue_wechsel.items():
+            self.bestellt.discard(anderer)
+            for tage in self.zeilen_bestellt.values():
+                tage.discard(anderer)
+            if ziel == mensamax.MENUE:
+                self.bestellt.add(anderer)
+            else:
+                self.zeilen_bestellt.setdefault(ziel, set()).add(anderer)
         self.preise.update(self.preise_nach_klick)
         aenderungen = {f"td{t:%Y%m%d}_{(t - self.start).days + 1}": f"{p // 100},{p % 100:02d} €" for t, p in self.preise_nach_klick.items()}
         self.preise_nach_klick = {}
@@ -339,6 +348,16 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis, gesendet = self.buchen(portal, {MONTAG: 360}, "abbestellen", menues={MONTAG: "Vegetarische Alternative"})
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
         self.assertEqual((gesendet, portal.klicks, portal.zeilen_bestellt), ([], [], {"Allergikeressen": {MONTAG}}))
+
+    def test_menuewechsel_an_einem_nicht_gesendeten_tag_ist_unklar_und_manuell(self):
+        portal = self.portal_mit_menues()
+        portal.bestellt = {DIENSTAG}
+        portal.menue_wechsel = {DIENSTAG: "Allergikeressen"}  # der Klick auf Montag stellt Dienstag von Tagesessen Kita auf Allergikeressen um
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380})
+        montag = ergebnis["tage"][MONTAG]
+        self.assertEqual((montag["ergebnis"], montag.get("manuell")), ("unklar", True))
+        self.assertIn("nicht gesendete Tage", montag["grund"])
 
     def test_menue_je_tag_nicht_angebotenes_menue_sendet_nichts(self):
         portal = self.portal_mit_menues()
