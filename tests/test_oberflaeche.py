@@ -1495,7 +1495,7 @@ class Oberflaeche(unittest.TestCase):
         for von, spanne in (("2026-06-01", 12), ("2026-10-26", 4)):  # Zeiträume, die ganz vor der laufenden Woche enden
             seite.evaluate(f"zustand.spanne = {spanne}; zustand.von = '{von}'; zustand.fensterVon = null; zustand.wochen = fensterWochen(); neuLaden()")
             seite.locator("#abrufen").wait_for()
-            seite.wait_for_function(f"zustand.laedt !== true && zustand.von === '{von}' && !!document.querySelector('#wochenkarte')")
+            seite.wait_for_function(f"() => zustand.laedt !== true && zustand.von === '{von}' && !!document.querySelector('#wochenkarte')")
             seite.locator("#abrufen").click()
             expect(seite.locator("#abrufstand")).to_contain_text("außerhalb der abrufbaren Wochen")
             self.assertFalse(seite.locator("#abrufen").is_disabled())
@@ -1579,7 +1579,7 @@ class Oberflaeche(unittest.TestCase):
         for route in halten:
             route.continue_()
         seite.unroute("**/api/uebersicht*")
-        seite.wait_for_function("zustand.laedt !== true && zustand.von === '2026-12-14'")
+        seite.wait_for_function("() => zustand.laedt !== true && zustand.von === '2026-12-14'")
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
 
     def test_filter_gilt_je_kinderzelle_auch_fuer_anzeige_und_ausgeblendete_auswahl(self):
@@ -1776,7 +1776,7 @@ class Oberflaeche(unittest.TestCase):
         anfragen = []
         seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
         seite.get_by_role("button", name="Eine Woche zurück").click()
-        seite.wait_for_function("zustand.laedt !== true && zustand.von === '2026-11-23'")
+        seite.wait_for_function("() => zustand.laedt !== true && zustand.von === '2026-11-23'")
         seite.locator("#abrufen").click()
         expect(seite.locator("#abrufstand")).to_contain_text("außerhalb der abrufbaren Wochen")
         self.assertEqual(anfragen, [])  # das vierwöchige Datenfenster allein löst keinen Abruf aus
