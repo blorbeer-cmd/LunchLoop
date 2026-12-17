@@ -250,6 +250,16 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("2 gewählt").wait_for()
         self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-08", "ben|2026-12-08"])
 
+    def test_guthabenwarnung_erscheint_auch_wenn_zuerst_keine_aufgabe_da_war(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(-1, 3)])  # alle vier Wochen gelesen: nichts ist unbekannt
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').wait_for()
+        self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)  # zunächst keine Aufgabe: die Liste ist ausgeblendet
+        # 7 Tage × 3,80 € übersteigen das Guthaben von 23,50 €: die Warnung folgt der Auswahl, nicht erst der nächsten Aktualisierung
+        seite.evaluate("""() => { for (const d of ['2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11']) zustand.auswahl.add('anna|' + d); auswahlAktualisieren(); }""")
+        expect(seite.get_by_text("Guthaben von Anna reicht nicht")).to_be_visible()
+
     def test_wochenblock_nennt_den_status_je_kind_als_text(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
