@@ -22,7 +22,7 @@ class Einstellung(unittest.TestCase):
         aus = automatik.Einstellung()
         with self.assertRaisesRegex(ValueError, "Preisgrenze"):
             automatik.pruefen(aus, {"ein": True})
-        for eingabe in ({"wochen_voraus": 0}, {"wochen_voraus": 9}, {"wochen_voraus": True}, {"wochen_voraus": "4"},
+        for eingabe in ({"wochen_voraus": 0}, {"wochen_voraus": 13}, {"wochen_voraus": True}, {"wochen_voraus": "4"},
                         {"preis_max_cent": 0}, {"preis_max_cent": 2001}, {"ein": "ja"}, {"unbekannt": 1}, {}, None, []):
             with self.subTest(eingabe=eingabe), self.assertRaises(ValueError):
                 automatik.pruefen(aus, eingabe)

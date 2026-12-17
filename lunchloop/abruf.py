@@ -1,6 +1,6 @@
 # Herkunft: homebase homebase/abruf.py @ c6956083eb4034806f3462d0a48732bf44a184a1: INSTALLIEREN, MENSAMAX_MAX_WOCHEN_VORAUS, MENSAMAX_WOCHEN, GELESEN, playwright_pruefen, mensamax_wochen,
 # mensamax_speichern, mensamax_abrufen
-# Angepasst für LunchLoop: ohne Google, Familiendatei, Abrufsperre und Kommandozeile; Konten kommen aus dem Speicher, der Anbieter als Parameter. Seitenänderung merken oder aufheben: seite_pruefen (Etappe 3). Menü je Kind: der Vergleich mit den Einstellungen nutzt speicher.anbieter_parameter().
+# Angepasst für LunchLoop: ohne Google, Familiendatei, Abrufsperre und Kommandozeile; Konten kommen aus dem Speicher, der Anbieter als Parameter. Seitenänderung merken oder aufheben: seite_pruefen (Etappe 3). Menü je Kind: der Vergleich mit den Einstellungen nutzt speicher.anbieter_parameter(). MENSAMAX_MAX_WOCHEN_VORAUS = 12 statt 8 (Teil 2 der Essen-Ansicht, 12 Wochen im Voraus; an homebase melden).
 """Lesen des Bestellstands bei MensaMax und Speichern des Ergebnisses (Abruf)."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from . import mensamax, regeln, seitencheck
 
 MENSAMAX_WOCHEN = 2  # laufende und nächste Woche (geplanter Abruf)
-MENSAMAX_MAX_WOCHEN_VORAUS = 8
+MENSAMAX_MAX_WOCHEN_VORAUS = 12  # LunchLoop: zwölf statt acht Wochen; was MensaMax dahinter nicht zeigt, bleibt „Stand unbekannt“
 INSTALLIEREN = "Bitte LunchLoop neu installieren (Playwright fehlt)."
 GELESEN = "gelesen"  # Meldung einer gespeicherten MensaMax-Woche
 

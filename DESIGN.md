@@ -25,8 +25,8 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Zeitraums; die Mitte nennt „Diese Woche · KW 50 · 07.12. bis 11.12.“ bzw. „KW 49–52“ mit Datum; „Heute“ springt zur heutigen Woche und
        behält den Zeitraum. Rechts „Bestellen für“: ein Chip je Kind, voreingestellt alle. Ein abgewähltes Kind verliert seine Auswahl, seine Zellen
        sind gedämpft ohne Kästchen und alle Sammelknöpfe und Summen lassen es aus; mindestens ein Kind bleibt gewählt.
-    2. *Zeitraum, Wochentage, Anzeige:* Chips „1 Woche“ (Standard), 2, 4, 8, 12 Wochen (am meisten 12; MensaMax zeigt höchstens acht Wochen im
-       Voraus, spätere Tage bleiben „Stand unbekannt“ und sind nicht bestellbar). Wochentage lassen sich ausblenden; sie gelten auch für die
+    2. *Zeitraum, Wochentage, Anzeige:* Chips „1 Woche“ (Standard), 2, 4, 8, 12 Wochen und „Eigener Zeitraum …“ (am meisten 12; LunchLoop liest bis zwölf Wochen im
+       Voraus, Tage, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und sind nicht bestellbar). Wochentage lassen sich ausblenden; sie gelten auch für die
        Sammelknöpfe. Bei mehreren Wochen filtert „Anzeigen“ nach Alle Tage, Nur offene, Nur bestellte, Nur Abweichungen (anderes Menü als der Standard);
        ein Filter blendet nur aus, die Auswahl bleibt.
     3. *Wählen und Aktionen (oben, nicht am Rand klebend):* „Alle offenen“ und „Alle bestellten“ wählen die angezeigten Tage mit diesem Status. Die Leiste
@@ -42,12 +42,18 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Symbol, Menü-Schaltfläche, Gericht und Preis. Gewählt werden können nicht bestellte Tage (bestellen) und bestellte Tage (abbestellen, rosa).
        Ist die Frist der Kita vorbei, zeigt die Zelle ein Schloss mit „Frist vorbei“ statt des Kästchens. Das Guthaben steht im Spaltenkopf
        (Abrufzeit im Tooltip). Bei mehreren Wochen scrollt die Liste in einem Rahmen mit festem Kopf (nicht am Handy).
-  - **Nächste Wochen** (unter der Woche, auch am Handy): je Woche ein Block mit je Kind einer Zeile aus fünf Quadraten (Bestellt,
-    Nicht bestellt, Stand unbekannt, Kein Kita-Tag; Tooltip nennt Kind, Tag und Status; gewählte Tage mit Rand), dazu die Legende. Ein Klick auf
-    einen Block springt dorthin; alle Wochen des angezeigten Zeitraums sind hervorgehoben. Das Fenster beginnt bei der heutigen Woche und umfasst mindestens 4, höchstens 12 Wochen.
-  - **Im Voraus bestellen:** „Zeitraum wählen …“ öffnet die Seitenleiste mit Von/Bis, Wochentagen und Kindern. Vor dem Klick steht die Wirkung
-    da („N Tage werden gewählt, davon M noch nicht bestellt“); „N Tage auswählen“ wählt nur aus (und stellt die Ansicht auf diesen Zeitraum, höchstens 12 Wochen), bestellt wird über die Aktionsleiste.
-    Ein abgelehnter Zeitraum bleibt zur Korrektur offen. Noch nicht gelesene Wochen lassen sich einzeln abwählen.
+  - **Nächste 12 Wochen** (unter der Woche, auch am Handy): je Woche ein Block mit je Kind einer Zeile aus fünf Quadraten (Bestellt, Nicht bestellt,
+    Stand unbekannt, Kein Kita-Tag; Tooltip nennt Kind, Tag, Status und Menü; gewählte Tage mit Rand). Bestellte Tage zeigen das Kürzel des Menüs
+    (K Tagesessen Kita, Kr Krippe, V Vegetarische Alternative, Al Allergikeressen, G Glutenfreies Menü; ein anderes Menü zeigt seine ersten zwei Buchstaben),
+    die Legende nennt je vorkommendem Menü Kürzel und Namen. Ein Klick auf einen Block springt dorthin; alle Wochen des angezeigten Zeitraums sind
+    hervorgehoben. Das Fenster umfasst immer 12 Wochen ab der heutigen Woche (bei einem Zeitraum weiter vorn ab dessen Beginn). Am Handy stehen drei Blöcke nebeneinander.
+  - **Eigener Zeitraum:** Der Chip „Eigener Zeitraum …“ (neben 1–12 Wochen) öffnet einen Kalender mit zwei Monaten (am Handy untereinander,
+    Zeitraum und Knöpfe bleiben unten sichtbar). Erster Klick = Beginn, zweiter = Ende; ein früherer Tag wird zum neuen Beginn, das Ende liegt nie davor, Tage
+    vor heute und hinter der zwölften Woche nach dem Beginn sind gesperrt, Pfeiltasten bewegen sich durch die Tage. Erst „Übernehmen“ stellt die Ansicht
+    ein (Tage außerhalb von Beginn und Ende bleiben ausgeblendet, der Chip nennt den Zeitraum); der Kalender wählt keine Tage. Danach wählen „Alle offenen“,
+    „Alle bestellten“ oder die Kästchen wie in jeder Ansicht. Blättern oder ein Wochenchip beendet den eigenen Zeitraum. Es gibt keinen eigenen Bereich „Im Voraus“ mehr.
+  - **Noch nicht gelesene Wochen:** LunchLoop liest bis zwölf Wochen nach der laufenden Woche bei MensaMax; „MensaMax abrufen“ liest alle angezeigten. Ungelesene
+    Wochen bleiben „Stand unbekannt“ und werden nie gewählt oder bestellt; „Zu erledigen“ nennt sie nur für den angezeigten Zeitraum und nur, wenn MensaMax sie überhaupt zeigt.
 - **Kinder:** Kind hinzufügen, ändern, entfernen. Je Kind ein **Standardmenü** (Auswahl: Tagesessen Kita, Tagesessen Krippe, Allergikeressen,
   Vegetarische Alternative, Glutenfreies Menü; leer = das Menü aus den Einstellungen). Es gilt beim Abrufen, Bestellen und in der Automatik; die
   Kinderkarte nennt es. Nach einer Änderung gilt der bisherige Stand des Kindes als unbekannt, bis MensaMax neu abgerufen ist. In der Wochenansicht
