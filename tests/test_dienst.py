@@ -166,6 +166,41 @@ class Zweite(DienstBasis):
         self.assertIsNone(bestaetigte_preise({"bestaetigt": {"preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": "3"}]}}))
 
 
+class MenueJeKind(DienstBasis):
+    def test_standardmenue_wird_gespeichert_geaendert_und_geprueft(self):
+        eingabe = {"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test"}
+        status, antwort = self.aendern({**eingabe, "menue": "Glutenfreies Menü"})
+        self.assertEqual(status, HTTPStatus.OK)
+        ben = {k["id"]: k for k in antwort["kinder"]}["ben"]
+        anna = {k["id"]: k for k in antwort["kinder"]}["anna"]
+        self.assertEqual((ben["menue"], ben["menue_wirksam"], anna["menue"], anna["menue_wirksam"]), ("Glutenfreies Menü", "Glutenfreies Menü", None, "Tagesessen Kita"))
+        status, antwort = self.aendern(eingabe)  # nicht angegeben: bleibt
+        self.assertEqual({k["id"]: k["menue"] for k in antwort["kinder"]}["ben"], "Glutenfreies Menü")
+        status, antwort = self.aendern({**eingabe, "menue": "<b>"})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertEqual({k["id"]: k["menue"] for k in self.dienst.kinder_json()}["ben"], "Glutenfreies Menü")
+        status, antwort = self.aendern({**eingabe, "menue": ""})  # leer: wieder das Menü aus den Einstellungen
+        self.assertEqual({k["id"]: k["menue"] for k in antwort["kinder"]}["ben"], None)
+
+    def test_abruf_und_bestellen_nutzen_je_kind_das_eigene_menue(self):
+        self.aendern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test", "menue": "Vegetarische Alternative"})
+        gesehen = []
+        echt = self.anbieter.lesen
+        with patch.object(mensamax, "lesen", lambda *a, **k: (gesehen.append(k.get("menue")), echt(*a, **k))[1]):
+            abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG], anbieter=self.dienst.speicher.anbieter_parameter())
+        self.assertEqual(gesehen[0], {"anna": "Tagesessen Kita", "ben": "Vegetarische Alternative"})
+        self.assertEqual(mensamax.menue_von(gesehen[0], "ben"), "Vegetarische Alternative")
+        self.assertEqual((mensamax.menue_von("Eins", "ben"), mensamax.menue_von({"anna": "X"}, "ben")), ("Eins", mensamax.MENUE))
+
+    def test_menuewechsel_eines_kindes_vor_dem_klick_sendet_nichts(self):
+        self.abrufen()
+        self.anbieter.vor_hook = lambda kind, tag: self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                                                  "benutzer": "anna-test", "menue": "Allergikeressen"})
+        self.bestellen(("anna", MONTAG))
+        self.assertEqual(self.anbieter.bestellt, set())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+
 class Dritte(DienstBasis):
     def test_menuewechsel_vor_dem_klick_sendet_nichts(self):
         self.abrufen()

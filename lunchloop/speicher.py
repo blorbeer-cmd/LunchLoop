@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS kinder (
     benutzer TEXT NOT NULL,
     wochentage TEXT NOT NULL,
     zuordnung TEXT NOT NULL,
-    position INTEGER NOT NULL
+    position INTEGER NOT NULL,
+    menue TEXT
 );
 CREATE TABLE IF NOT EXISTS sim_bestellungen (
     kind TEXT NOT NULL,
@@ -122,6 +123,9 @@ BUCHUNG_OFFEN = ("geplant", "gesendet", "unklar")
 BUCHUNG_ZUSTAENDE = BUCHUNG_OFFEN + ("bestaetigt", "nicht_gebucht")
 
 
+_BLEIBT = object()  # kind_speichern: Standardmenü nicht angegeben, bisherigen Wert behalten
+
+
 class DatenFehler(RuntimeError):
     """Gespeicherte Daten sind unlesbar oder stammen von einer unbekannten Version."""
 
@@ -134,6 +138,8 @@ class Speicher:
         with self._verbindung() as db:
             for befehl in filter(str.strip, SCHEMA.split(";")):
                 db.execute(befehl)
+            if "menue" not in [z[1] for z in db.execute("PRAGMA table_info(kinder)")]:  # Datenbank aus einer früheren Version: Standardmenü je Kind nachrüsten
+                db.execute("ALTER TABLE kinder ADD COLUMN menue TEXT")
             stand = db.execute("SELECT wert FROM meta WHERE schluessel = 'schema'").fetchone()
             if stand is None:
                 db.execute("INSERT INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
@@ -141,8 +147,9 @@ class Speicher:
                 raise DatenFehler(f"{self.pfad}: unbekannte Version {stand[0]}")
 
     # --- Kinder und MensaMax-Konten ---------------------------------------------
-    def kind_speichern(self, kind: str, name: str, konto: MensaMaxKonto, wochentage: tuple[str, ...] = ("mo", "di", "mi", "do", "fr")) -> None:
-        """Legt ein Kind an oder ändert es. Ändert sich das MensaMax-Konto, bekommt die Zuordnung eine neue Kennung: Verspätete
+    def kind_speichern(self, kind: str, name: str, konto: MensaMaxKonto, wochentage: tuple[str, ...] = ("mo", "di", "mi", "do", "fr"),
+                       menue=_BLEIBT) -> None:
+        """Legt ein Kind an oder ändert es. menue: Standardmenü des Kindes (None = das Menü aus den Einstellungen); nicht angegeben bleibt es. Ändert sich das MensaMax-Konto, bekommt die Zuordnung eine neue Kennung: Verspätete
         Ergebnisse des alten Kontos werden dann nie gespeichert und zählen nie."""
         if konto.kind != kind:
             raise ValueError("Konto gehört zu einem anderen Kind.")
@@ -151,11 +158,15 @@ class Speicher:
         if not wochentage or any(t not in regeln.WOCHENTAGE for t in wochentage) or len(set(wochentage)) != len(wochentage):
             raise ValueError("Wochentage: nur mo bis so, je einmal.")
         with self.sperre, self._verbindung() as db:
-            alt = db.execute("SELECT projekt, einrichtung, benutzer, zuordnung, position FROM kinder WHERE id = ?", (kind,)).fetchone()
+            alt = db.execute("SELECT projekt, einrichtung, benutzer, zuordnung, position, menue FROM kinder WHERE id = ?", (kind,)).fetchone()
+            if menue is _BLEIBT:
+                menue = alt[5] if alt else None
+            elif menue is not None:
+                menue = einstellungen.menue_pruefen(menue)
             zuordnung = alt[3] if alt and tuple(alt[:3]) == (konto.projekt, konto.einrichtung, konto.benutzer) else secrets.token_hex(6)
             position = alt[4] if alt else db.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM kinder").fetchone()[0]
-            db.execute("INSERT OR REPLACE INTO kinder VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                       (kind, name.strip(), konto.projekt, konto.einrichtung, konto.benutzer, json.dumps(list(wochentage)), zuordnung, position))
+            db.execute("INSERT OR REPLACE INTO kinder (id, name, projekt, einrichtung, benutzer, wochentage, zuordnung, position, menue) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (kind, name.strip(), konto.projekt, konto.einrichtung, konto.benutzer, json.dumps(list(wochentage)), zuordnung, position, menue))
 
     def kind_entfernen(self, kind: str) -> bool:
         with self.sperre, self._verbindung() as db:
@@ -163,8 +174,23 @@ class Speicher:
 
     def kinder(self) -> list[dict]:
         with self._verbindung() as db:
-            zeilen = db.execute("SELECT id, name, wochentage FROM kinder ORDER BY position").fetchall()
-        return [{"id": i, "name": n, "wochentage": json.loads(w)} for i, n, w in zeilen]
+            zeilen = db.execute("SELECT id, name, wochentage, menue FROM kinder ORDER BY position").fetchall()
+        return [{"id": i, "name": n, "wochentage": json.loads(w), "menue": m} for i, n, w, m in zeilen]
+
+    def anbieter_parameter(self) -> dict:
+        """Adresse und Menü je Kind (Standardmenü des Kindes, sonst das Menü aus den Einstellungen) aus demselben Datenbankstand,
+        für mensamax.lesen und mensamax.buchen. Jede Änderung von Adresse oder Kinder-Menü macht den Vergleich mit einem früheren Stand ungleich."""
+        with self.eine_transaktion():
+            anbieter = self._anbieter()
+            return {"start_url": anbieter.start_url, "menue": {k["id"]: k["menue"] or anbieter.menue for k in self.kinder()}}
+
+    def _anbieter(self) -> einstellungen.Anbieter:
+        with self._verbindung() as db:
+            zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'einstellungen'").fetchone()
+        try:
+            return einstellungen.laden(json.loads(zeile[0]) if zeile else None)
+        except ValueError:
+            return einstellungen.Anbieter()
 
     def mensamax_zuordnungen(self) -> dict[str, str]:
         """Kennung der aktuellen Zuordnung je Kind; jede neue Zuordnung eines Kontos bekommt eine neue."""
@@ -182,15 +208,12 @@ class Speicher:
         with self.eine_transaktion():
             konten = self._konten()
             zuordnungen = self.mensamax_zuordnungen()
-            with self._verbindung() as db:
-                zeile = db.execute("SELECT wert FROM meta WHERE schluessel = 'einstellungen'").fetchone()
-            try:
-                anbieter = einstellungen.laden(json.loads(zeile[0]) if zeile else None)
-            except ValueError:
-                anbieter = einstellungen.Anbieter()
-            # Auch Adresse und Menü gehören zur Quelle: Nach einem Wechsel passt kein alter Abruf und keine alte Vorschau mehr.
-            quelle = hashlib.sha256(f"{anbieter.start_url}\n{anbieter.menue}".encode()).hexdigest()[:8]
-            return konten, {k.kind: k.geheimnis + f"#{zuordnungen[k.kind]}#{quelle}" for k in konten}
+            anbieter = self._anbieter()
+            menues = {k["id"]: k["menue"] or anbieter.menue for k in self.kinder()}
+            # Auch Adresse und Menü (je Kind) gehören zur Quelle: Nach einem Wechsel passt kein alter Abruf und keine alte Vorschau mehr.
+            def quelle(kind: str) -> str:
+                return hashlib.sha256(f"{anbieter.start_url}\n{menues.get(kind, anbieter.menue)}".encode()).hexdigest()[:8]
+            return konten, {k.kind: k.geheimnis + f"#{zuordnungen[k.kind]}#{quelle(k.kind)}" for k in konten}
 
     def mensamax_kennzeichen(self) -> dict[str, str]:
         """Kennzeichen der gelesenen Quelle je Kind (Konto und Zuordnung)."""

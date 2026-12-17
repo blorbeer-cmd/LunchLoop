@@ -26,6 +26,36 @@ class Kinder(unittest.TestCase):
         self.assertEqual(speicher.kinder()[0]["wochentage"], ["mo", "mi"])
         self.assertEqual([k["id"] for k in speicher.kinder()], ["anna", "ben"])  # Reihenfolge bleibt
 
+    def test_standardmenue_je_kind_bleibt_bei_aenderungen_und_wirkt_nur_auf_dieses_kind(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        self.assertEqual([k["menue"] for k in speicher.kinder()], [None, None])
+        self.assertEqual(speicher.anbieter_parameter()["menue"], {"anna": "Tagesessen Kita", "ben": "Tagesessen Kita"})
+        vorher = speicher.mensamax_kennzeichen()
+        speicher.kind_speichern("ben", "Ben", BEN, menue="Vegetarische Alternative")
+        self.assertEqual(speicher.anbieter_parameter()["menue"], {"anna": "Tagesessen Kita", "ben": "Vegetarische Alternative"})
+        nachher = speicher.mensamax_kennzeichen()
+        self.assertEqual(nachher["anna"], vorher["anna"])  # Annas Stand bleibt gültig
+        self.assertNotEqual(nachher["ben"], vorher["ben"])  # Bens alter Abruf und alte Vorschau zählen nicht mehr
+        speicher.kind_speichern("ben", "Ben B.", BEN, ("mo", "di"))  # ohne Angabe bleibt das Menü
+        self.assertEqual(speicher.kinder()[1]["menue"], "Vegetarische Alternative")
+        speicher.einstellungen_speichern({"menue": "Mittag Kita"})  # das Menü aus den Einstellungen gilt nur, wo das Kind keines hat
+        self.assertEqual(speicher.anbieter_parameter()["menue"], {"anna": "Mittag Kita", "ben": "Vegetarische Alternative"})
+        speicher.kind_speichern("ben", "Ben B.", BEN, menue=None)
+        self.assertEqual(speicher.anbieter_parameter()["menue"]["ben"], "Mittag Kita")
+        with self.assertRaises(ValueError):
+            speicher.kind_speichern("ben", "Ben B.", BEN, menue="<b>")
+
+    def test_datenbank_ohne_menuespalte_wird_beim_start_ergaenzt(self):
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        speicher = Speicher(ordner.name)
+        speicher.kind_speichern("anna", "Anna", ANNA)
+        import sqlite3
+        with sqlite3.connect(speicher.pfad) as db:  # Stand einer früheren Version: Tabelle ohne Spalte menue
+            db.execute("ALTER TABLE kinder DROP COLUMN menue")
+        neu = Speicher(ordner.name)
+        self.assertEqual(neu.kinder(), [{"id": "anna", "name": "Anna", "wochentage": ["mo", "di", "mi", "do", "fr"], "menue": None}])
+
     def test_ungueltige_eingaben_werden_nicht_gespeichert(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
         for name, wochentage in (("", ("mo",)), ("x" * 41, ("mo",)), ("Anna", ()), ("Anna", ("montag",)), ("Anna", ("mo", "mo"))):
