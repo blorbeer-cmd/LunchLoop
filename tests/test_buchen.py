@@ -341,6 +341,38 @@ class Fehlerfaelle(BuchenBasis):
         self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "nicht_gebucht"})
         self.assertIn("Allergikeressen", self.speicher.buchungen("menue-0001")[0]["grund"])
 
+    def _abbestellung_unklar_ohne_standard(self):
+        """Allergikeressen ist das einzige Menü des Tages (Standardmenü fehlt) und bestellt; die Abbestellung bricht nach dem Senden ab."""
+        self.anbieter.ohne_standard = {MONTAG}
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
+        self.anbieter.bestellt, self.anbieter.bestellt_menue = {("anna", MONTAG)}, {("anna", MONTAG): "Allergikeressen"}
+        self.abrufen()
+        vorschau = self.vorschau([("anna", MONTAG)], "abbestellen")
+        ergebnis, senden = buchen.planen(self.speicher, "ab-0001", "abbestellen", vorschau, ansicht.bestell_auswahl(vorschau)[0], self.jetzt,
+                                         self.speicher.mensamax_kennzeichen())
+        self.assertEqual([b["menue"] for b in self.speicher.buchungen("ab-0001")], ["Allergikeressen"])
+        self.anbieter.absturz_nach_senden = True
+        buchen.ausfuehren(self.speicher, self.geheim, "ab-0001", "abbestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "unklar"})
+        self.anbieter.absturz_nach_senden = False
+        self.anbieter.bestellt.discard(("anna", MONTAG))  # die Verbindung brach ab, MensaMax hat die Abbestellung aber ausgeführt
+        self.anbieter.bestellt_menue.pop(("anna", MONTAG), None)
+
+    def test_spaetere_klaerung_bestaetigt_abbestellung_ohne_standardmenue(self):
+        self._abbestellung_unklar_ohne_standard()
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()  # der Tag zeigt jetzt „kein Angebot“ für das Standardmenü, Allergikeressen bleibt angeboten und ist nicht bestellt
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "bestaetigt"})
+
+    def test_spaetere_klaerung_meldet_keinen_erfolg_wenn_das_menue_noch_bestellt_ist(self):
+        self._abbestellung_unklar_ohne_standard()
+        self.anbieter.bestellt, self.anbieter.bestellt_menue = {("anna", MONTAG)}, {("anna", MONTAG): "Allergikeressen"}  # doch noch bestellt
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "nicht_gebucht"})
+
     def test_abgelaufene_frist_unmittelbar_vor_dem_senden_stoppt_den_tag(self):
         self.abrufen()
         _, ergebnis = self.senden(("anna", MONTAG), ("anna", DIENSTAG),

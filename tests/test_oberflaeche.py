@@ -353,6 +353,12 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#bestellen").click()
         self.assertEqual(seite.locator('dialog [data-vorschau-menue="ben"]').text_content(), "Vegetarische Alternative")
 
+    @staticmethod
+    def menue_uebernehmen(seite, name):
+        """Menüfenster: Menü ankreuzen und „Übernehmen“ drücken (ein Pfeiltastendruck allein ändert nichts)."""
+        seite.get_by_role("radio", name=re.compile(name)).first.check()
+        seite.locator("#menue-uebernehmen").click()
+
     def test_menue_je_tag_wird_in_der_woche_gewaehlt_in_der_vorschau_gezeigt_und_gesendet(self):
         self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
         self.kinder_anlegen()
@@ -364,7 +370,7 @@ class Oberflaeche(unittest.TestCase):
                 chip = seite.locator('[data-menue-wahl="anna|2026-12-07"]')
                 self.assertEqual(chip.text_content(), "Tagesessen Kita")  # ohne Wahl gilt das Standardmenü
                 chip.click()
-                seite.get_by_role("radio", name=re.compile("Allergikeressen")).first.check()
+                self.menue_uebernehmen(seite, "Allergikeressen")
                 self.assertEqual(chip.text_content(), "Allergikeressen")
                 zelle = seite.locator('[data-zeile="anna|2026-12-07"]')
                 self.assertIn("Seelachs", zelle.text_content())
@@ -395,10 +401,10 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[data-menue-wahl="ben|2026-12-08"]').click()
-        seite.get_by_role("radio", name=re.compile("Allergikeressen")).first.check()
+        self.menue_uebernehmen(seite, "Allergikeressen")
         self.assertEqual(seite.evaluate("zustand.menueTag"), {"ben|2026-12-08": "Allergikeressen"})
         seite.locator('[data-menue-wahl="ben|2026-12-08"]').click()
-        seite.get_by_role("radio", name=re.compile("Tagesessen Kita")).first.check()
+        self.menue_uebernehmen(seite, "Tagesessen Kita")
         self.assertEqual(seite.evaluate("zustand.menueTag"), {})
         seite.locator("#bestellen").click()
         seite.locator("#bestaetigen").wait_for()
@@ -417,7 +423,7 @@ class Oberflaeche(unittest.TestCase):
         chip = seite.locator('[data-menue-wahl="anna|2026-12-07"]')
         self.assertEqual(chip.text_content(), "Menü wählen")
         chip.click()
-        seite.get_by_role("radio", name=re.compile("Allergikeressen")).first.check()
+        self.menue_uebernehmen(seite, "Allergikeressen")
         zelle = seite.locator('[data-zeile="anna|2026-12-07"]')
         self.assertEqual(zelle.locator(".status").text_content().strip(), "Nicht bestellt")
         self.assertTrue(seite.locator('[id="w-anna|2026-12-07"]').is_checked())
@@ -442,6 +448,42 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
         self.assertEqual(seite.get_by_role("radio").count(), 3)
         self.assertIn("4,50", seite.locator("dialog[open]").text_content())
+
+    def test_menuefenster_aendert_nichts_ohne_uebernehmen_auch_nicht_mit_pfeiltasten(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
+        radio = seite.get_by_role("radio", name=re.compile("Tagesessen Kita")).first
+        radio.focus()
+        seite.keyboard.press("ArrowDown")  # Pfeiltaste wählt im Browser das nächste Menü an
+        self.assertTrue(seite.locator("dialog[open]").is_visible())  # das Fenster bleibt offen
+        self.assertEqual(seite.evaluate("zustand.menueTag"), {})
+        seite.locator("#menue-uebernehmen").click()
+        self.assertEqual(len(seite.evaluate("zustand.menueTag")), 1)
+        self.assertEqual(seite.locator("dialog[open]").count(), 0)
+        seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
+        seite.get_by_role("button", name="Abbrechen").click()
+        self.assertEqual(len(seite.evaluate("zustand.menueTag")), 1)
+
+    def test_verschwundenes_gewaehltes_menue_waehlt_den_tag_ab_und_sagt_es(self):
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
+        self.menue_uebernehmen(seite, "Allergikeressen")
+        self.assertEqual(seite.evaluate("zustand.menueTag"), {"anna|2026-12-07": "Allergikeressen"})
+        self.assertTrue(seite.locator('[data-zeile="anna|2026-12-07"] input[type=checkbox]').is_checked())
+        self.anbieter.zeilen = {}  # MensaMax bietet das gewählte Menü nicht mehr an, das Standardmenü bleibt
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
+        seite.evaluate("neuLaden()")
+        hinweis = seite.locator('[data-menue-verfallen="anna|2026-12-07"]')
+        hinweis.wait_for()
+        self.assertIn("Allergikeressen", hinweis.text_content())
+        self.assertEqual(seite.evaluate("zustand.menueTag"), {})
+        self.assertFalse(seite.locator('[data-zeile="anna|2026-12-07"] input[type=checkbox]').is_checked())  # nichts wird still mit dem Standardmenü bestellt
+        seite.locator('[data-zeile="anna|2026-12-07"] input[type=checkbox]').check()  # bewusst neu angekreuzt: Hinweis weg
+        self.assertEqual(seite.locator('[data-menue-verfallen]').count(), 0)
 
     def test_ohne_weitere_menues_gibt_es_keine_menuewahl(self):
         self.kinder_anlegen()
