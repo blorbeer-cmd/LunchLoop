@@ -564,6 +564,31 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(zeile.locator(".gericht").text_content(), "Neues Gericht")
         self.assertEqual(zeile.locator(".preis").text_content(), " · 4,60 €")
 
+    def test_anderes_gericht_nur_eines_kindes_blendet_die_angaben_je_kind_ein(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        zeile = seite.locator('[data-zeile="anna|2026-12-07"]')
+        ben = seite.locator('[data-zeile="ben|2026-12-07"]')
+        alt, alt_preis = ben.locator(".gericht").text_content(), ben.locator(".preis").text_content()
+        self.assertTrue(seite.evaluate("document.querySelector('[data-zeile=\"anna|2026-12-07\"]').closest('tr').classList.contains('gleich')"))
+
+        def anderes_gericht(route):
+            daten = route.fetch().json()
+            for kind in daten["kinder"]:
+                for t in kind["tage"]:
+                    if kind["id"] == "anna" and t["datum"] == "2026-12-07":
+                        t["gericht"], t["preis_cent"] = "Neues Gericht", 460
+            route.fulfill(status=200, body=json.dumps(daten), content_type="application/json")
+
+        seite.route("**/api/uebersicht*", anderes_gericht)
+        seite.evaluate("statusZeilenAktualisieren()")
+        zeile.locator(".gericht", has_text="Neues Gericht").wait_for(state="visible")
+        self.assertTrue(ben.locator(".gericht").is_visible())
+        self.assertEqual(ben.locator(".gericht").text_content(), alt)  # Ben behält sein Gericht und seinen Preis
+        self.assertEqual(ben.locator(".preis").text_content(), alt_preis)
+        self.assertEqual(zeile.locator(".preis").text_content(), " · 4,60 €")
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"]').locator("xpath=ancestor::tr//span[contains(@class,'gericht-zeile')]").count(), 0)
+
     def test_ladefehler_in_den_meldungen_wird_nicht_als_leer_angezeigt(self):
         seite = self.seite("handy")
         seite.route("**/api/protokoll", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
