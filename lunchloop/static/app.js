@@ -267,12 +267,19 @@ function fensterVon() {
   return von >= heute && isoPlus(von, 7 * (zustand.spanne - 1)) <= isoPlus(heute, 7 * (zustand.wochen - 1)) ? heute : von;
 }
 function uebersichtPfad() { return `uebersicht?wochen=${zustand.wochen}&von=${fensterVon()}`; }
+/* Zwischen dem Wechsel von Zeitraum oder Woche und dem Neuaufbau der Tafel zeigen Beschriftung und Zellen noch den alten Stand: Aktionen warten, bis der neue Zeitraum geladen ist. */
+function zeitraumLaedt() {
+  zustand.laedt = true;
+  for (const id of ["bestellen", "abbestellen"]) { const k = document.getElementById(id); if (k) k.disabled = true; }
+}
 function wocheSetzen(montag) {
+  zeitraumLaedt();
   zustand.von = montag;
   if (zustand.fensterVon && (montag < zustand.fensterVon || isoPlus(montag, 7 * (zustand.spanne - 1)) > isoPlus(zustand.fensterVon, 7 * (zustand.wochen - 1)))) { zustand.fensterVon = null; zustand.wochen = fensterWochen(); }
   neuLaden();
 }
 async function spanneSetzen(wochen) {
+  zeitraumLaedt();
   const imFeld = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest("#zeitraum-wahl"));
   zustand.spanne = wochen;
   zustand.fensterVon = null;
@@ -299,6 +306,7 @@ async function ansichtWoche(ziel) {
   zustand.von = zustand.von ? montagVon(zustand.von) : montagVon(heuteIso());
   const r = await api("GET", uebersichtPfad());
   if (nr !== zustand.zeilenNr) return ansichtWoche(ziel);  // eine jüngere Abfrage hat begonnen: neu lesen statt Älteres zu zeigen
+  zustand.laedt = false;
   if (!r.ok) {
     if (r.status === 400) { zustand.von = null; zustand.fensterVon = null; zustand.zrBis = null; zustand.spanne = 1; zustand.wochen = 4; }  // ein abgelehnter Start bleibt nicht gespeichert
     ziel.replaceChildren(el("p", {klasse: "meldung schlecht"}, r.daten.fehler), el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden"));
@@ -502,7 +510,7 @@ function wochenKarte(kinder, montag) {
         el("button", {type: "button", "aria-label": mehrere ? `${wochenText} zurück` : "Eine Woche zurück", title: mehrere ? `${wochenText} zurück` : "Eine Woche zurück", onclick: () => wocheSetzen(isoPlus(montag, -schritt))}, symbol("zurueck")),
         el("div", {klasse: "wochenwahl-mitte"}, el("strong", {}, name), el("span", {}, mehrere ? `${datumKnapp(montag)} bis ${datumKnapp(bis)}` : `KW ${kalenderwoche(montag)} · ${datumKnapp(montag)} bis ${datumKnapp(bis)}`)),
         el("button", {type: "button", "aria-label": mehrere ? `${wochenText} weiter` : "Eine Woche weiter", title: mehrere ? `${wochenText} weiter` : "Eine Woche weiter", onclick: () => wocheSetzen(isoPlus(montag, schritt))}, symbol("weiter"))),
-      el("button", {klasse: "knopf leise", type: "button", title: "Zur aktuellen Woche", onclick: () => { zustand.von = null; zustand.fensterVon = null; zustand.wochen = fensterWochen(); neuLaden(); }}, "Heute"),
+      el("button", {klasse: "knopf leise", type: "button", title: "Zur aktuellen Woche", onclick: () => { zeitraumLaedt(); zustand.von = null; zustand.fensterVon = null; zustand.wochen = fensterWochen(); neuLaden(); }}, "Heute"),
       kinderWahl),
     el("div", {klasse: "filterzeile"}, spannenWahl, tageWahl, filterWahl),
     el("div", {klasse: "aktionen"}, werkzeuge, auswahlLeiste(kinder)),
@@ -662,6 +670,7 @@ function zuVieleTage(anzahl) {
     el("div", {klasse: "zeile"}, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")));
 }
 function aktionStarten(aktion) {
+  if (zustand.laedt) return;  // der gewählte Zeitraum ist noch nicht geladen: nichts aus dem alten Stand wählen oder bestellen
   if (!zustand.auswahl.size) {
     const kandidaten = wochenTage(aktion === "bestellen" ? "nicht_bestellt" : "bestellt");
     if (kandidaten.length > MAX_TAGE_AUFTRAG) { zuVieleTage(kandidaten.length); return; }
@@ -949,6 +958,7 @@ async function abrufen() {
     const montag = new Date(datum + "T12:00:00"); montag.setDate(montag.getDate() - ((montag.getDay() + 6) % 7));
     wochen = Math.min(wochen, Math.floor(kalendertage(montag, new Date(grenze + "T12:00:00")) / 7) + 1);
   }
+  if (wochen < 1) { knopf.disabled = false; $("#abrufstand").textContent = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; return; }  // nie eine Anfrage für null oder negative Wochen
   const teil = wochen < zustand.wochen;
   zustand.abrufTeil = teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : "";  // bleibt nach dem Neuaufbau der Ansicht sichtbar
   const r = await api("POST", "abruf", {datum, wochen});
