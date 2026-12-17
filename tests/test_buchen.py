@@ -16,16 +16,16 @@ EINST = regeln.Einstellungen()
 
 
 def auswertung(start: date, bestellt: set, preise: dict | None = None, kind: str = "anna", zeilen: dict | None = None,
-               gewaehlt: dict | None = None, menue: str = mensamax.MENUE) -> dict:
+               gewaehlt: dict | None = None, menue: str = mensamax.MENUE, ohne_standard: frozenset | set = frozenset()) -> dict:
     """Wochenseite eines Kindes als Auswertung: Montag bis Freitag mit Menü, bestellte Tage markiert.
 
     zeilen: weitere Menüzeilen, die MensaMax jeden Tag anbietet (Name -> (Gericht, Preis in Cent oder None für den Tagespreis));
-    gewaehlt: (Kind, Tag) -> Name des bestellten Menüs (sonst das Menü des Kindes); menue: Menüzeile des Kindes."""
+    gewaehlt: (Kind, Tag) -> Name des bestellten Menüs (sonst das Menü des Kindes); menue: Menüzeile des Kindes; ohne_standard: Tage, an denen das Menü des Kindes fehlt (nur die weiteren Zeilen)."""
     zellen = []
     for i in range(5):
         tag = start + timedelta(days=i)
         tagespreis = (preise or {}).get(tag, 380)
-        alle = {menue: ("Nudeln", tagespreis), **{n: (g, tagespreis if p is None else p) for n, (g, p) in (zeilen or {}).items()}}
+        alle = {**({} if tag in ohne_standard else {menue: ("Nudeln", tagespreis)}), **{n: (g, tagespreis if p is None else p) for n, (g, p) in (zeilen or {}).items()}}
         bestellt_name = (gewaehlt or {}).get((kind, tag), menue)
         for nr, (name, (gericht, preis)) in enumerate(alle.items()):
             ausgewaehlt = (kind, tag) in bestellt and name == bestellt_name
@@ -61,6 +61,7 @@ class Anbieter:
         self.menue_gesendet: dict[tuple[str, date], str] = {}  # Menüzeile, aus der gesendet wurde (Kind, Tag)
         self.zeilen: dict[str, tuple[str, int | None]] = {}  # weitere Menüzeilen, die jeden Tag angeboten werden (siehe auswertung)
         self.bestellt_menue: dict[tuple[str, date], str] = {}  # bestelltes Menü (Kind, Tag); ohne Eintrag das Menü des Kindes
+        self.ohne_standard: set[date] = set()  # Tage, an denen MensaMax das Menü des Kindes nicht anbietet (nur die weiteren Zeilen)
 
     def _zeile_fehlt(self, kind: str, menue) -> bool:
         """Wie das Portal: Hat die Seite die gewünschte Menüzeile nicht, wird nicht gelesen und nichts gesendet."""
@@ -93,7 +94,7 @@ class Anbieter:
                     aktuell_preis = tagespreis if menue_tag == eigenes else (self.zeilen[menue_tag][1] if menue_tag in self.zeilen and self.zeilen[menue_tag][1] is not None else tagespreis)
                     if bestellt == ziel_bestellt:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
-                    elif menue_tag != eigenes and menue_tag not in self.zeilen:
+                    elif (menue_tag != eigenes and menue_tag not in self.zeilen) or (menue_tag == eigenes and tag in self.ohne_standard):
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": f"MensaMax bietet „{menue_tag}“ nicht an – nichts gesendet."}
                     elif not ziel_bestellt and self.bestellt_menue.get(schluessel, eigenes) != menue_tag:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "Ein anderes Menü ist bestellt – nichts gesendet."}
@@ -130,7 +131,7 @@ class Anbieter:
                                 else:
                                     self.bestellt_menue.pop(schluessel, None)
                         ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
-                woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind, self.zeilen, self.bestellt_menue, eigenes)
+                woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind, self.zeilen, self.bestellt_menue, eigenes, self.ohne_standard)
                 for tag in gesendet:
                     if (konto.kind, tag) in self.nach_senden_defekt:
                         woche_ = "MensaMax nach dem Senden nicht lesbar."
@@ -152,7 +153,7 @@ class Anbieter:
         self.menue_gelesen = {k.kind: mensamax.menue_von(menue if menue is not None else mensamax.MENUE, k.kind) for k in konten}
         return {k.kind: {"wochen": {w: ("Menüzeile im Speiseplan nicht erkennbar." if self._zeile_fehlt(k.kind, menue)
                                         else self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind, self.zeilen, self.bestellt_menue,
-                                                                              self.menue_gelesen[k.kind])) for w in wochen}}
+                                                                              self.menue_gelesen[k.kind], self.ohne_standard)) for w in wochen}}
                 for k in konten}
 
 
@@ -310,6 +311,35 @@ class Fehlerfaelle(BuchenBasis):
         self.anbieter.absturz_nach_senden = False
         _, ergebnis = self.senden(("anna", MONTAG))
         self.assertEqual(len(self.anbieter.gesendet), 1)
+
+    def _unklar_mit_menue(self, menue):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+        self.abrufen()
+        vorschau = ansicht.bestell_vorschau(self.speicher.daten(), [("anna", MONTAG)], self.jetzt, EINST, "bestellen", menues={("anna", MONTAG): menue})
+        ergebnis, senden = buchen.planen(self.speicher, "menue-0001", "bestellen", vorschau, ansicht.bestell_auswahl(vorschau)[0], self.jetzt,
+                                         self.speicher.mensamax_kennzeichen())
+        self.assertEqual([b["menue"] for b in self.speicher.buchungen("menue-0001")], [menue])  # dauerhaft gespeichert
+        self.anbieter.absturz_nach_senden = True
+        buchen.ausfuehren(self.speicher, self.geheim, "menue-0001", "bestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "unklar"})
+        self.anbieter.absturz_nach_senden = False
+
+    def test_spaetere_klaerung_bestaetigt_nur_das_gesendete_menue(self):
+        self._unklar_mit_menue("Vegetarische Alternative")
+        self.anbieter.bestellt, self.anbieter.bestellt_menue = {("anna", MONTAG)}, {("anna", MONTAG): "Vegetarische Alternative"}
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "bestaetigt"})
+
+    def test_spaetere_klaerung_meldet_kein_erfolg_bei_anderem_bestelltem_menue(self):
+        self._unklar_mit_menue("Vegetarische Alternative")
+        self.anbieter.bestellt, self.anbieter.bestellt_menue = {("anna", MONTAG)}, {("anna", MONTAG): "Allergikeressen"}  # in MensaMax ist etwas anderes bestellt
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-07"): "nicht_gebucht"})
+        self.assertIn("Allergikeressen", self.speicher.buchungen("menue-0001")[0]["grund"])
 
     def test_abgelaufene_frist_unmittelbar_vor_dem_senden_stoppt_den_tag(self):
         self.abrufen()
