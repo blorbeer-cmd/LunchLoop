@@ -1397,6 +1397,63 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#bestaetigen").wait_for()
         self.assertFalse(any(a.split("|")[1] == "2026-12-09" for a in seite.evaluate("[...zustand.auswahl]")))
 
+    def test_entferntes_kind_laesst_das_verbleibende_kind_gewaehlt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-kind-chip="ben"]').uncheck()
+        self.dienst.kind_entfernen("anna")  # in einem anderen Fenster entfernt: nur Ben bleibt, er war abgewählt
+        seite.evaluate("neuLaden()")
+        seite.locator('[id="w-ben|2026-12-07"]').wait_for()  # Bens Zellen lassen sich wieder ankreuzen
+        self.assertFalse(seite.locator("#bestellen").is_disabled())
+        self.assertEqual(seite.evaluate("zustand.kinderAus.size"), 0)
+
+    def test_sammelknoepfe_ohne_auswahl_folgen_dem_anzeigefilter(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.get_by_role("radio", name="Nur bestellte").check()
+        self.assertTrue(seite.locator("#bestellen").is_disabled())  # kein offenes Essen passt zum Filter: nichts wird still gewählt
+        self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
+        seite.get_by_role("button", name="Alle offenen").click()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        seite.get_by_role("radio", name="Nur offene").check()
+        self.assertTrue(seite.locator("#abbestellen").is_disabled())
+        self.assertIn("9 offene bestellen", seite.locator("#bestellen").get_attribute("aria-label"))
+
+    def test_wochenzeile_zaehlt_nur_mit_gueltigem_stand_und_folgt_dem_abruf(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        zaehlung = seite.locator('[data-zaehlung="2026-12-07"]')
+        expect(zaehlung).to_contain_text("10 offen")
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
+        seite.evaluate("statusZeilenAktualisieren()")
+        expect(zaehlung).to_contain_text("9 offen · 1 bestellt")  # folgt dem neuen Stand
+        seite.evaluate("zeilenUnbekannt()")
+        expect(zaehlung).to_have_text("· Stand unbekannt")  # nie alte Zahlen ohne gültigen Stand
+        self.assertNotIn("offen", zaehlung.text_content())
+
+    def test_mehr_als_200_tage_werden_mit_klarer_meldung_abgelehnt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        anfragen = []
+        seite.on("request", lambda r: anfragen.append(r.url) if "/api/vorschau" in r.url else None)
+        seite.evaluate("""() => { for (let i = 0; i < 201; i += 1) { const k = "anna|" + isoPlus("2027-01-01", i); zustand.auswahl.add(k); zustand.preise[k] = {preis: 380, status: "nicht_bestellt"}; } auswahlAktualisieren(); }""")
+        seite.locator("#bestellen").click()
+        expect(seite.locator("dialog[open]")).to_contain_text("höchstens 200 je Auftrag")
+        self.assertEqual(anfragen, [])  # der Dienst wird gar nicht erst gefragt
+        self.assertEqual(self.anbieter.gesendet, [])
+        seite.get_by_role("button", name="Schließen", exact=True).click()
+        seite.get_by_role("button", name="Auswahl aufheben").click()
+        expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")
+        seite.evaluate("""() => { wochenTage = (status) => Array.from({length: 201}, (_, i) => ({kind: zustand.kinder[0], schluessel: "anna|" + isoPlus("2027-01-01", i)})); }""")
+        seite.locator("#bestellen").click()  # ohne Auswahl: auch der automatische Weg wählt nichts über der Grenze
+        expect(seite.locator("dialog[open]")).to_contain_text("höchstens 200 je Auftrag")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        self.assertEqual(anfragen, [])
+
     def test_zeitraum_behaelt_abgewaehlte_wochentage_beim_neuaufbau(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
