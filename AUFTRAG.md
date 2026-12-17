@@ -1,14 +1,15 @@
-# Aktueller Auftrag: Abbestellen nach Fristende: auf das Neuladen der Seite warten
+# Aktueller Auftrag: Essensansicht modernisieren und Menü je Kind wählen
 
-**Auftrag vom 17.12.2026** (Nutzer: „Auch in lunchloop beheben“, nach der Ursachensuche in homebase): Im echten MensaMax ruft der Knopf
-`showBitteWarten();addMenu(…)`. addMenu färbt die Zelle sofort selbst rot („tdSelected3“) und lädt die Seite dann mit der Aktion neu;
-erst die Antwort des Servers zeigt das Fenster „Meldung“. LunchLoop hielt die rote Zelle für das Ergebnis, lud die Woche neu und brach
-das Neuladen ab („keine Änderung“). Übernommen wird der Fix aus homebase PR #54: nach dem Klick und nach „Ja“/„Nein“ warten, bis eine
-gestartete Seite neu geladen ist, dazu der Simulator-Modus „wie MensaMax“ mit Tests. Nur Simulator und erfundene Daten, kein Zugriff
-auf echte Konten. Abschluss als Draft-PR.
+**Auftrag vom 17.12.2026** (Nutzer, mehrere Entwürfe und Rückfragen am selben Tag): Die Oberfläche der Essensansicht ist unübersichtlich. Neu:
+oben eine Woche (Pfeile, Kinder als Spalten, eine Aktionsleiste „offene bestellen / bestellte abbestellen“), darunter die Übersicht der nächsten
+Wochen, darunter „Im Voraus bestellen“ (PR #15, Entwurf H2). Dazu die Wahl des Menüs (Tagesessen Kita, Tagesessen Krippe, Allergikeressen,
+Vegetarische Alternative, Glutenfreies Menü): **Schritt 1 (dieser PR)** ist ein Standardmenü je Kind, das beim Abrufen, Bestellen und in der
+Automatik gilt. **Schritt 2 (offen)** ist die Wahl des Menüs je Tag; sie braucht, dass LunchLoop alle Menüzeilen eines Tages liest und das
+bestellte Menü erkennt (Kern aus homebase, Abstimmung nötig). Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten.
 
 ## Frühere Aufträge
 
+- **Abbestellen nach Fristende (17.12.2026), erledigt (PR #13):** Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54), Simulator-Modus „wie MensaMax“.
 - **Abbestellen ohne erkannte Meldung nachvollziehbar machen (16.12.2026), erledigt (PR #12):** Diagnose nach dem Klick aus homebase.
 
 - **Kind eintragen und Ferienwoche lesen (16.12.2026), erledigt (PR #9, #11):** Kürzel aus dem Namen, Ferienwoche mit mehreren Menüzeilen, kein „null“ im Ergebnisfenster.

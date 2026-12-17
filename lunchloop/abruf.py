@@ -1,6 +1,6 @@
 # Herkunft: homebase homebase/abruf.py @ c6956083eb4034806f3462d0a48732bf44a184a1: INSTALLIEREN, MENSAMAX_MAX_WOCHEN_VORAUS, MENSAMAX_WOCHEN, GELESEN, playwright_pruefen, mensamax_wochen,
 # mensamax_speichern, mensamax_abrufen
-# Angepasst für LunchLoop: ohne Google, Familiendatei, Abrufsperre und Kommandozeile; Konten kommen aus dem Speicher, der Anbieter als Parameter. Seitenänderung merken oder aufheben: seite_pruefen (Etappe 3).
+# Angepasst für LunchLoop: ohne Google, Familiendatei, Abrufsperre und Kommandozeile; Konten kommen aus dem Speicher, der Anbieter als Parameter. Seitenänderung merken oder aufheben: seite_pruefen (Etappe 3). Menü je Kind: der Vergleich mit den Einstellungen nutzt speicher.anbieter_parameter().
 """Lesen des Bestellstands bei MensaMax und Speichern des Ergebnisses (Abruf)."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import importlib.util
 import re
 from datetime import date, datetime, timedelta
 
-from . import einstellungen as einstellungen_modul, mensamax, regeln, seitencheck
+from . import mensamax, regeln, seitencheck
 
 MENSAMAX_WOCHEN = 2  # laufende und nächste Woche (geplanter Abruf)
 MENSAMAX_MAX_WOCHEN_VORAUS = 8
@@ -121,7 +121,7 @@ def mensamax_abrufen(speicher, geheim, jetzt: datetime, kanal: str | None,
     # Konten und Zuordnung aus demselben Stand, vor dem Lesen: Eine spätere Änderung verwirft dieses Ergebnis.
     with speicher.eine_transaktion():  # Konten, Kennzeichen und Menü aus demselben Stand
         konten, kennzeichen = speicher.mensamax_stand()
-        aktuell = einstellungen_modul.laden(speicher.einstellungen_laden()).als_parameter()
+        aktuell = speicher.anbieter_parameter()
     if anbieter is not None and anbieter != aktuell:
         # Adresse oder Menü wurden geändert, nachdem der Lauf sie gelesen hat: nichts lesen, nichts speichern (nie das alte Menü
         # mit der Kennung des neuen).
