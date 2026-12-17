@@ -20,21 +20,33 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
 - **Essen** (von oben nach unten):
   - **Kopf:** „Essen“, Abrufstand und „MensaMax abrufen“ als Symbolknopf mit Tooltip. Zu erledigen steht nur, was eine Entscheidung braucht:
     Tage mit „Stand unbekannt“ („Jetzt nachsehen“) und ein Guthaben, das für die Auswahl nicht reicht. Ohne gültigen Stand ist die Zeile ausgeblendet.
-  - **Wochenansicht:** immer genau eine Woche. Pfeile (Tooltip „Eine Woche zurück/weiter“) neben „Diese Woche · KW 50 · 07.12. bis 11.12.“ und
-    „Heute“. Tage als Zeilen, Kinder als Spalten (am Handy je Tag ein Block mit den Kindern nebeneinander). Die Zelle ist die Auswahlfläche:
-    Kästchen, Status als Text mit Symbol, Gericht und Preis. Gewählt werden können nicht bestellte Tage (bestellen) und bestellte Tage
-    (abbestellen, rosa). Ist die Frist der Kita vorbei, zeigt die Zelle ein Schloss mit „Frist vorbei“ statt des Kästchens. „Offene wählen“ im
-    Spaltenkopf wählt die nicht bestellten Tage des Kindes in dieser Woche; das Guthaben steht darunter (Abrufzeit im Tooltip).
-  - **Eine Aktionsleiste** (klebt am Rand): Ohne Auswahl meint sie die Woche („n offene bestellen · € …“, „m abbestellen …“), mit Auswahl
-    nur die gewählten Tage („x bestellen · € …“, „y abbestellen …“, dazu Anzahl, Summe und Verteilung je Kind, „Gewählte Tage ansehen“,
-    „Aufheben“). Beide Knöpfe öffnen immer zuerst die **Vorschau** (Kind, Tag, Aktion, Preis, Summe); gesendet wird erst nach der
-    Bestätigung. Danach zeigt das Ergebnis je Kind und Tag: von MensaMax bestätigt, nicht gebucht oder unklar (mit Grund). Eine gemischte
-    Auswahl bestellt und bestellt ab jeweils mit eigener Zahl, die Automatik bestellt nie ab.
+  - **Eine Ansicht für Woche und Zeitraum** (ein Rahmen, von oben nach unten):
+    1. *Blättern und Kinder:* Pfeile (Tooltip „Eine Woche zurück/weiter“, bei mehreren Wochen „4 Wochen zurück/weiter“) springen um die Länge des
+       Zeitraums; die Mitte nennt „Diese Woche · KW 50 · 07.12. bis 11.12.“ bzw. „KW 49–52“ mit Datum; „Heute“ springt zur heutigen Woche und
+       behält den Zeitraum. Rechts „Bestellen für“: ein Chip je Kind, voreingestellt alle. Ein abgewähltes Kind verliert seine Auswahl, seine Zellen
+       sind gedämpft ohne Kästchen und alle Sammelknöpfe und Summen lassen es aus; mindestens ein Kind bleibt gewählt.
+    2. *Zeitraum, Wochentage, Anzeige:* Chips „1 Woche“ (Standard), 2, 4, 8, 12 Wochen (am meisten 12; MensaMax zeigt höchstens acht Wochen im
+       Voraus, spätere Tage bleiben „Stand unbekannt“ und sind nicht bestellbar). Wochentage lassen sich ausblenden; sie gelten auch für die
+       Sammelknöpfe. Bei mehreren Wochen filtert „Anzeigen“ nach Alle Tage, Nur offene, Nur bestellte, Nur Abweichungen (anderes Menü als der Standard);
+       ein Filter blendet nur aus, die Auswahl bleibt.
+    3. *Wählen und Aktionen (oben, nicht am Rand klebend):* „Alle offenen“ und „Alle bestellten“ wählen die angezeigten Tage mit diesem Status. Die Leiste
+       zeigt ohne Auswahl den Zeitraum („n offene bestellen · € …“, „m abbestellen …“ für die gewählten Kinder und Tage), mit Auswahl nur die gewählten
+       Tage („x bestellen · € …“, „y abbestellen …“, Anzahl, Verteilung je Kind) und den sichtbaren Knopf „Auswahl aufheben“. Gewählte, aber gerade
+       nicht angezeigte Tage (anderer Zeitraum, Filter, Wochentag) stehen unter „Gewählt, aber nicht angezeigt (n)“ und lassen sich einzeln abwählen.
+       Beide Knöpfe öffnen immer zuerst die **Vorschau** (Kind, Tag, Aktion, Preis, Summe); gesendet wird erst nach der Bestätigung. Danach zeigt das
+       Ergebnis je Kind und Tag: von MensaMax bestätigt, nicht gebucht oder unklar (mit Grund). Eine gemischte Auswahl bestellt und bestellt ab jeweils
+       mit eigener Zahl, die Automatik bestellt nie ab.
+    4. *Liste:* Tage als Zeilen, Kinder als Spalten (am Handy je Tag ein Block mit den Kindern nebeneinander), bei mehreren Wochen mit einer
+       Zeile je Woche („KW 50 · 07.12. bis 11.12. · 9 offen · 1 bestellt“). Kästchen wählen die ganze Gruppe: im Kopf alle angezeigten Tage, je Kind
+       eine Spalte, je Woche, je Tag beide Kinder; „teils“ zeigt eine Teilauswahl. Die Zelle ist die Auswahlfläche: Kästchen, Status als Text mit
+       Symbol, Menü-Schaltfläche, Gericht und Preis. Gewählt werden können nicht bestellte Tage (bestellen) und bestellte Tage (abbestellen, rosa).
+       Ist die Frist der Kita vorbei, zeigt die Zelle ein Schloss mit „Frist vorbei“ statt des Kästchens. Das Guthaben steht im Spaltenkopf
+       (Abrufzeit im Tooltip). Bei mehreren Wochen scrollt die Liste in einem Rahmen mit festem Kopf (nicht am Handy).
   - **Nächste Wochen** (unter der Woche, auch am Handy): je Woche ein Block mit je Kind einer Zeile aus fünf Quadraten (Bestellt,
     Nicht bestellt, Stand unbekannt, Kein Kita-Tag; Tooltip nennt Kind, Tag und Status; gewählte Tage mit Rand), dazu die Legende. Ein Klick auf
-    einen Block öffnet die Woche oben; die angezeigte Woche ist hervorgehoben. Das Fenster beginnt bei der heutigen Woche (4 Wochen).
+    einen Block springt dorthin; alle Wochen des angezeigten Zeitraums sind hervorgehoben. Das Fenster beginnt bei der heutigen Woche und umfasst mindestens 4, höchstens 12 Wochen.
   - **Im Voraus bestellen:** „Zeitraum wählen …“ öffnet die Seitenleiste mit Von/Bis, Wochentagen und Kindern. Vor dem Klick steht die Wirkung
-    da („N Tage werden gewählt, davon M noch nicht bestellt“); „N Tage auswählen“ wählt nur aus, bestellt wird über die Aktionsleiste.
+    da („N Tage werden gewählt, davon M noch nicht bestellt“); „N Tage auswählen“ wählt nur aus (und stellt die Ansicht auf diesen Zeitraum, höchstens 12 Wochen), bestellt wird über die Aktionsleiste.
     Ein abgelehnter Zeitraum bleibt zur Korrektur offen. Noch nicht gelesene Wochen lassen sich einzeln abwählen.
 - **Kinder:** Kind hinzufügen, ändern, entfernen. Je Kind ein **Standardmenü** (Auswahl: Tagesessen Kita, Tagesessen Krippe, Allergikeressen,
   Vegetarische Alternative, Glutenfreies Menü; leer = das Menü aus den Einstellungen). Es gilt beim Abrufen, Bestellen und in der Automatik; die
