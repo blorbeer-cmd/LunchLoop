@@ -1,14 +1,14 @@
-# Aktueller Auftrag: Eine Essen-Ansicht für Woche und Zeitraum
+# Aktueller Auftrag: Übersicht über zwölf Wochen, Kalender und Abruf bis zwölf Wochen (Teil 2 von 2)
 
-**Auftrag vom 17.12.2026** (Nutzer: „Bauen“, nach den Entwürfen N1–N5): Die Essen-Ansicht zeigt Woche und längeren Zeitraum in einem Rahmen. Zeitraum-Chips
-1/2/4/8/12 Wochen (Standard eine Woche), Pfeile springen um die Länge des Zeitraums, „Heute“ behält ihn. „Bestellen für“ wählt die Kinder (Standard alle),
-Wochentage und (bei mehreren Wochen) ein Filter blenden Tage aus. Aktionsleiste oben im Rahmen mit „Alle offenen“, „Alle bestellten“ und sichtbarem „Auswahl
-aufheben“. Kästchen je Tag, Woche, Kind und für alle angezeigten Tage; die Liste ist kompakter. Das Limit steigt von 8 auf 12 Wochen. **Pull Request 1 von 2:**
-dieser Umbau. Pull Request 2: Übersicht „Nächste Wochen“ mit Menükürzeln, Kalender für „Eigener Zeitraum“, das alte „Im Voraus bestellen“ entfällt, und der MensaMax-Abruf (Dienst und Automatik) wird von acht auf zwölf Wochen angehoben, damit sich auch zwölf Wochen bestellen lassen. Das ändert den MensaMax-Kern (Meldung an homebase); Wochen, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und werden nie bestellt.
-MensaMax zeigt höchstens acht Wochen im Voraus: Tage dahinter bleiben „Stand unbekannt“ und nicht bestellbar. Nur Simulator und erfundene Daten.
+**Auftrag vom 17.12.2026** (Nutzer: „Bauen“ nach den Entwürfen N1–N5, Teil 1 ist gemergt, „Ja“ zum Start von Teil 2): Die Übersicht „Nächste Wochen“ zeigt zwölf Wochen und
+auf bestellten Tagen das Kürzel des Menüs (K, Kr, V, Al, G) mit Legende; der Chip „Eigener Zeitraum …“ öffnet einen Kalender (Beginn und Ende, das Ende nie vor dem Beginn,
+höchstens 12 Wochen); der alte Bereich „Im Voraus bestellen“ mit Seitenleiste entfällt, bestellt wird mit „Alle offenen“ und den Kästchen in der einen Ansicht. Der
+MensaMax-Abruf (Dienst, geplanter Abruf und Automatik) steigt von acht auf zwölf Wochen. Das ändert den MensaMax-Kern (`abruf.py`, `automatik.py`, `buchen.py`: Meldung an
+homebase); Wochen, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und werden nie bestellt. Nur Simulator und erfundene Daten.
 
 ## Frühere Aufträge
 
+- **Eine Essen-Ansicht für Woche und Zeitraum, Teil 1 (17.12.2026), erledigt (PR #18):** Zeitraum-Chips 1/2/4/8/12 Wochen, Pfeile um die Länge des Zeitraums, „Bestellen für“, Wochentage und Filter, eine Aktionsleiste oben mit „Alle offenen“, „Alle bestellten“ und „Auswahl aufheben“, Kästchen je Tag, Woche, Kind und für alle, Limit 12 Wochen.
 - **Menü je einzelnem Tag wählen (17.12.2026), erledigt (PR #17):** Menü je Kind und Tag in der Wochentafel, bestelltes Menü erkennen, Vorschau und Klick je Menü (Kern: `mensamax.py`, `buchen.py`).
 - **Essensansicht modernisieren und Standardmenü je Kind (17.12.2026), erledigt (PR #15, #16):** Woche oben, „Nächste Wochen“, „Im Voraus bestellen“, eine Aktionsleiste;
   je Kind ein Standardmenü für Abrufen, Bestellen und Automatik.

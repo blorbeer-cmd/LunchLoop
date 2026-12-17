@@ -242,12 +242,9 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00"})  # Montag 07.12. gesperrt, Dienstag offen
         seite = self.seite("pc")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").fill("2026-12-07")
-        seite.locator("#zr-bis").fill("2026-12-08")
-        seite.get_by_text("2 Tage werden gewählt").wait_for()  # nur Dienstag, für beide Kinder
-        seite.locator("#zr-waehlen").click()
-        seite.get_by_text("2 gewählt").wait_for()
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
+        seite.locator("#alle-offenen").click()
+        seite.get_by_text("2 gewählt").wait_for()  # nur Dienstag, für beide Kinder
         self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-08", "ben|2026-12-08"])
 
     def test_guthabenwarnung_erscheint_auch_wenn_zuerst_keine_aufgabe_da_war(self):
@@ -358,6 +355,21 @@ class Oberflaeche(unittest.TestCase):
         """Menüfenster: Menü ankreuzen und „Übernehmen“ drücken (ein Pfeiltastendruck allein ändert nichts)."""
         seite.get_by_role("radio", name=re.compile(name)).first.check()
         seite.locator("#menue-uebernehmen").click()
+
+    @staticmethod
+    def eigener_zeitraum(seite, von, bis):
+        """Kalender „Eigener Zeitraum“: Beginn und Ende anklicken (blättert bei Bedarf zum Monat) und übernehmen."""
+        seite.locator("#eigener-zeitraum").click()
+        for tag in (von, bis):
+            ziel = seite.locator(f'[data-kal="{tag}"]')
+            for _ in range(24):
+                if ziel.count():
+                    break
+                seite.get_by_role("button", name="Späterer Monat").click()
+            ziel.click()
+        seite.locator("#kal-uebernehmen").click()
+        seite.locator("#kalender").wait_for(state="hidden")
+        seite.wait_for_function("() => zustand.laedt !== true")  # die Ansicht ist mit dem neuen Zeitraum aufgebaut
 
     def test_menue_je_tag_wird_in_der_woche_gewaehlt_in_der_vorschau_gezeigt_und_gesendet(self):
         self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
@@ -499,17 +511,14 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#darstellung").select_option("system")
         self.assertIsNone(seite.evaluate("document.documentElement.dataset.theme"))
 
-    def test_zeitraum_nur_fuer_ein_kind_nennt_vorher_die_wirkung(self):
+    def test_eigener_zeitraum_zaehlt_vorher_und_ein_abgewaehltes_kind_faellt_heraus(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").fill("2026-12-07")
-        seite.locator("#zr-bis").fill("2026-12-08")
-        seite.locator("#zr-bis").dispatch_event("change")
-        seite.get_by_text("4 Tage werden gewählt").wait_for()  # die Wirkung steht vor dem Klick da
-        seite.locator("#seitenleiste").get_by_label("Ben", exact=True).uncheck()
-        seite.get_by_text("2 Tage werden gewählt").wait_for()
-        seite.locator("#zr-waehlen").click()
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
+        expect(seite.locator("#bestellen")).to_contain_text("4 offene bestellen")  # die Wirkung steht vor jedem Klick in der Leiste
+        seite.locator("#alle-offenen").click()
+        seite.get_by_text("4 gewählt").wait_for()
+        seite.locator('[data-kind-chip]').nth(1).uncheck()  # Ben abwählen: seine Tage fallen aus der Auswahl
         seite.get_by_text("2 gewählt").wait_for()
         self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-07", "anna|2026-12-08"])
 
@@ -587,14 +596,12 @@ class Oberflaeche(unittest.TestCase):
     def test_zeitraum_kreuzt_alle_kinder_an(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").fill("2026-12-07")
-        seite.locator("#zr-bis").fill("2026-12-08")
-        seite.locator("#zr-waehlen").click()
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
+        seite.locator("#alle-offenen").click()
         seite.get_by_text("4 gewählt").wait_for()
 
-    def test_zeitraum_verwirft_eine_alte_tageswahl_eines_abgewaehlten_tages(self):
-        # Review PR #17: Im Zeitraum gilt das Standardmenü; eine früher gewählte, dann abgewählte Tagesalternative greift nicht wieder.
+    def test_gewaehltes_tagesmenue_bleibt_im_eigenen_zeitraum_sichtbar_und_gilt_in_der_vorschau(self):
+        # Review PR #17: Was die Tafel als Menü zeigt, gilt auch in der Vorschau, nie ein unsichtbarer Rest einer früheren Wahl.
         self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
         self.kinder_anlegen()
         seite = self.seite("pc")
@@ -602,43 +609,36 @@ class Oberflaeche(unittest.TestCase):
         self.menue_uebernehmen(seite, "Allergikeressen")
         seite.locator('[id="w-anna|2026-12-07"]').uncheck()
         self.assertEqual(seite.evaluate("zustand.menueTag"), {"anna|2026-12-07": "Allergikeressen"})  # die Wahl bleibt beim Abwählen stehen
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").fill("2026-12-07")
-        seite.locator("#zr-bis").fill("2026-12-08")
-        seite.locator("#zr-waehlen").click()
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
+        self.assertEqual(seite.locator('[data-menue-wahl="anna|2026-12-07"]').text_content(), "Allergikeressen")  # und ist in der Zelle zu sehen
+        seite.locator("#alle-offenen").click()
         seite.get_by_text("4 gewählt").wait_for()
-        self.assertEqual(seite.evaluate("zustand.menueTag"), {})
         seite.locator("#bestellen").click()
         seite.locator("#bestaetigen").wait_for()
-        self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').first.text_content(), "Tagesessen Kita")
-        self.assertIn("(15,20", seite.locator("#bestaetigen").text_content())  # 4 × 3,80 € wie in der Zeitraumwahl
+        self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').all_text_contents(), ["Allergikeressen", "Tagesessen Kita"])
+        self.assertIn("(15,60", seite.locator("#bestaetigen").text_content())  # 4,20 € + 3 × 3,80 €
 
     def test_zeitraum_rechnet_schon_gewaehlte_tagesmenues_mit_ihrem_preis(self):
-        # Review PR #17: Der Vorabpreis des Zeitraums gilt für dieselben Menüs wie die folgende Vorschau.
+        # Review PR #17: Der Preis in der Leiste gilt für dieselben Menüs wie die folgende Vorschau.
         self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
         self.menue_uebernehmen(seite, "Allergikeressen")  # Anna, Montag: 4,20 €, schon angekreuzt
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").fill("2026-12-07")
-        seite.locator("#zr-bis").fill("2026-12-07")
-        seite.locator("#zr-bis").dispatch_event("change")
-        seite.get_by_text("2 Tage werden gewählt").wait_for()
-        self.assertIn("(8,00", seite.locator("#seitenleiste").text_content())  # 4,20 € Allergikeressen + 3,80 € Standardmenü
-        seite.locator("#zr-waehlen").click()
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-07")
+        seite.locator("#alle-offenen").click()
         seite.get_by_text("2 gewählt").wait_for()
+        self.assertIn("8,00", seite.locator("#bestellen").text_content())  # 4,20 € Allergikeressen + 3,80 € Standardmenü
         seite.locator("#bestellen").click()
         seite.locator("#bestaetigen").wait_for()
-        self.assertIn("(8,00", seite.locator("#bestaetigen").text_content())  # dieselbe Summe wie in der Vorschau
+        self.assertIn("(8,00", seite.locator("#bestaetigen").text_content())  # dieselbe Summe wie in der Leiste
 
     def test_zeitraum_ueber_mehr_wochen_zeigt_und_zaehlt_alle_gewaehlten_tage(self):
         self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])  # die Wochen bis Ende Dezember sind gelesen
         seite = self.seite("pc")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").fill("2026-12-07")
-        seite.locator("#zr-bis").fill("2026-12-28")
-        seite.locator("#zr-waehlen").click()
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-28")
+        seite.locator("#alle-offenen").click()
         seite.get_by_text("32 gewählt").wait_for()
         seite.locator('[data-montag="2026-12-28"]').click()  # die letzte Woche aus der Übersicht öffnen
         seite.locator('[data-montag="2026-12-28"][aria-current="true"]').wait_for()
@@ -650,28 +650,40 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name="Anna Mo., 14.12. abwählen").click()
         seite.get_by_text("30 gewählt").wait_for()
 
-    def test_zu_langer_zeitraum_wird_abgelehnt_nicht_gekuerzt(self):
+    def test_kalender_sperrt_tage_hinter_zwoelf_wochen_und_vor_heute_und_nimmt_ein_frueheres_ende_als_beginn(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").fill("2026-12-07")
-        seite.locator("#zr-bis").fill("2027-03-01")
-        seite.locator("#zr-waehlen").click()
-        seite.get_by_text("höchstens 12 Wochen").wait_for()
-        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        seite.locator("#eigener-zeitraum").click()
+        self.assertTrue(seite.locator('[data-kal="2026-12-02"]').is_disabled())  # vergangene Tage sind gesperrt (heute ist der 03.12.)
+        self.assertTrue(seite.locator("#kal-uebernehmen").is_disabled())  # ohne Beginn und Ende nichts zu übernehmen
+        seite.locator('[data-kal="2026-12-07"]').click()
+        expect(seite.locator(".kal-status")).to_contain_text("Jetzt das Ende wählen")
+        for _ in range(2):
+            seite.get_by_role("button", name="Späterer Monat").click()
+        self.assertFalse(seite.locator('[data-kal="2027-02-28"]').is_disabled())  # letzter Tag der zwölften Woche
+        self.assertTrue(seite.locator('[data-kal="2027-03-01"]').is_disabled())  # danach: zu lang, wird nie gekürzt
+        for _ in range(2):
+            seite.get_by_role("button", name="Früherer Monat").click()
+        seite.locator('[data-kal="2026-12-04"]').click()  # ein früherer Tag wird zum neuen Beginn: das Ende liegt nie davor
+        expect(seite.locator(".kal-status")).to_contain_text("04.12.")
+        self.assertTrue(seite.locator("#kal-uebernehmen").is_disabled())
+        seite.locator('[data-kal="2026-12-08"]').click()
+        seite.locator("#kal-uebernehmen").click()
+        self.assertEqual(seite.evaluate("zustand.eigen"), {"von": "2026-12-04", "bis": "2026-12-08"})
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)  # der Kalender wählt nichts aus, er stellt nur den Zeitraum ein
 
-    def test_statuszeilen_werden_auch_bei_offenem_zeitraumformular_aktualisiert(self):
+    def test_statuszeilen_werden_auch_bei_offenem_kalender_aktualisiert(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").focus()
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator('[data-kal="2026-12-07"]').focus()
         status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
         self.assertEqual(status.text_content(), "Nicht bestellt")
         self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)  # Stand ist nun zu alt: „Stand unbekannt“
         seite.evaluate("statusZeilenAktualisieren()")
         seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         self.assertEqual(status.text_content(), "Stand unbekannt")
-        self.assertTrue(seite.evaluate("document.activeElement.id === 'zr-von'"))  # Fokus und Formular bleiben
+        self.assertTrue(seite.evaluate("document.activeElement.dataset.kal === '2026-12-07'"))  # Fokus und Kalender bleiben
 
     def test_darstellung_bleibt_ueber_neustart_mit_anderem_port(self):
         seite = self.seite("handy")
@@ -707,11 +719,11 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         anfragen = []
         seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
-        self.assertEqual(seite.evaluate("zustand.status.abrufbar_bis"), "2027-01-25")  # letzte abrufbare Woche laut Dienst
-        seite.evaluate("zustand.von = '2027-01-11'")  # ab hier nur noch 3 von 4 Wochen abrufbar (das Fenster beginnt in der angezeigten Woche)
+        self.assertEqual(seite.evaluate("zustand.status.abrufbar_bis"), "2027-02-22")  # letzte abrufbare Woche laut Dienst (zwölf Wochen nach der laufenden)
+        seite.evaluate("zustand.von = '2027-02-22'")  # ab hier nur noch 1 von 12 Wochen abrufbar (das Fenster beginnt in der angezeigten Woche)
         seite.locator("#abrufen").click()
-        seite.get_by_text("nur 3 von 4 angezeigten Wochen").first.wait_for()
-        self.assertTrue(anfragen and json.loads(anfragen[0])["wochen"] == 3)
+        seite.get_by_text("nur 1 von 12 angezeigten Wochen").first.wait_for()
+        self.assertTrue(anfragen and json.loads(anfragen[0])["wochen"] == 1)
         for _ in range(200):  # der Hintergrundabruf arbeitet noch mit der Datenbank: erst danach aufräumen
             if self.dienst.abruf_status()[1].get("zustand") != "laeuft":
                 break
@@ -731,15 +743,15 @@ class Oberflaeche(unittest.TestCase):
     def test_ladefehler_der_uebersicht_macht_zeilen_unbekannt_und_haelt_den_fokus(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").focus()
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator('[data-kal="2026-12-07"]').focus()
         status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
         self.assertEqual(status.text_content(), "Nicht bestellt")
         seite.route("**/api/uebersicht*", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
         seite.evaluate("statusZeilenAktualisieren()")
         seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         self.assertEqual(status.text_content(), "Stand unbekannt")
-        self.assertTrue(seite.evaluate("document.activeElement.id === 'zr-von'"))
+        self.assertTrue(seite.evaluate("document.activeElement.dataset.kal === '2026-12-07'"))
 
     def test_aktualisierung_ersetzt_auch_den_preis(self):
         self.kinder_anlegen()
@@ -866,18 +878,18 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-zeile="anna|2026-12-07"] .status').wait_for()
         self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
 
-    def test_zeitraum_laesst_eingaben_bei_einem_fehler_zur_korrektur_stehen(self):
+    def test_kalender_behaelt_beginn_und_ende_beim_blaettern_und_uebernimmt_nichts_ohne_ende(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").fill("2026-12-10")
-        seite.locator("#zr-bis").fill("2026-12-08")
-        seite.locator("#zeitraum input[type=checkbox]").first.uncheck()
-        seite.locator("#zr-waehlen").click()
-        seite.get_by_text("Ende nicht vor Beginn").wait_for()
-        self.assertEqual(seite.locator("#zr-von").input_value(), "2026-12-10")
-        self.assertEqual(seite.locator("#zr-bis").input_value(), "2026-12-08")
-        self.assertFalse(seite.locator("#zeitraum input[type=checkbox]").first.is_checked())
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator('[data-kal="2026-12-10"]').click()
+        seite.get_by_role("button", name="Späterer Monat").click()
+        seite.get_by_role("button", name="Früherer Monat").click()
+        self.assertEqual(seite.locator('[data-kal="2026-12-10"]').get_attribute("aria-pressed"), "true")  # der Beginn bleibt gewählt
+        self.assertTrue(seite.locator("#kal-uebernehmen").is_disabled())
+        seite.get_by_role("button", name="Abbrechen").click()
+        self.assertEqual(seite.evaluate("zustand.eigen"), None)  # Abbrechen ändert nichts
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"]').count(), 1)
 
     def test_auswahl_verfaellt_bei_geaendertem_konto_auch_aus_einem_anderen_fenster(self):
         self.kinder_anlegen()
@@ -982,16 +994,15 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         seite.unroute_all(behavior="ignoreErrors")
 
-    def test_zeitraum_ausserhalb_der_grenzen_bleibt_korrigierbar(self):
+    def test_kalender_hat_pfeiltasten_durch_die_tage_und_blaettert_mit(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#zr-von").fill("2019-12-03")
-        seite.locator("#zr-bis").fill("2019-12-05")
-        seite.locator("#zr-waehlen").click()
-        seite.get_by_text("zwischen dem 01.01.2020").wait_for()
-        self.assertEqual(seite.locator("#zr-von").input_value(), "2019-12-03")
-        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"]').count(), 1)  # Ansicht unverändert
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator('[data-kal="2026-12-31"]').focus()
+        seite.keyboard.press("ArrowDown")  # eine Woche weiter: Januar, der Kalender blättert mit
+        expect(seite.locator('[data-kal="2027-01-07"]')).to_be_focused()
+        seite.keyboard.press("ArrowLeft")
+        expect(seite.locator('[data-kal="2027-01-06"]')).to_be_focused()
 
     def test_essenswahl_hat_eine_antippflaeche_von_mindestens_44_px(self):
         self.kinder_anlegen()
@@ -1467,10 +1478,10 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('tr.wochenzeile[data-woche="2026-11-30"]').wait_for()
         self.assertEqual(seite.evaluate("zustand.von"), "2026-11-23")  # der Zeitraum beginnt in der vergangenen Woche
         seite.locator("#abrufen").click()
-        seite.locator("#abrufstand").get_by_text("nur 3 von 4 angezeigten Wochen").first.wait_for()
+        seite.locator("#abrufstand").get_by_text("nur 11 von 12 angezeigten Wochen").first.wait_for()
         self.assertEqual(len(anfragen), 1)
         eingabe = json.loads(anfragen[0])
-        self.assertEqual((eingabe["datum"], eingabe["wochen"]), ("2026-11-30", 3))  # ab der laufenden Woche, nicht der vergangenen (sonst HTTP 400)
+        self.assertEqual((eingabe["datum"], eingabe["wochen"]), ("2026-11-30", 11))  # ab der laufenden Woche, nicht der vergangenen (sonst HTTP 400)
         for _ in range(200):
             if self.dienst.abruf_status()[1].get("zustand") != "laeuft":
                 break
@@ -1628,6 +1639,100 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))  # der Statusabgleich baut die Ansicht nicht neu auf
         self.assertEqual(seite.locator('[data-menue-wahl="ben|2026-12-07"]').count(), 0)
 
+    def menues_bestellen(self):
+        """Anna: Mo+Di Standardmenü, Mo in drei Wochen Vegetarisch; Ben: Mo Allergikeressen (alles in Wochen, die gelesen sind)."""
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420), "Vegetarische Alternative": ("Gemüsebratling", 360)}
+        self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1)), ("ben", MONTAG), ("anna", MONTAG + timedelta(days=14))}
+        self.anbieter.bestellt_menue = {("ben", MONTAG): "Allergikeressen", ("anna", MONTAG + timedelta(days=14)): "Vegetarische Alternative"}
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+
+    def test_uebersicht_zeigt_zwoelf_wochen_mit_menuekuerzeln_und_legende(self):
+        self.menues_bestellen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                self.assertEqual(seite.locator(".wochenbloecke [data-montag]").count(), 12)  # zwölf Wochen ab der laufenden Woche
+                self.assertEqual(seite.locator('[data-quadrat="anna|2026-12-07"]').text_content().strip(), "K")
+                self.assertEqual(seite.locator('[data-quadrat="ben|2026-12-07"]').text_content().strip(), "Al")
+                self.assertEqual(seite.locator('[data-quadrat="anna|2026-12-21"]').text_content().strip(), "V")
+                self.assertIn("Allergikeressen", seite.locator('[data-quadrat="ben|2026-12-07"]').get_attribute("title"))  # Name im Tooltip, nie nur das Kürzel
+                legende = seite.locator(".ueberblick .legende").inner_text()
+                for text in ("Bestellt: Tagesessen Kita", "Bestellt: Allergikeressen", "Bestellt: Vegetarische Alternative", "Nicht bestellt", "Stand unbekannt", "Kein Kita-Tag"):
+                    self.assertIn(text, legende)
+                self.kein_seitwaerts_scrollen(seite)
+
+    def test_neues_bestelltes_menue_baut_die_ansicht_fuer_die_legende_neu_auf(self):
+        self.menues_bestellen()
+        seite = self.seite("pc")
+        self.assertEqual(seite.locator("[data-menue-legende]").count(), 3)
+        self.anbieter.bestellt.add(("anna", MONTAG + timedelta(days=3)))
+        self.anbieter.bestellt_menue[("anna", MONTAG + timedelta(days=3))] = "Allergikeressen"
+        self.anbieter.zeilen["Glutenfreies Menü"] = ("Reispfanne", 400)
+        self.anbieter.bestellt.add(("ben", MONTAG + timedelta(days=4)))
+        self.anbieter.bestellt_menue[("ben", MONTAG + timedelta(days=4))] = "Glutenfreies Menü"
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG])
+        self.assertFalse(seite.evaluate("statusZeilenAktualisieren()"))  # ein neues Menü braucht einen Legendeneintrag: die Ansicht wird neu aufgebaut
+        seite.evaluate("neuLaden()")
+        seite.locator('[data-menue-legende="Glutenfreies Menü"]').wait_for()
+        self.assertEqual(seite.locator('[data-quadrat="ben|2026-12-11"]').text_content().strip(), "G")
+
+    def test_zwoelf_wochen_waehlen_nur_gelesene_wochen_und_nennen_den_rest_unbekannt(self):
+        self.kinder_anlegen()  # gelesen sind nur die Wochen ab 30.11. und 07.12.
+        seite = self.seite("pc", woche=None)
+        seite.get_by_role("radio", name="12 Wochen", exact=True).check()
+        seite.locator("tr.wochenzeile").first.wait_for()
+        seite.locator("#alle-offenen").click()
+        gewaehlt = seite.evaluate("[...zustand.auswahl]")
+        self.assertTrue(gewaehlt)
+        self.assertTrue(all(tag <= "2026-12-11" for tag in (g.split("|")[1] for g in gewaehlt)))  # ungelesene Wochen werden nie gewählt
+        self.assertEqual(seite.locator('[data-quadrat="anna|2027-01-18"]').get_attribute("title").split(": ")[1], "Stand unbekannt")
+        expect(seite.locator(".aufgaben")).to_contain_text("Stand unbekannt")  # eine Aufgabe nennt sie, mit „Jetzt nachsehen“
+
+    def test_aufgabe_stand_unbekannt_zaehlt_nur_den_angezeigten_zeitraum_und_abrufbare_wochen(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")  # Woche 07.12.: gelesen
+        self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)  # ungelesene Wochen weiter vorn sind keine Aufgabe dieser Ansicht
+        seite.get_by_role("button", name="Eine Woche weiter").click()
+        seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
+        expect(seite.locator(".aufgaben")).to_contain_text("Stand unbekannt")  # die angezeigte, ungelesene Woche schon
+        seite.evaluate("zustand.status.abrufbar_bis = '2026-12-07'; neuLaden()")  # hinter der Grenze von MensaMax: keine Aufgabe
+        seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
+        self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)
+
+    def test_eigener_zeitraum_blendet_tage_ausserhalb_aus_und_blaettern_beendet_ihn(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        self.eigener_zeitraum(seite, "2026-12-09", "2026-12-15")
+        self.assertEqual(seite.locator("#eigener-zeitraum").get_attribute("aria-pressed"), "true")
+        expect(seite.locator("#eigener-zeitraum")).to_contain_text("09.12.–15.12.")
+        expect(seite.locator(".wochenwahl-mitte")).to_contain_text("09.12. bis 15.12.")
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"]').count(), 0)  # Montag und Dienstag liegen vor dem Beginn
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-09"]').count(), 1)
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-15"]').count(), 1)
+        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-16"]').count(), 0)  # und nach dem Ende
+        self.assertEqual(seite.locator('#zeitraum-wahl input[name="spanne"]:checked').count(), 0)  # keine Voreinstellung ist angehakt
+        seite.locator("#alle-offenen").click()
+        seite.get_by_text("6 gewählt").wait_for()  # Mi, Do, Fr je zwei Kinder; die Woche ab 14.12. ist nicht gelesen und wird nicht gewählt
+        seite.get_by_role("button", name="2 Wochen weiter").click()  # Blättern geht um die Länge (2 Wochen) und verlässt den eigenen Zeitraum
+        seite.wait_for_function("() => zustand.eigen === null && zustand.laedt !== true")
+        self.assertEqual(seite.evaluate("zustand.spanne"), 2)
+
+    def test_automatik_erlaubt_bis_zwoelf_wochen_im_voraus(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("link", name="Automatik").click()
+        seite.locator("#auto-wochen").wait_for()
+        self.assertEqual(seite.locator("#auto-wochen").get_attribute("max"), "12")
+        expect(seite.get_by_text("Wochen im Voraus (1 bis 12)")).to_be_visible()
+        seite.locator("#auto-wochen").fill("12")
+        seite.locator("#auto-speichern").click()
+        for _ in range(100):
+            if self.dienst.automatik_als_json()["wochen_voraus"] == 12:
+                break
+            seite.wait_for_timeout(50)
+        self.assertEqual(self.dienst.automatik_als_json()["wochen_voraus"], 12)
+
     def test_abruf_startet_nicht_wenn_nur_vergangene_wochen_sichtbar_sind(self):
         self.kinder_anlegen()
         seite = self.seite("pc", woche=None)
@@ -1650,20 +1755,13 @@ class Oberflaeche(unittest.TestCase):
             self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))  # unveränderter Stand: kein Neuaufbau
         expect(radio).to_be_focused()
 
-    def test_zeitraumleiste_uebernimmt_die_aktive_kinderwahl(self):
+    def test_eigener_zeitraum_gilt_fuer_die_aktive_kinderwahl(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[data-kind-chip]').nth(1).uncheck()  # Ben ist unter „Bestellen für“ abgewählt
-        seite.locator("#mehrere-wochen").click()
-        panel = seite.locator("#seitenleiste")
-        self.assertFalse(panel.get_by_label("Ben", exact=True).is_checked())
-        self.assertTrue(panel.get_by_label("Anna", exact=True).is_checked())
-        panel.locator("#zr-von").fill("2026-12-07")
-        panel.locator("#zr-bis").fill("2026-12-08")
-        panel.locator("#zr-bis").dispatch_event("change")
-        seite.get_by_text("2 Tage werden gewählt").wait_for()  # nur Anna
-        seite.locator("#zr-waehlen").click()
-        seite.get_by_text("2 gewählt").wait_for()
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
+        seite.locator("#alle-offenen").click()
+        seite.get_by_text("2 gewählt").wait_for()  # nur Anna
         self.assertEqual(seite.evaluate("zustand.kinderAus.has('ben')"), True)  # Ben bleibt abgewählt
         self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-07", "anna|2026-12-08"])
 
@@ -1755,19 +1853,14 @@ class Oberflaeche(unittest.TestCase):
                             return !!fremd || !!(e && e.closest('td.zelle')); }).length; }""")
                     self.assertEqual(falsch, 0, f"Kästchen {i} verliert Treffer an Nachbarn")
 
-    def test_zeitraum_behaelt_abgewaehlte_wochentage_beim_neuaufbau(self):
+    def test_eigener_zeitraum_behaelt_abgewaehlte_wochentage(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.locator("#mehrere-wochen").click()
-        seite.locator("#seitenleiste").get_by_label("Mo", exact=True).uncheck()
-        seite.locator("#zr-von").fill("2026-12-07")
-        seite.locator("#zr-bis").fill("2026-12-11")
-        seite.locator("#zr-waehlen").click()
-        seite.get_by_text("8 gewählt").wait_for()
-        seite.locator("#mehrere-wochen").click()
-        self.assertFalse(seite.locator("#seitenleiste").get_by_label("Mo", exact=True).is_checked())
-        seite.locator("#zr-waehlen").click()
-        seite.get_by_text("8 gewählt").wait_for()  # die Wiederholung fügt keinen ausgeschlossenen Tag hinzu
+        seite.locator('[data-wochentag="mo"]').uncheck()
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-11")
+        self.assertEqual(seite.locator('[data-wochentag="mo"]').is_checked(), False)  # der Montag bleibt ausgeblendet
+        seite.locator("#alle-offenen").click()
+        seite.get_by_text("8 gewählt").wait_for()  # vier Tage × zwei Kinder, der ausgeblendete Montag kommt nicht dazu
 
     def test_abbestellergebnis_behauptet_nie_weiterhin_bestellt_ohne_nachweis(self):
         self.anbieter.bestellt = {("anna", MONTAG)}

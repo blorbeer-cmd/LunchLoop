@@ -505,6 +505,11 @@ class Klaeren(BuchenBasis):
         self.offen_machen()
         self.assertEqual(buchen.offene_wochen(self.speicher, date(2026, 12, 3)), [date(2026, 11, 30)])
 
+    def test_offene_wochen_reichen_zwoelf_wochen_voraus(self):
+        self.offen_machen()
+        self.assertEqual(buchen.offene_wochen(self.speicher, date(2026, 9, 7)), [date(2026, 11, 30)])  # genau zwölf Wochen nach der laufenden Woche
+        self.assertEqual(buchen.offene_wochen(self.speicher, date(2026, 8, 31)), [])  # eine Woche weiter: MensaMax zeigt sie noch nicht
+
 
 if __name__ == "__main__":
     unittest.main()
