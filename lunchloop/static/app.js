@@ -922,9 +922,10 @@ function kalenderOeffnen() {
     const schritt = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7}[e.key];
     if (!tag || !schritt) return;
     e.preventDefault();
-    let ziel = isoPlus(tag.dataset.kal, schritt);
+    const ziel = isoPlus(tag.dataset.kal, schritt);
+    if (gesperrt(ziel)) return;  // ein gesperrter Tag ist kein Ziel: der Fokus bleibt, nichts wird neu gezeichnet
     if (ziel < monat) blaettern(-1); else if (ziel >= naechsterMonat(monat, 2)) blaettern(1);
-    (fenster.querySelector(`[data-kal="${ziel}"]:not(:disabled)`) || tag).focus();
+    fenster.querySelector(`[data-kal="${ziel}"]`)?.focus();  // nach dem Neuzeichnen: der neu erzeugte Knopf des Zieltags
   };
   fenster.replaceChildren(el("div", {klasse: "kopf"}, titel, el("button", {klasse: "schliessen", type: "button", "aria-label": "Kalender schließen", onclick: () => fenster.close()}, "×")),
     el("div", {klasse: "kal-wrap"},

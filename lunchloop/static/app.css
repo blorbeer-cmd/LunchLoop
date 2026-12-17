@@ -281,16 +281,16 @@ dialog .kopf { display: flex; justify-content: space-between; align-items: start
 .chip:has(input:checked) { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
 .chip:has(input:focus-visible) { outline: 3px solid var(--plum); outline-offset: 2px; }
 /* Kalender für „Eigener Zeitraum“: zwei Monate nebeneinander (am Handy untereinander). */
-dialog.kalender[open] { width: min(40rem, calc(100vw - 2 * var(--space-4))); display: grid; gap: var(--space-3); }
+dialog.kalender[open] { width: min(44rem, calc(100vw - 2 * var(--space-4))); display: grid; gap: var(--space-3); }
 .kalender .kopf { margin: 0; }
 .kal-wrap { position: relative; }
 .kal-leiste { position: absolute; inset: 0 0 auto 0; display: flex; justify-content: space-between; pointer-events: none; z-index: 1; }
 .kal-leiste .knopf { pointer-events: auto; padding: 0 var(--space-3); }
-.kal-monate { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--space-4); }
+.kal-monate { display: grid; grid-template-columns: repeat(auto-fit, minmax(19.25rem, 1fr)); gap: var(--space-4); }
 .kal-name { display: grid; place-items: center; min-height: var(--touch); }
-.kal-raster { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.kal-raster { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
 .kal-kopf { text-align: center; padding-bottom: 2px; }
-.kal-tag { min-height: 40px; border: 0; border-radius: var(--radius-s); background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.kal-tag { min-height: var(--touch); border: 0; border-radius: var(--radius-s); background: none; color: var(--ink); font: inherit; cursor: pointer; }
 .kal-tag:hover:not(:disabled) { background: var(--lilac); }
 .kal-tag:disabled { color: var(--muted-ink); opacity: 0.45; cursor: not-allowed; }
 .kal-tag.heute { box-shadow: inset 0 0 0 1.5px var(--ink); }
@@ -299,6 +299,7 @@ dialog.kalender[open] { width: min(40rem, calc(100vw - 2 * var(--space-4))); dis
 .kal-tag:focus-visible { outline: 3px solid var(--plum); outline-offset: 1px; position: relative; z-index: 1; }
 .kal-status { margin: 0; padding: var(--space-2) var(--space-3); background: var(--paper); border-radius: var(--radius-s); min-height: 2.5rem; }
 .kal-unten { position: sticky; bottom: calc(-1 * var(--space-4)); display: grid; gap: var(--space-2); background: var(--sheet); padding: var(--space-2) 0 var(--space-4); margin-bottom: calc(-1 * var(--space-4)); }  /* am Handy bleiben Zeitraum und Knöpfe beim Blättern sichtbar */
+@media (max-width: 40rem) { dialog.kalender[open] { width: calc(100vw - 8px); padding: var(--space-3); } }  /* sieben Spalten à mindestens 44 px */
 .kal-fuss { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .kal-knopf { font: inherit; background: none; color: inherit; }
 .kal-knopf::before { content: none; }
