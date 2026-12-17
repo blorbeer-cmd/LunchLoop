@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef
-# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick); die Diagnose aus homebase PR #53 ist nicht übernommen. Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“).
+# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick); die Diagnose aus homebase PR #53 ist nicht übernommen. Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“). Menü je Tag: tag_auswerten liefert zusätzlich angebote (alle Mittagsmenüs des Tages mit Gericht und Preis) und bestellt_menue; ein anderes ausgewähltes Mittagsmenü zählt als bestellt (mit dessen Gericht und Preis); buchen_woche und buchen nehmen menues bzw. menue_je_tag (Menü je Tag), klicken die Zelle dieses Menüs, stornieren nur das bestellte Menü und bestätigen nur dieses Menü (an homebase zurückmelden).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -31,7 +31,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
 from . import regeln, seitencheck
-from .einstellungen import MENUE, START_URL
+from .einstellungen import MENUE, MENUE_AUSWAHL, START_URL
 from .geheim import GeheimFehler
 from .konto import MensaMaxKonto
 from .regeln import MAX_PREIS_CENT
@@ -199,32 +199,55 @@ def _guthaben(text: str) -> int | None:
         return None
 
 
+def _gericht_preis(item: dict | None) -> tuple[str | None, int | None]:
+    """Gericht (gekürzt) und Preis einer Menüzelle; ein nicht lesbarer Preis heißt -1 (unplausibel)."""
+    gericht = ", ".join(item["text"])[:200] if item and item.get("text") else None
+    try:
+        preis = cents(item.get("price", "")) if item else None
+    except ValueError:  # nicht lesbarer Preis: wie ein unplausibler, nur dieser Tag
+        preis = -1
+    return gericht, preis
+
+
 def tag_auswerten(tag: date, items: list[dict], menue: str = MENUE) -> dict:
-    """Status eines Tages in den Begriffen von LunchLoop; status None heißt "Stand unbekannt"."""
+    """Status eines Tages in den Begriffen von LunchLoop; status None heißt "Stand unbekannt".
+
+    Zusätzlich je Tag (nur zur Anzeige und zur Wahl des Menüs je Tag): angebote = alle Menüs mit bekanntem Namen, die der Tag
+    anbietet (Name, Gericht, Preis), und bestellt_menue = das ausgewählte Menü, wenn genau eines ausgewählt ist."""
     tages = [i for i in items if str(i.get("id", "")).startswith(f"td{tag:%Y%m%d}_")]
     kita = [i for i in tages if i.get("category") == menue]
     gewaehlt = [i for i in tages if "tdselected" in i.get("classes", [])]
     # Zellen ohne erkennbare Menüzeile könnten das Kita-Menü sein: dann nie "kein Angebot" oder "nicht bestellt".
     unbeschriftet = [i for i in tages if not isinstance(i.get("category"), str) or not i["category"].strip()]
     item = kita[0] if len(kita) == 1 else None
-    gericht = ", ".join(item["text"])[:200] if item and item.get("text") else None
-    try:
-        preis = cents(item.get("price", "")) if item else None
-    except ValueError:  # nicht lesbarer Preis: wie ein unplausibler, nur dieser Tag
-        preis = -1
+    # Ein anderes Mittagsmenü (z. B. „Allergikeressen“ statt des gewählten) zählt als bestellt, wenn genau dieses eine Menü
+    # ausgewählt ist und kein Menüname fehlt; dann gelten Gericht und Preis dieser Zelle.
+    mittagsmenues = set(MENUE_AUSWAHL) | {menue}
+    anderes = (gewaehlt[0] if len(gewaehlt) == 1 and gewaehlt[0] is not item and not unbeschriftet
+               and gewaehlt[0].get("category") in mittagsmenues else None)
+    anzeige = anderes if anderes is not None else item
+    gericht, preis = _gericht_preis(anzeige)
+    angebote = []
+    for i in tages:
+        if i.get("category") in mittagsmenues and not any(a["menue"] == i["category"] for a in angebote):
+            g, p = _gericht_preis(i)
+            angebote.append({"menue": i["category"], "gericht": g, "preis_cent": p if p is not None and 0 <= p <= MAX_PREIS_CENT else None})
+    bestellt_menue = gewaehlt[0].get("category") if len(gewaehlt) == 1 and gewaehlt[0].get("category") in mittagsmenues else None
     if preis is not None and not 0 <= preis <= MAX_PREIS_CENT:
         # Unplausibler Preis heißt: Seite anders gelesen als gedacht. Nur dieser Tag wird "unbekannt".
-        return {"datum": tag, "gericht": gericht, "preis_cent": None, "status": None,
+        return {"datum": tag, "gericht": gericht, "preis_cent": None, "status": None, "angebote": [], "bestellt_menue": None,
                 "hinweis": "Preis im Speiseplan nicht plausibel – Stand unbekannt, bitte in MensaMax prüfen."}
-    ergebnis = {"datum": tag, "gericht": gericht, "preis_cent": preis}
+    ergebnis = {"datum": tag, "gericht": gericht, "preis_cent": preis, "angebote": angebote, "bestellt_menue": bestellt_menue}
     if len(kita) > 1 or len(gewaehlt) > 1:
-        return {**ergebnis, "status": None, "hinweis": "Mehrere Menüs an diesem Tag – Stand unbekannt."}
+        return {**ergebnis, "status": None, "bestellt_menue": None, "hinweis": "Mehrere Menüs an diesem Tag – Stand unbekannt."}
     if gewaehlt and item in gewaehlt:
         return {**ergebnis, "status": regeln.BESTELLT, "hinweis": None}
     if unbeschriftet:
-        return {**ergebnis, "status": None, "hinweis": "Menüzeile im Speiseplan nicht erkennbar – Stand unbekannt."}
+        return {**ergebnis, "status": None, "bestellt_menue": None, "hinweis": "Menüzeile im Speiseplan nicht erkennbar – Stand unbekannt."}
+    if anderes is not None:
+        return {**ergebnis, "status": regeln.BESTELLT, "hinweis": None}
     if gewaehlt:
-        return {**ergebnis, "status": None, "hinweis": "Anderes Menü ausgewählt – bitte in MensaMax prüfen."}
+        return {**ergebnis, "status": None, "bestellt_menue": None, "hinweis": "Anderes Menü ausgewählt – bitte in MensaMax prüfen."}
     if item is None:
         return {**ergebnis, "status": regeln.KEIN_ANGEBOT, "hinweis": None}
     if set(item.get("classes", [])) <= {"speiseplan-menue", "tddisabled"}:
@@ -754,7 +777,7 @@ class Portal:
         self.oeffnen()
 
     def buchen_woche(self, start: date, tage: dict[date, int | None], aktion: str, vor_senden, klick_sperre=None,
-                     trotz_frist: frozenset = frozenset()) -> dict:
+                     trotz_frist: frozenset = frozenset(), menues: dict[date, str] | None = None) -> dict:
         """Bestellt ("bestellen") oder storniert ("abbestellen") die angegebenen Tage einer Woche (Tag -> bestätigter Preis in Cent).
 
         Gesendet wird je Tag nur, wenn unmittelbar vorher alles zur bestätigten Vorschau passt (siehe docs/mensamax-buchen.md,
@@ -763,6 +786,10 @@ class Portal:
         Eine Änderung, die der Aufrufer unter derselben Sperre bestätigt (z. B. Automatik ausgeschaltet), liegt dann ganz vor der
         Prüfung oder ganz nach dem Klick. Nach dem Senden wird die Woche neu geladen und gelesen; nur ein dort
         sichtbarer Zielzustand zählt als bestätigt.
+
+        menues (optional): Menü je Tag (Name der Menüzeile). Ohne Angabe gilt das Menü des Portals. Beim Bestellen wird die Zelle
+        dieses Menüs geklickt und nur bestätigt, wenn danach genau dieses Menü bestellt ist; beim Abbestellen muss genau dieses
+        Menü bestellt sein (ein anderes bestelltes Menü wird nie storniert).
 
         Rückgabe: {"woche": Auswertung der Woche oder Fehlertext, "tage": {Tag: {"gesendet": bool, "ergebnis": "bestaetigt" |
         "nicht_gebucht" | "unklar", "grund": str | None}}}. MensaMaxFehler (Seite unbekannt) wird nicht abgefangen: Es wurde nichts gesendet.
@@ -851,10 +878,13 @@ class Portal:
                         nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
                         continue
                     je_tag = {t["datum"]: t for t in frisch["tage"]}
-                heute = je_tag.get(tag)
-                zellen = [i for i in schnappschuss["items"] if str(i.get("id", "")).startswith(f"td{tag:%Y%m%d}_") and i.get("category") == self.menue]
+                menue_tag = (menues or {}).get(tag, self.menue)
+                # Der Stand des Tages gilt für das Menü dieses Tages (ohne Wahl: das Standardmenü des Kindes).
+                heute = tag_auswerten(tag, schnappschuss["items"], menue_tag) if tag in je_tag else None
+                zellen = [i for i in schnappschuss["items"] if str(i.get("id", "")).startswith(f"td{tag:%Y%m%d}_") and i.get("category") == menue_tag]
                 if heute is None or len(zellen) != 1:
-                    nein(tag, "Für diesen Tag gibt es in MensaMax kein eindeutiges Menü – nichts gesendet.")
+                    nein(tag, "Für diesen Tag gibt es in MensaMax kein eindeutiges Menü – nichts gesendet." if menue_tag == self.menue
+                         else f"MensaMax bietet „{menue_tag}“ an diesem Tag nicht eindeutig an – nichts gesendet.")
                     continue
                 zelle = zellen[0]
                 if heute["status"] == ziel:
@@ -868,6 +898,9 @@ class Portal:
                     continue
                 if bestellen and preis is None:
                     nein(tag, "Der Preis der Vorschau fehlt – nichts gesendet.")
+                    continue
+                if not bestellen and heute.get("bestellt_menue") != menue_tag:
+                    nein(tag, f"Bestellt ist in MensaMax ein anderes Menü als „{menue_tag}“ – nichts gesendet. Bitte die Vorschau neu anzeigen.")
                     continue
                 if heute["preis_cent"] != preis:
                     nein(tag, "Der Preis hat sich seit der Vorschau geändert – nichts gesendet. Bitte die Vorschau neu anzeigen.")
@@ -996,7 +1029,11 @@ class Portal:
                                      "grund": f"Dieser Tag wurde nicht gesendet, hat sich in MensaMax aber geändert – bitte dort prüfen. {ergebnis[tag]['grund']}"}
             return {"woche": woche_wert, "tage": ergebnis}
         for tag in gesendet:
-            stand = je_tag[tag]["status"]
+            menue_tag = (menues or {}).get(tag, self.menue)
+            nachher_tag = tag_auswerten(tag, nachher_seite["items"], menue_tag)  # der Stand des gesendeten Menüs, nicht nur des Standardmenüs
+            stand = nachher_tag["status"]
+            if stand == ziel and bestellen and nachher_tag.get("bestellt_menue") != menue_tag:
+                stand = None  # bestellt ist ein anderes Menü als gesendet: nie als bestätigt melden
             if stand == ziel:
                 ergebnis[tag].update(ergebnis="bestaetigt", grund=None)
             elif stand is None:
@@ -1094,12 +1131,14 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
 
 
 def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None]]], aktion: str, vor_senden, kanal: str | None = "msedge",
-           start_url: str = START_URL, portal=Portal, klick_sperre=None, menue: str | dict[str, str] = MENUE, trotz_frist: frozenset = frozenset()) -> dict:
+           start_url: str = START_URL, portal=Portal, klick_sperre=None, menue: str | dict[str, str] = MENUE, trotz_frist: frozenset = frozenset(),
+           menue_je_tag: dict[str, dict[date, str]] | None = None) -> dict:
     """Bucht je Kind die Tage der Aufträge (Kind -> Wochenmontag -> Tag -> bestätigter Preis).
 
     Ergebnis je Kind: {"wochen": {Montag: Ergebnis von Portal.buchen_woche | Fehlertext}}. Ein Fehlertext heißt: In dieser Woche
     wurde nichts gesendet. Ein Fehler nach dem Senden steckt dagegen im Ergebnis der Woche (Tage "unklar").
     vor_senden(kind, tag) speichert den Zustand "gesendet" unmittelbar vor jedem Klick; klick_sperre siehe Portal.buchen_woche.
+    menue_je_tag: Kind -> Tag -> Menü dieses Tages (siehe Portal.buchen_woche, menues); ohne Eintrag gilt das Menü des Kindes.
     """
     from playwright.sync_api import Error as BrowserFehler, sync_playwright
 
@@ -1152,8 +1191,10 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             je_woche[w] = _stopp_text(sitzung)
                             continue
                         try:
+                            wahl = {t: m for t, m in (menue_je_tag or {}).get(konto.kind, {}).items() if t in wochen[w]}
                             je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
-                                                               klick_sperre, **({"trotz_frist": frozenset(trotz_frist)} if trotz_frist else {}))
+                                                               klick_sperre, **({"trotz_frist": frozenset(trotz_frist)} if trotz_frist else {}),
+                                                               **({"menues": wahl} if wahl else {}))
                             if isinstance(je_woche[w], dict) and seitencheck.ist_seitenfehler(je_woche[w].get("woche")):
                                 seitenstopp = je_woche[w]["woche"]  # nach den Klicks erkannt: auch übrige Wochen und Kinder stoppen
                         except MensaMaxFehler as fehler:

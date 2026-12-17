@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/buchen.py @ c6956083eb4034806f3462d0a48732bf44a184a1
-# Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte.
+# Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte; Menü je Tag: ausfuehren gibt das Menü der Zeile (senden["menue"]) als menue_je_tag an mensamax.buchen weiter (an homebase zurückmelden).
 """Bestellen und Abbestellen bei MensaMax. Ablauf: KONZEPT.md, Abschnitt 4 („Ablauf einer Bestellung“).
 
 Jede Aktion hat eine feste Kennung und je Kind und Tag einen Eintrag im Aktionsprotokoll (speicher.buchungen):
@@ -100,6 +100,7 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
     konten = {k.kind: k for k in konten}
     geplant_konto = {(b["kind"], b["datum"]): b["konto"] for b in speicher.buchungen(anfrage_id)}
     auftraege: dict[str, dict[date, dict[date, int | None]]] = {}
+    menues: dict[str, dict[date, str]] = {}  # Kind -> Tag -> Menü dieses Tages (nur, wo die Vorschau eines nennt)
     for z in senden:
         tag = date.fromisoformat(z["datum"])
         if z["kind"] not in konten:
@@ -111,6 +112,8 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
                                     "Das MensaMax-Konto des Kindes wurde nach der Vorschau geändert – nichts gesendet.", jetzt_fn())
             continue
         auftraege.setdefault(z["kind"], {}).setdefault(mensamax.montag(tag), {})[tag] = z["preis_cent"]
+        if z.get("menue"):
+            menues.setdefault(z["kind"], {})[tag] = z["menue"]
 
     def vor_senden(kind: str, tag: date) -> None:
         # Mit sperre hält der Browserlauf sie über Prüfung, Übergang zu „gesendet“ und Klick (klick_sperre): Eine vorher bestätigte
@@ -129,6 +132,8 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
         try:
             zusatz = {"klick_sperre": sperre} if sperre is not None else {}
             zusatz.update(anbieter or {})  # start_url und menue aus den Einstellungen (einstellungen.Anbieter)
+            if menues:  # Menü je Tag (nur wenn gewählt; sonst gilt das Menü des Kindes)
+                zusatz["menue_je_tag"] = menues
             if trotz_frist and aktion == "abbestellen":  # nur für diese Tage darf das Portal die Fristmeldung mit „Ja“ bestätigen
                 zusatz["trotz_frist"] = frozenset(trotz_frist)
             ergebnisse = buchen_fn([konten[k] for k in auftraege], geheim, auftraege, aktion, vor_senden, kanal, **zusatz)
