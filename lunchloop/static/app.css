@@ -135,7 +135,7 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .farbe-2 { background: var(--mint); color: var(--pine); }
 .farbe-3 { background: var(--apricot); color: var(--alert); }
 
-.woche { display: grid; gap: var(--space-3); }
+.woche { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .woche-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .woche-kopf .filter { margin-left: auto; }
 .filterzeile { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-5); }
@@ -143,7 +143,7 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .chips-titel { font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); margin-right: var(--space-1); }
 .chips.filter .chip { min-height: 34px; padding: 0 var(--space-3); gap: var(--space-1); font-size: var(--text-s); }
 .zellinhalt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
-.aktionen { display: grid; gap: var(--space-2); }
+.aktionen { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .werkzeuge { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .knopf.aufheben { gap: var(--space-1); }
 .knopf.aufheben .symbol { width: 16px; height: 16px; }
@@ -259,7 +259,7 @@ tr.gleich .gericht-zelle { display: none; }
   .tafel td { min-width: 0; }
   .menue-option { padding-left: 0; padding-right: 0; }
   .auswahl-knoepfe { margin-left: 0; width: 100%; flex-wrap: nowrap; }
-  .auswahl-knoepfe .knopf { flex: 1; padding: 0 var(--space-2); }
+  .auswahl-knoepfe .knopf { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
   .auswahl-knoepfe .lang { display: none; }
   .auswahl-knoepfe .kurz { display: inline; }
 }
