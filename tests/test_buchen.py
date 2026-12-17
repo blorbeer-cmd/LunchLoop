@@ -438,6 +438,12 @@ class Fehlerfaelle(BuchenBasis):
         self.assertEqual((ergebnis["gebucht"], self.anbieter.gesendet), ([], []))
         self.assertIn("Konto", ergebnis["nicht_gebucht"][0]["grund"])
 
+    def test_geplanter_abruf_liest_nur_die_laufende_und_die_naechste_woche(self):
+        # Review PR #19: Die zwölf Wochen gelten für den Abruf auf Knopfdruck und die Automatik, nicht für den geplanten Abruf.
+        abruf.mensamax_abrufen(self.speicher, self.geheim, self.jetzt, None)
+        self.assertEqual(self.anbieter.lesen_aufrufe, [[mensamax.montag(self.jetzt.date()), mensamax.montag(self.jetzt.date()) + timedelta(days=7)]])
+        self.assertEqual(abruf.MENSAMAX_WOCHEN, 2)
+
     def test_nicht_lesbarer_abruf_ist_stand_unbekannt_nie_nicht_bestellt(self):
         self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
         self.abrufen()
