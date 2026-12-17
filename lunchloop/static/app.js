@@ -461,7 +461,7 @@ function wochenKarte(kinder, montag) {
         const gericht = el("span", {klasse: "gericht-zelle small muted"}, el("span", {klasse: "gericht"}, anzeige.gericht), el("span", {klasse: "preis"}, anzeige.preis_cent != null ? " · " + euro(anzeige.preis_cent) : ""));
         const bestellt = bestelltesMenue(kind, t) ? el("span", {klasse: "menue-bestellt small", "data-menue-bestellt": schluessel}, "Menü: " + bestelltesMenue(kind, t)) : null;
         const kuerzel = el("span", {klasse: "kuerzel zellkind farbe-" + (i % 4), "aria-hidden": "true"}, kind.name.slice(0, 1).toUpperCase());
-        const gefiltert = aktiv && waehlbar(t, kind) && !zellePasst(kind, t);  // zeigt der Tag wegen eines anderen Kindes: diese Zelle nicht bedienbar
+        const gefiltert = aktiv && !zellePasst(kind, t);  // zeigt der Tag wegen eines anderen Kindes: diese Zelle nicht bedienbar, auch nicht per Menüwahl
         if (!aktiv || !waehlbar(t, kind) || gefiltert) {  // nicht gewähltes Kind, keine Aktion möglich oder vom Filter ausgeblendet: nur ansehen
           const inhalt = el("div", {klasse: "zellinhalt"}, el("div", {klasse: "tag-wahl"}, kuerzel, statusMarke(t.status),
             aktiv && fristVorbei(t) ? el("span", {klasse: "frist small muted", title: "Die Frist der Kita ist vorbei"}, symbol("schloss"), "Frist vorbei") : null), gericht, bestellt);
@@ -665,7 +665,7 @@ function wochenTage(status) {
   const u = zustand.uebersicht;
   if (!u || !zustand.von) return [];
   const bis = bereichBis(zustand.von);
-  return u.kinder.filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => t.datum >= zustand.von && t.datum <= bis && !wochentagAus(t.datum) && waehlbar(t, k) && t.status === status && zellePasst(k, t))
+  return u.kinder.filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => t.datum >= zustand.von && t.datum <= bis && !wochentagAus(t.datum) && waehlbar(t, k) && statusEff(k.id, t) === status && zellePasst(k, t))  // statusEff: ein Tag ohne Standardangebot mit gewähltem Menü gilt als offen
     .map((t) => ({kind: k, schluessel: k.id + "|" + t.datum})));
 }
 
@@ -819,8 +819,8 @@ function auswahlAktualisieren() {
     z.textContent = `${zahl} gewählt`;
     $("#auswahlsumme").textContent = Object.entries(jeKind).map(([id, n]) => `${namen[id] || id} ${n}`).join(", ");
   } else {
-    const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t) && zellePasst(k, t)));
-    const je = (status) => tage.filter((t) => t.status === status).length;
+    const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t) && zellePasst(k, t)).map((t) => statusEff(k.id, t)));
+    const je = (status) => tage.filter((st) => st === status).length;
     z.textContent = zustand.von ? (zustand.spanne === 1 ? wochenName(zustand.von) : `${zustand.spanne} Wochen, KW ${kalenderwoche(zustand.von)}–${kalenderwoche(isoPlus(zustand.von, 7 * zustand.spanne - 7))}`) : "";
     $("#auswahlsumme").textContent = [[je("nicht_bestellt"), "nicht bestellt"], [je("bestellt"), "bestellt"], [je("unbekannt"), "unbekannt"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
   }
