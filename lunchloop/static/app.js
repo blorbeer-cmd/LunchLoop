@@ -369,6 +369,7 @@ function gruppenKasten(passt, beschriftung) {
   return el("label", {klasse: "gruppenwahl"}, kasten);  // das Label vergrößert die Berührungsfläche auf 44 px, ohne die Zeile höher zu machen
 }
 function gruppeUmschalten(passt) {
+  if (zustand.unbekannt) return;  // ohne gültigen Stand wählt kein Sammelkästchen etwas aus zwischengespeicherten Werten
   const zellen = zellenImBereich(passt);
   const alle = zellen.length > 0 && zellen.every((z) => zustand.auswahl.has(z.dataset.zeile));
   for (const z of zellen) {
@@ -390,6 +391,7 @@ function gruppeAnzeigen(kasten) {
 }
 /* „Alle offenen“ / „Alle bestellten“: zählt die angezeigten, wählbaren Tage der gewählten Kinder mit diesem Status zur Auswahl. */
 function statusWaehlen(status) {
+  if (zustand.unbekannt) return;  // „Alle offenen/bestellten“ nie aus altem Stand: erst nach erfolgreichem Abgleich
   for (const z of zellenImBereich(() => true)) {
     if (z.dataset.status !== status) continue;
     const schluessel = z.dataset.zeile;
@@ -719,7 +721,7 @@ async function statusZeilenAktualisieren() {
       const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
       const sichtbar = tagSichtbar(t) && erwartet.has(t.datum);  // dieselbe Regel wie in wochenKarte
       if (!!zeile !== sichtbar) abweichung = true;  // fehlende oder nicht mehr erwartete Zeile: Ansicht neu aufbauen
-      if (!tagSichtbar(t)) zustand.auswahl.delete(kind.id + "|" + t.datum);  // ein nicht mehr wählbarer Tag bleibt nicht in der Auswahl
+      if (!tagSichtbar(t) || !waehlbar(t, kind)) zustand.auswahl.delete(kind.id + "|" + t.datum);  // ein nicht mehr wählbarer Tag (auch ausgeblendet, Frist vorbei) bleibt nicht in der Auswahl
       if (!zeile) continue;
       if (!!zeile.querySelector("input") !== (waehlbar(t, kind) && kindAktiv(kind.id))) { abweichung = true; zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
       if ((zeile.dataset.angebote || "[]") !== JSON.stringify(t.angebote || [])) abweichung = true;  // andere Menüs oder Preise: Zelle samt Menüwahl neu aufbauen
@@ -780,6 +782,10 @@ function zeitraumTage(kinder, a) {
   return neu;
 }
 
+/* „Alle offenen“, „Alle bestellten“ und die Gruppenkästchen sind ohne gültigen Stand gesperrt (sichtbar und im Handler). */
+function sammelnSperren(sperren) {
+  for (const k of document.querySelectorAll("#alle-offenen, #alle-bestellten, #wochenkarte input.gruppenkasten")) k.disabled = sperren;
+}
 function auswahlAktualisieren() {
   const z = $("#auswahlzahl");
   if (!z) return;
@@ -790,8 +796,10 @@ function auswahlAktualisieren() {
       knopf.querySelector(".lang").textContent = text; knopf.querySelector(".kurz").textContent = text;
       knopf.disabled = true; knopf.setAttribute("aria-label", text + ": Stand unbekannt");
     }
+    sammelnSperren(true);
     return;
   }
+  sammelnSperren(false);
   const preise = zustand.preise || {};
   const gewaehlt = [...zustand.auswahl];
   const zahl = gewaehlt.length;
