@@ -4,7 +4,7 @@
 const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt"};
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
 const WOCHENTAGE_ALLE = [...WOCHENTAGE, ["sa", "Sa"], ["so", "So"]];  // Kinderformular: ein gespeicherter Sa/So bleibt sichtbar und änderbar
-const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), menueTag: {}, auswahlKonto: {}, wochen: 4, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, beendet: false, automatikSpeichert: false, zrTage: null, erststartGezeigt: false};
+const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), menueTag: {}, menueVerfallen: {}, auswahlKonto: {}, wochen: 4, dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, beendet: false, automatikSpeichert: false, zrTage: null, erststartGezeigt: false};
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, eigenschaften = {}, ...kinder) {
@@ -226,6 +226,10 @@ function tagAnzeige(kindId, t) {
 function bestelltesMenue(kind, t) {
   return t.status === "bestellt" && t.bestellt_menue && t.bestellt_menue !== menueDe(kind.id) ? t.bestellt_menue : "";
 }
+function menueHinweisLoeschen(schluessel) {
+  delete zustand.menueVerfallen[schluessel];
+  document.querySelectorAll("[data-menue-verfallen]").forEach(p => { if (p.dataset.menueVerfallen === schluessel) p.remove(); });
+}
 function menueWaehlbar(kind, t) {
   if (!tagSichtbar(t) || t.frist_bestellen_vorbei) return false;
   const n = (t.angebote || []).length;
@@ -235,7 +239,13 @@ function preiseMerken(kinder) {
   zustand.preise = zustand.preise || {};
   for (const k of kinder) for (const t of k.tage) {
     const s = k.id + "|" + t.datum;
-    if (s in zustand.menueTag && !gewaehltesMenue(k.id, t)) delete zustand.menueTag[s];  // Tag bestellt, Menü nicht mehr angeboten oder Stand neu: die Wahl verfällt
+    if (s in zustand.menueTag && !gewaehltesMenue(k.id, t)) {
+      // Das gewählte Menü gibt es nicht mehr (anderer Abruf, Tag inzwischen bestellt): Wahl und Häkchen entfallen, und der Grund steht in der Woche –
+      // sonst würde eine gesammelte Bestellung still das Standardmenü bestellen.
+      zustand.menueVerfallen[s] = `${k.name}, ${datumKurz(t.datum)}: „${zustand.menueTag[s]}“ ist nicht mehr bestellbar (${["nicht_bestellt", "kein_angebot"].includes(t.status) ? "wird nicht mehr angeboten" : "der Tag hat sich geändert"}). Der Tag ist abgewählt.`;
+      delete zustand.menueTag[s];
+      zustand.auswahl.delete(s);
+    }
     zustand.preise[s] = {preis: tagAnzeige(k.id, t).preis_cent, status: statusEff(k.id, t)};
   }
 }
@@ -334,7 +344,7 @@ function wochenKarte(kinder, montag) {
         }
         const box = el("input", {type: "checkbox", id: "w-" + schluessel, checked: zustand.auswahl.has(schluessel),
           "aria-label": `${kind.name} ${datumKurz(datum)}` + (t.status === "bestellt" ? ", bestellt: zum Abbestellen wählen" : ""), onchange: (e) => {
-            if (e.target.checked) { zustand.auswahl.add(schluessel); auswahlMerken(kind); } else zustand.auswahl.delete(schluessel);
+            if (e.target.checked) { zustand.auswahl.add(schluessel); auswahlMerken(kind); menueHinweisLoeschen(schluessel); } else zustand.auswahl.delete(schluessel);
             auswahlAktualisieren();
           }});
         const zelle = el("td", {klasse: "zelle", "data-zeile": schluessel, "data-status": statusEff(kind.id, t), "data-angebote": JSON.stringify(t.angebote || [])},
@@ -350,6 +360,8 @@ function wochenKarte(kinder, montag) {
         el("div", {klasse: "wochenwahl-mitte"}, el("strong", {}, wochenName(montag)), el("span", {}, `KW ${kalenderwoche(montag)} · ${datumKnapp(montag)} bis ${datumKnapp(tage[4])}`)),
         el("button", {type: "button", "aria-label": "Eine Woche weiter", title: "Eine Woche weiter", onclick: () => wocheSetzen(isoPlus(montag, 7))}, symbol("weiter"))),
       el("button", {klasse: "knopf leise", type: "button", title: "Zur aktuellen Woche", onclick: () => { zustand.von = null; zustand.fensterVon = null; zustand.wochen = 4; neuLaden(); }}, "Heute")),
+    Object.entries(zustand.menueVerfallen).filter(([k]) => k.split("|")[1] >= montag && k.split("|")[1] <= isoPlus(montag, 6))
+      .map(([k, text]) => el("p", {klasse: "meldung schlecht", role: "status", "data-menue-verfallen": k}, text)),
     zeilen.length ? el("div", {klasse: "tafel-rahmen"}, el("table", {klasse: "tafel"}, el("thead", {}, kopf), el("tbody", {}, koerper)))
       : el("p", {klasse: "muted tafel-leer"}, "Keine Kita-Tage mehr in dieser Woche."));
 }
@@ -374,20 +386,25 @@ function menueWahlFeld(kind, t0) {
   const beschriftung = () => `Menü für ${kind.name}, ${datumKurz(t0.datum)} wählen, jetzt ${name()}`;
   const waehlen = (menue) => {
     const t = aktuell();
+    menueHinweisLoeschen(s);
     if (menue === menueDe(kind.id) && t.status !== "kein_angebot") delete zustand.menueTag[s]; else zustand.menueTag[s] = menue;
     if (menue !== menueDe(kind.id) || t.status === "kein_angebot") { zustand.auswahl.add(s); auswahlMerken(kind); }  // eine Menüwahl meint: genau diesen Tag bestellen
     $("#fenster").close();
     wocheNeuZeichnen(s);
   };
+  // Die Auswahl gilt erst nach „Übernehmen“: Mit den Pfeiltasten lässt sich die Liste durchgehen, ohne dass jedes Menü sofort übernommen wird.
   const oeffnen = () => {
     const t = aktuell();
+    const vorhanden = tagAnzeige(kind.id, t).menue || (t.status === "kein_angebot" ? null : menueDe(kind.id));
+    const uebernehmen = el("button", {klasse: "knopf haupt", type: "button", id: "menue-uebernehmen", disabled: !vorhanden,
+      onclick: () => { const gewaehlt = document.querySelector('#fenster input[name="menue-wahl"]:checked'); if (gewaehlt) waehlen(gewaehlt.value); }}, "Übernehmen");
     fensterOeffnen(`Menü für ${kind.name}, ${datumKurz(t.datum)}`,
       el("fieldset", {klasse: "menue-liste"}, el("legend", {klasse: "nur-vorlesen"}, `Menü für ${kind.name}, ${datumKurz(t.datum)}`),
         (t.angebote || []).map((a) => el("label", {klasse: "menue-option"},
-          el("input", {type: "radio", name: "menue-wahl", value: a.menue, checked: a.menue === (tagAnzeige(kind.id, t).menue || (t.status === "kein_angebot" ? null : menueDe(kind.id))), onchange: () => waehlen(a.menue)}),
+          el("input", {type: "radio", name: "menue-wahl", value: a.menue, checked: a.menue === vorhanden, onchange: () => { uebernehmen.disabled = false; }}),
           el("span", {}, el("strong", {}, a.menue), el("span", {klasse: "muted small menue-gericht"}, [a.gericht || "", a.preis_cent != null ? euro(a.preis_cent) : ""].filter(Boolean).join(" · ")))))),
       el("p", {klasse: "muted small"}, "Gilt nur für diesen Tag. Das Standardmenü ändert sich nicht."),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen"));
+      el("div", {klasse: "zeile"}, uebernehmen, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
   };
   const schalter = el("button", {klasse: "menue-chip", type: "button", "aria-haspopup": "dialog", "data-menue-wahl": s,
     "aria-label": beschriftung(), title: "Menü nur für diesen Tag wählen", onclick: oeffnen},
@@ -899,7 +916,7 @@ function ergebnisAnzeigen(ctx, bauen, hinweis = "Eine Bestellung ist fertig. ") 
 
 /* Nach einem Auftrag verfallen nur dessen Tage; später hinzugekommene Markierungen bleiben. */
 function auswahlAbziehen(gewaehlt) {
-  for (const g of gewaehlt) { zustand.auswahl.delete(g.kind + "|" + g.datum); delete zustand.menueTag[g.kind + "|" + g.datum]; }
+  for (const g of gewaehlt) { zustand.auswahl.delete(g.kind + "|" + g.datum); delete zustand.menueTag[g.kind + "|" + g.datum]; menueHinweisLoeschen(g.kind + "|" + g.datum); }
 }
 
 async function senden(v, aktion, tage, gewaehlt, knopf, trotz = []) {
@@ -1061,7 +1078,7 @@ function kindFormular(kind) {
 
 function auswahlVerwerfen(kindId) {
   zustand.auswahl = new Set([...zustand.auswahl].filter((s) => s.split("|")[0] !== kindId));
-  for (const s of Object.keys(zustand.menueTag)) if (s.split("|")[0] === kindId) delete zustand.menueTag[s];
+  for (const s of [...Object.keys(zustand.menueTag), ...Object.keys(zustand.menueVerfallen)]) if (s.split("|")[0] === kindId) { delete zustand.menueTag[s]; menueHinweisLoeschen(s); }
   delete zustand.auswahlKonto[kindId];
 }
 
