@@ -1700,6 +1700,19 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
         self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)
 
+    def test_aufgabe_stand_unbekannt_zaehlt_nur_tage_im_eigenen_zeitraum(self):
+        # Review PR #19: Bei einem eigenen Zeitraum zählen die Grenzen des Zeitraums, nicht die ganzen Wochen.
+        self.kinder_anlegen()
+        seite = self.seite("pc", woche=MONTAG + timedelta(days=7))  # Woche 14.12.: nicht gelesen, alle Tage „Stand unbekannt“
+        expect(seite.locator(".aufgaben")).to_contain_text("Stand unbekannt")
+        self.eigener_zeitraum(seite, "2026-12-16", "2026-12-16")  # nur der Mittwoch
+        aufgabe = seite.locator(".aufgaben .aufgabe-text")
+        expect(aufgabe.first).to_contain_text("2 Tage mit Stand unbekannt")  # Anna und Ben, nur am Mittwoch
+        text = aufgabe.first.inner_text()
+        self.assertIn("16.12.", text)
+        for anderer in ("14.12.", "15.12.", "17.12.", "18.12."):
+            self.assertNotIn(anderer, text)
+
     def test_eigener_zeitraum_blendet_tage_ausserhalb_aus_und_blaettern_beendet_ihn(self):
         self.kinder_anlegen()
         seite = self.seite("pc")

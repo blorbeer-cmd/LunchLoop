@@ -647,7 +647,7 @@ function aufgabenListe(u) {
   // Nur der angezeigte Zeitraum und nur Wochen, die MensaMax überhaupt zeigt: weiter entfernte Wochen bleiben „Stand unbekannt“ ohne Aufgabe.
   const grenze = zustand.status && zustand.status.abrufbar_bis, sichtbarBis = zustand.von ? bereichBis(zustand.von) : null;
   for (const k of u.kinder) for (const t of k.tage) {
-    if (tagSichtbar(t) && t.status === "unbekannt" && (!zustand.von || (t.datum >= zustand.von && t.datum <= sichtbarBis)) && (!grenze || montagVon(t.datum) <= grenze)) unbekannt.push({kind: k, t});
+    if (tagSichtbar(t) && !wochentagAus(t.datum) && t.status === "unbekannt" && (!zustand.von || (t.datum >= zustand.von && t.datum <= sichtbarBis)) && (!grenze || montagVon(t.datum) <= grenze)) unbekannt.push({kind: k, t});
   }
   const zeilen = [];
   const zeile = (art, titel, text, ...knoepfe) => el("div", {klasse: "aufgabe"}, el("span", {klasse: "aufgabe-symbol " + art}, symbol(art === "frage" ? "frage" : "hinweis")),
