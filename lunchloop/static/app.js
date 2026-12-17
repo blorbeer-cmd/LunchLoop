@@ -729,8 +729,10 @@ function zeitraumOeffnen(kinder, fehler = null) {
     const auftrag = {von: von.value, bis: bis.value, tage: [...tage], kinder: [...fuer]};
     const gewaehlt = zeitraumTage(r.daten.kinder, auftrag);
     const status = Object.fromEntries(r.daten.kinder.flatMap((k) => k.tage.map((t) => [k.id + "|" + t.datum, t])));
-    const offen = gewaehlt.filter((s) => status[s].status === "nicht_bestellt");
-    const summe = offen.reduce((s, k) => s + (status[k].preis_cent || 0), 0);
+    // Schon angekreuzte Tage behalten ihre Tageswahl (Menü, Status, Preis wie in der Vorschau); neu hinzukommende gelten mit dem Standardmenü.
+    const bereits = (s) => zustand.auswahl.has(s);
+    const offen = gewaehlt.filter((s) => (bereits(s) ? statusEff(s.split("|")[0], status[s]) : status[s].status) === "nicht_bestellt");
+    const summe = offen.reduce((s, k) => s + ((bereits(k) ? tagAnzeige(k.split("|")[0], status[k]).preis_cent : status[k].preis_cent) || 0), 0);
     const neu = gewaehlt.filter((s) => !zustand.auswahl.has(s)).length;
     waehlenKnopf.textContent = gewaehlt.length ? `${gewaehlt.length} Tage auswählen` : "Auswählen";
     wirkung.replaceChildren(el("strong", {}, `${gewaehlt.length} Tage werden gewählt`),
