@@ -1,14 +1,17 @@
-# Aktueller Auftrag: Essensansicht modernisieren und Menü je Kind wählen
+# Aktueller Auftrag: Menü je einzelnem Tag wählen
 
-**Auftrag vom 17.12.2026** (Nutzer, mehrere Entwürfe und Rückfragen am selben Tag): Die Oberfläche der Essensansicht ist unübersichtlich. Neu:
-oben eine Woche (Pfeile, Kinder als Spalten, eine Aktionsleiste „offene bestellen / bestellte abbestellen“), darunter die Übersicht der nächsten
-Wochen, darunter „Im Voraus bestellen“ (PR #15, Entwurf H2). Dazu die Wahl des Menüs (Tagesessen Kita, Tagesessen Krippe, Allergikeressen,
-Vegetarische Alternative, Glutenfreies Menü): **Schritt 1 (dieser PR)** ist ein Standardmenü je Kind, das beim Abrufen, Bestellen und in der
-Automatik gilt. **Schritt 2 (offen)** ist die Wahl des Menüs je Tag; sie braucht, dass LunchLoop alle Menüzeilen eines Tages liest und das
-bestellte Menü erkennt (Kern aus homebase, Abstimmung nötig). Nur Simulator und erfundene Daten, kein Zugriff auf echte Konten.
+**Auftrag vom 17.12.2026** (Nutzer: „Ok, dann setze es um“, nach PR #15 und #16): In der Wochentafel lässt sich für jeden noch nicht bestellten Tag
+eines Kindes das Menü wählen (Tagesessen Kita, Tagesessen Krippe, Allergikeressen, Vegetarische Alternative, Glutenfreies Menü, soweit der Tag sie
+anbietet). Die Wahl gilt nur für diesen Tag; ohne Wahl gilt das Standardmenü des Kindes (PR #16). LunchLoop liest dafür alle Menüzeilen eines Tages
+(Name, Gericht, Preis) und erkennt das bestellte Menü; die Vorschau nennt Menü und Preis, bestätigt und gesendet wird genau dieses Menü, abbestellt nur
+das tatsächlich bestellte. Ein anderes bestelltes Mittagsmenü gilt als „bestellt“ (früher „Stand unbekannt“). Die Automatik bleibt beim Standardmenü und
+lässt Tage mit bestelltem anderem Menü aus. Der MensaMax-Kern ändert sich (`mensamax.py`, Abstimmung mit homebase nötig). Nur Simulator und erfundene
+Daten, kein Zugriff auf echte Konten.
 
 ## Frühere Aufträge
 
+- **Essensansicht modernisieren und Standardmenü je Kind (17.12.2026), erledigt (PR #15, #16):** Woche oben, „Nächste Wochen“, „Im Voraus bestellen“, eine Aktionsleiste;
+  je Kind ein Standardmenü für Abrufen, Bestellen und Automatik.
 - **Abbestellen nach Fristende (17.12.2026), erledigt (PR #13):** Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54), Simulator-Modus „wie MensaMax“.
 - **Abbestellen ohne erkannte Meldung nachvollziehbar machen (16.12.2026), erledigt (PR #12):** Diagnose nach dem Klick aus homebase.
 

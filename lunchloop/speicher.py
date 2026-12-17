@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS buchungen (
     grund TEXT,
     konto TEXT,
     manuell INTEGER NOT NULL DEFAULT 0,
+    menue TEXT,
     geplant TEXT NOT NULL,
     gesendet TEXT,
     beendet TEXT,
@@ -86,6 +87,7 @@ CREATE TABLE IF NOT EXISTS abruf_essen (
     preis_cent INTEGER,
     hinweis TEXT,
     konto TEXT,
+    menues TEXT,
     PRIMARY KEY (kind, datum, abgerufen)
 );
 CREATE TABLE IF NOT EXISTS hinweise (
@@ -138,6 +140,10 @@ class Speicher:
         with self._verbindung() as db:
             for befehl in filter(str.strip, SCHEMA.split(";")):
                 db.execute(befehl)
+            if "menue" not in [z[1] for z in db.execute("PRAGMA table_info(buchungen)")]:  # Datenbank aus einer früheren Version: gesendetes Menü nachrüsten
+                db.execute("ALTER TABLE buchungen ADD COLUMN menue TEXT")
+            if "menues" not in [z[1] for z in db.execute("PRAGMA table_info(abruf_essen)")]:  # Datenbank aus einer früheren Version: Menüs je Tag nachrüsten
+                db.execute("ALTER TABLE abruf_essen ADD COLUMN menues TEXT")
             if "menue" not in [z[1] for z in db.execute("PRAGMA table_info(kinder)")]:  # Datenbank aus einer früheren Version: Standardmenü je Kind nachrüsten
                 db.execute("ALTER TABLE kinder ADD COLUMN menue TEXT")
             stand = db.execute("SELECT wert FROM meta WHERE schluessel = 'schema'").fetchone()
@@ -234,12 +240,12 @@ class Speicher:
             for kind in kinder:
                 konto = kennzeichen[kind["id"]]
                 zeilen = db.execute("""
-                    SELECT e.datum, e.abgerufen, e.status, e.gericht, e.preis_cent, e.hinweis FROM abruf_essen e
+                    SELECT e.datum, e.abgerufen, e.status, e.gericht, e.preis_cent, e.hinweis, e.menues FROM abruf_essen e
                     WHERE e.kind = ? AND e.konto = ? AND e.abgerufen = (SELECT abgerufen FROM abruf_essen
                           WHERE kind = e.kind AND datum = e.datum AND konto = e.konto
                           ORDER BY julianday(abgerufen) DESC LIMIT 1)
                     ORDER BY e.datum""", (kind["id"], konto)).fetchall()
-                for datum, abgerufen, status, gericht, preis, hinweis in zeilen:
+                for datum, abgerufen, status, gericht, preis, hinweis, menues in zeilen:
                     eintrag = {"kind": kind["id"], "datum": date.fromisoformat(datum), "abgerufen": regeln.lokal(datetime.fromisoformat(abgerufen))}
                     eintrag["abruf_fehler"] = status is None
                     if status is not None:
@@ -249,6 +255,7 @@ class Speicher:
                         eintrag.update(status=status, gericht=gericht)
                         if preis is not None:
                             eintrag["preis_cent"] = preis
+                        eintrag.update(self._menues_lesen(menues))
                     eintraege.append(eintrag)
                 # julianday rechnet den gespeicherten Offset (+01:00/+02:00) in UTC um (Zeitumstellung).
                 zeile = db.execute("SELECT betrag_cent, abgerufen FROM abruf_guthaben WHERE kind = ? AND konto = ? "
@@ -259,6 +266,19 @@ class Speicher:
             self._simulation_einlesen(db, eintraege)
         return {"kinder": kinder, "essen": {"quelle": "MensaMax", "eintraege": eintraege, "guthaben": guthaben}}
 
+
+    @staticmethod
+    def _menues_lesen(roh) -> dict:
+        """Menüs eines Tages aus der Datenbank: angebote ([{menue, gericht, preis_cent, stand}]) und bestellt_menue; unlesbar heißt keine Angabe."""
+        try:
+            wert = json.loads(roh) if roh else {}
+            angebote = [{"menue": str(a["menue"])[:60], "gericht": a.get("gericht"), "preis_cent": a.get("preis_cent"),
+                         "stand": a.get("stand") if a.get("stand") in ("bestellt", "nicht_bestellt") else None}
+                        for a in wert.get("angebote", []) if isinstance(a, dict) and isinstance(a.get("menue"), str)]
+            bestellt = wert.get("bestellt")
+        except (ValueError, TypeError, AttributeError, KeyError):
+            return {}
+        return {"angebote": angebote, "bestellt_menue": bestellt if isinstance(bestellt, str) else None} if angebote else {}
 
     @staticmethod
     def _offene_sendungen_beruecksichtigen(db, eintraege: list[dict]) -> None:
@@ -273,7 +293,7 @@ class Speicher:
             zeit = gesendet.get((e["kind"], e["datum"].isoformat()))
             if zeit is not None and not e["abruf_fehler"] and e["abgerufen"].astimezone(timezone.utc) <= zeit:
                 e["abruf_fehler"] = True
-                for feld in ("status", "gericht", "preis_cent", "keine_ausgabe"):
+                for feld in ("status", "gericht", "preis_cent", "keine_ausgabe", "angebote", "bestellt_menue"):
                     e.pop(feld, None)
 
     @staticmethod
@@ -291,7 +311,7 @@ class Speicher:
             if e is not None and e["abgerufen"].astimezone(timezone.utc) <= datetime.fromisoformat(zeit).astimezone(timezone.utc):
                 e["sim"] = "keine_antwort"
                 e["abruf_fehler"] = True
-                for feld in ("status", "gericht", "preis_cent", "keine_ausgabe"):
+                for feld in ("status", "gericht", "preis_cent", "keine_ausgabe", "angebote", "bestellt_menue"):
                     e.pop(feld, None)
 
     def _verbindung(self):
@@ -351,24 +371,26 @@ class Speicher:
             zeile = db.execute("SELECT ergebnis FROM bestellanfragen WHERE anfrage_id = ?", (anfrage_id,)).fetchone()
         return json.loads(zeile[0]) if zeile else None
 
-    def buchung_planen(self, anfrage_id: str, aktion: str, zeilen: list[tuple[str, str, int | None]], jetzt: datetime,
+    def buchung_planen(self, anfrage_id: str, aktion: str, zeilen: list[tuple], jetzt: datetime,
                        konten: dict[str, str] | None = None) -> str | None:
         """Legt je Kind und Tag einen Eintrag "geplant" an (alles oder nichts). Gibt einen Grund zurück, wenn nichts geplant wurde:
         Für ein Kind und einen Tag ist noch eine andere Aktion offen. Dieselbe Kennung legt nie zweimal an (sie führt nie ein
-        zweites Mal aus)."""
+        zweites Mal aus). zeilen: (Kind, Datum, Preis) oder (Kind, Datum, Preis, Menü); das Menü bleibt gespeichert, damit das
+        spätere Nachlesen nur genau dieses Menü als Erfolg bestätigt."""
         zeit = jetzt.isoformat(timespec="seconds")
         with self.sperre, self._verbindung() as db:
             if db.execute("SELECT 1 FROM buchungen WHERE anfrage_id = ?", (anfrage_id,)).fetchone():
                 return "Diese Kennung wurde schon verwendet."
-            for kind, datum, _ in zeilen:
+            for kind, datum, *_ in zeilen:
                 offen = db.execute("SELECT 1 FROM buchungen WHERE kind = ? AND datum = ? AND zustand IN ('geplant', 'gesendet', 'unklar')",
                                    (kind, datum)).fetchone()
                 if offen:
                     return (f"Für {datum} ist noch eine Bestellung oder Abbestellung offen. Bitte zuerst warten, bis LunchLoop sie "
                             "bei MensaMax geklärt hat (Abruf), oder in MensaMax prüfen.")
-            for kind, datum, preis in zeilen:
-                db.execute("INSERT INTO buchungen (anfrage_id, kind, datum, aktion, preis_cent, zustand, konto, geplant) "
-                           "VALUES (?, ?, ?, ?, ?, 'geplant', ?, ?)", (anfrage_id, kind, datum, aktion, preis, (konten or {}).get(kind), zeit))
+            for kind, datum, preis, *menue in zeilen:
+                db.execute("INSERT INTO buchungen (anfrage_id, kind, datum, aktion, preis_cent, zustand, konto, menue, geplant) "
+                           "VALUES (?, ?, ?, ?, ?, 'geplant', ?, ?, ?)",
+                           (anfrage_id, kind, datum, aktion, preis, (konten or {}).get(kind), menue[0] if menue else None, zeit))
         return None
 
     def buchung_senden(self, anfrage_id: str, kind: str, datum: str, jetzt: datetime) -> None:
@@ -400,9 +422,9 @@ class Speicher:
         if nur_offen:
             bedingung.append("zustand IN ('geplant', 'gesendet', 'unklar')")
         with self._verbindung() as db:
-            zeilen = db.execute("SELECT anfrage_id, kind, datum, aktion, preis_cent, zustand, grund, konto, manuell, geplant, gesendet, beendet FROM buchungen"
+            zeilen = db.execute("SELECT anfrage_id, kind, datum, aktion, preis_cent, zustand, grund, konto, manuell, geplant, gesendet, beendet, menue FROM buchungen"
                                 + (" WHERE " + " AND ".join(bedingung) if bedingung else "") + " ORDER BY geplant, kind, datum", werte).fetchall()
-        felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet")
+        felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet", "menue")
         return [dict(zip(felder, z)) for z in zeilen]
 
     def letzte_auftraege(self, anzahl: int) -> list[tuple[str, str]]:
@@ -560,9 +582,11 @@ class Speicher:
                 return False
             self._bestand_vergleichen(db, kind, tage, konto, zeit)
             for t in tage:
-                db.execute("INSERT OR REPLACE INTO abruf_essen VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                menues = json.dumps({"angebote": t["angebote"], "bestellt": t.get("bestellt_menue")}) if t.get("angebote") else None
+                db.execute("INSERT OR REPLACE INTO abruf_essen (kind, datum, abgerufen, status, gericht, preis_cent, hinweis, konto, menues) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (kind, t["datum"].isoformat(), zeit, t.get("status"), t.get("gericht"), t.get("preis_cent"),
-                            t.get("hinweis"), konto))
+                            t.get("hinweis"), konto, menues))
             if guthaben_cent is not None:
                 db.execute("INSERT OR REPLACE INTO abruf_guthaben VALUES (?, ?, ?, ?)", (kind, zeit, guthaben_cent, konto))
         return True

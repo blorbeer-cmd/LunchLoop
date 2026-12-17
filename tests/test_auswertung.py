@@ -5,7 +5,7 @@
 import unittest
 from datetime import date, timedelta
 
-from lunchloop import mensamax, regeln
+from lunchloop import mensamax, regeln, seitencheck
 
 from .hilfen import MO, PFLICHT, browser_starten, sync_playwright, woche, woche_geschlossen, zelle
 
@@ -26,6 +26,36 @@ class MensaMaxAuswertung(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][0]["gericht"], "Nudeln")
         self.assertEqual(ergebnis["tage"][0]["preis_cent"], 380)
         self.assertIn("Anderes Menü", ergebnis["tage"][3]["hinweis"])
+
+    def test_menues_je_tag_angebote_und_bestelltes_menue(self):
+        vegi, allergie = "Vegetarische Alternative", "Allergikeressen"
+        snap = woche(
+            zelle(MO, 1), zelle(MO, 2, kategorie=vegi, text=("Gemüsebratling",), preis="3,60 €"),
+            zelle(MO + timedelta(1), 3, kategorie=allergie, text=("Seelachs",), preis="4,20 €", klassen=("speiseplan-menue", "tdselected")),
+            zelle(MO + timedelta(1), 4))
+        tage = mensamax.woche_auswerten(snap, MO)["tage"]
+        montag, dienstag = tage[0], tage[1]
+        self.assertEqual((montag["status"], montag["bestellt_menue"]), (regeln.NICHT_BESTELLT, None))
+        self.assertEqual(montag["angebote"], [{"menue": "Tagesessen Kita", "gericht": "Nudeln", "preis_cent": 380, "stand": regeln.NICHT_BESTELLT},
+                                              {"menue": vegi, "gericht": "Gemüsebratling", "preis_cent": 360, "stand": regeln.NICHT_BESTELLT}])
+        # Ein anderes Mittagsmenü ist bestellt: der Tag gilt als bestellt, Gericht und Preis sind die des bestellten Menüs.
+        self.assertEqual((dienstag["status"], dienstag["bestellt_menue"], dienstag["gericht"], dienstag["preis_cent"]),
+                         (regeln.BESTELLT, allergie, "Seelachs", 420))
+        # Auch mit einem anderen Standardmenü des Kindes zeigt sich derselbe Stand.
+        vegi_sicht = mensamax.woche_auswerten(snap, MO, vegi)["tage"]
+        self.assertEqual((vegi_sicht[0]["status"], vegi_sicht[0]["gericht"], vegi_sicht[1]["status"]), (regeln.NICHT_BESTELLT, "Gemüsebratling", regeln.BESTELLT))
+
+    def test_mehrere_oder_unklare_ausgewaehlte_menues_bleiben_unbekannt(self):
+        ausgewaehlt = ("speiseplan-menue", "tdselected")
+        zwei = woche(zelle(MO, 1, klassen=ausgewaehlt), zelle(MO, 2, kategorie="Allergikeressen", klassen=ausgewaehlt))
+        ohne_name = woche(zelle(MO, 1), zelle(MO, 2, kategorie="", klassen=ausgewaehlt))
+        fremd = woche(zelle(MO, 1), zelle(MO, 2, kategorie="Frühstück", klassen=ausgewaehlt))
+        for snap in (zwei, ohne_name, fremd):
+            tag = mensamax.woche_auswerten(snap, MO)["tage"][0]
+            self.assertIsNone(tag["status"])
+            self.assertIsNone(tag["bestellt_menue"])
+        # Das Frühstück ist kein Mittagsmenü und fehlt in den Angeboten.
+        self.assertEqual([a["menue"] for a in mensamax.woche_auswerten(fremd, MO)["tage"][0]["angebote"]], ["Tagesessen Kita"])
 
     def test_geaenderte_seite_ist_unbekannt_nie_kein_angebot(self):
         for snap, text in [
@@ -269,6 +299,32 @@ class LesebetriebImBrowser(unittest.TestCase):
         seite = self.geschlossene_seite(kopf='<th style="width:220px;text-align:left"><span>{}</span></th>',
                                         feld='<div style="text-align:center">Keine Ausgabe<br>Weihnachts-Betriebsferien</div>')
         self.assertEqual({t["status"] for t in LokalesPortal(seite).woche_lesen(MO)["tage"]}, {regeln.KEIN_ANGEBOT})
+
+    def test_woche_ohne_standardmenue_zeigt_die_tagesalternativen(self):
+        # Review PR #17: Die Standardzeile ist sichtbar beschriftet und zeigt an allen fünf Tagen „Keine Ausgabe“, eine andere Zeile
+        # („Allergikeressen“) wird regulär angeboten: Das ist kein geänderter Seitenaufbau, die Alternativen bleiben sichtbar.
+        def zelle_html(nr, tag, klasse="speiseplan-menue"):
+            return (f'<td id="td{MO + timedelta(tag):%Y%m%d}_{nr + tag}" class="{klasse}"><table><tr><td title="Bestellen">Auswählen</td></tr>'
+                    f'<tr><td><ul><li>Seelachs</li></ul></td></tr></table><span class="menue-preis">4,20 €</span></td>')
+
+        allergie = "<tr><td class=\"menueCell\">Allergikeressen</td>" + "".join(zelle_html(11, i) for i in range(5)) + "</tr>"
+        ergebnis = LokalesPortal(self.geschlossene_seite(weitere_zeilen=allergie)).woche_lesen(MO)
+        montag = ergebnis["tage"][0]
+        self.assertEqual((montag["status"], montag["hinweis"]), (regeln.KEIN_ANGEBOT, None))  # kein Tageshinweis: die Alternativen bleiben sichtbar
+        self.assertEqual(montag["angebote"], [{"menue": "Allergikeressen", "gericht": "Seelachs", "preis_cent": 420, "stand": regeln.NICHT_BESTELLT}])
+        self.assertEqual(seitencheck.wochenseite(LokalesPortal(self.geschlossene_seite(weitere_zeilen=allergie)).frame.locator("#lblWoche")
+                                                 .evaluate(mensamax.SNAPSHOT_JS), mensamax.MENUE, True), [])
+        # Eine tatsächlich fehlende Standardzeile oder ein Tag ohne ausdrückliche Meldung bleibt „Seitenaufbau unbekannt“.
+        ohne_zeile = self.geschlossene_seite(zeile="Mittag neu", weitere_zeilen=allergie)
+        ohne_freitag = self.geschlossene_seite(weitere_zeilen=allergie)
+        ohne_freitag.locator("td", has_text="Keine Ausgabe").nth(4).evaluate("n => n.textContent = ''")
+        for name, seite in [("Standardzeile fehlt", ohne_zeile), ("Freitag ohne Meldung", ohne_freitag)]:
+            with self.subTest(name), self.assertRaises(mensamax.SeitenFehler):
+                LokalesPortal(seite).woche_lesen(MO)
+        # Auch mit Alternativen ersetzt eine unbekannte Markierung der Alternative den Stand nicht durch „nicht bestellt“.
+        warnung = "<tr><td class=\"menueCell\">Allergikeressen</td>" + "".join(zelle_html(11, i, "speiseplan-menue tdWarnung") for i in range(5)) + "</tr>"
+        angebot = LokalesPortal(self.geschlossene_seite(weitere_zeilen=warnung)).woche_lesen(MO)["tage"][0]["angebote"][0]
+        self.assertIsNone(angebot["stand"])
 
     def test_woche_ohne_ausgabe_unklar_bleibt_unbekannt(self):
         # Review PR #32: Ein Tag ohne Meldung darf nicht durch einen Text außerhalb des Speiseplans "aufgefüllt" werden, ein
