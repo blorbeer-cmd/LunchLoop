@@ -1499,6 +1499,10 @@ class Oberflaeche(unittest.TestCase):
         seite.route("**/api/uebersicht*", lambda route: freigeben.append(route))  # die Antwort für den neuen Zeitraum hängt
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
         self.assertTrue(seite.locator("#bestellen").is_disabled())  # nichts aus der alten Beschriftung bestellen
+        self.assertTrue(seite.locator("#alle-offenen").is_disabled())  # auch die Sammelknöpfe und Gruppenkästchen warten
+        self.assertTrue(seite.get_by_label("Alle angezeigten Tage wählen").is_disabled())
+        seite.evaluate("statusWaehlen('nicht_bestellt'); gruppeUmschalten(() => true)")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         seite.evaluate("aktionStarten('bestellen')")  # auch ein direkter Aufruf wählt nichts aus dem alten Stand
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         self.assertEqual(anfragen, [])
@@ -1551,6 +1555,73 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("statusZeilenAktualisieren()")
         expect(seite.locator("#bestellen")).to_have_attribute("aria-label", re.compile(r"^1 bestellen"))
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-08"])  # Annas gesperrter, ausgeblendeter Montag zählt nicht mehr
+
+    def test_sammelknoepfe_warten_auch_bei_woche_weiter_bis_zum_laden(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        halten = []
+        seite.route("**/api/uebersicht*", lambda route: halten.append(route))
+        seite.get_by_role("button", name="Eine Woche weiter").click()
+        self.assertTrue(seite.locator("#alle-offenen").is_disabled())
+        seite.evaluate("statusWaehlen('nicht_bestellt')")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)  # keine zehn Essen aus der alten Woche in der neuen
+        for route in halten:
+            route.continue_()
+        seite.unroute("**/api/uebersicht*")
+        seite.wait_for_function("zustand.laedt !== true && zustand.von === '2026-12-14'")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+
+    def test_filter_gilt_je_kinderzelle_auch_fuer_anzeige_und_ausgeblendete_auswahl(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()  # Bens offener Montag ist bewusst gewählt
+        seite.get_by_role("radio", name="Nur bestellte").check()
+        self.assertEqual(seite.locator('[id="w-ben|2026-12-07"]').count(), 0)  # Bens Zelle ist nicht bedienbar, obwohl der Tag wegen Anna erscheint
+        self.assertEqual(seite.locator('[data-zeile="ben|2026-12-07"]').get_attribute("data-gefiltert"), "1")
+        expect(seite.locator("#auswahlliste summary")).to_contain_text("Gewählt, aber nicht angezeigt (1)")  # die Wahl bleibt und ist sichtbar aufgeführt
+        seite.get_by_label("Alle angezeigten Tage wählen").check()
+        self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-07", "ben|2026-12-07"])
+
+    def test_abruf_startet_nicht_wenn_nur_vergangene_wochen_sichtbar_sind(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc", woche=None)
+        anfragen = []
+        seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
+        seite.get_by_role("button", name="Eine Woche zurück").click()
+        seite.wait_for_function("zustand.laedt !== true && zustand.von === '2026-11-23'")
+        seite.locator("#abrufen").click()
+        expect(seite.locator("#abrufstand")).to_contain_text("außerhalb der abrufbaren Wochen")
+        self.assertEqual(anfragen, [])  # das vierwöchige Datenfenster allein löst keinen Abruf aus
+
+    def test_statusabgleich_baut_bei_leerem_filter_nicht_neu_auf_und_behaelt_den_fokus(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        radio = seite.get_by_role("radio", name="Nur bestellte")
+        radio.check()
+        self.assertEqual(seite.locator("[data-guthaben]").count(), 0)  # kein Tabellenkopf: nichts ist bestellt
+        for _ in range(2):
+            self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))  # unveränderter Stand: kein Neuaufbau
+        expect(radio).to_be_focused()
+
+    def test_zeitraumleiste_uebernimmt_die_aktive_kinderwahl(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-kind-chip]').nth(1).uncheck()  # Ben ist unter „Bestellen für“ abgewählt
+        seite.locator("#mehrere-wochen").click()
+        panel = seite.locator("#seitenleiste")
+        self.assertFalse(panel.get_by_label("Ben", exact=True).is_checked())
+        self.assertTrue(panel.get_by_label("Anna", exact=True).is_checked())
+        panel.locator("#zr-von").fill("2026-12-07")
+        panel.locator("#zr-bis").fill("2026-12-08")
+        panel.locator("#zr-bis").dispatch_event("change")
+        seite.get_by_text("2 Tage werden gewählt").wait_for()  # nur Anna
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("2 gewählt").wait_for()
+        self.assertEqual(seite.evaluate("zustand.kinderAus.has('ben')"), True)  # Ben bleibt abgewählt
+        self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-07", "anna|2026-12-08"])
 
     def test_tastaturfokus_bleibt_beim_zeitraumwechsel_in_der_zeitraumwahl(self):
         self.kinder_anlegen()

@@ -271,6 +271,7 @@ function uebersichtPfad() { return `uebersicht?wochen=${zustand.wochen}&von=${fe
 function zeitraumLaedt() {
   zustand.laedt = true;
   for (const id of ["bestellen", "abbestellen"]) { const k = document.getElementById(id); if (k) k.disabled = true; }
+  sammelnSperren(true);  // auch „Alle offenen/bestellten“ und die Gruppenkästchen warten auf den neuen Zeitraum
 }
 function wocheSetzen(montag) {
   zeitraumLaedt();
@@ -344,6 +345,8 @@ function zellePasst(kind, t) {
   if (zustand.filter === "bestellt") return t.status === "bestellt";
   return !!bestelltesMenue(kind, t) || !!gewaehltesMenue(kind.id, t);
 }
+/* Bedienbar ist eine Zelle nur, wenn das Kind gewählt ist, eine Aktion möglich ist und sie zum Anzeigefilter passt; sonst zeigt die Tafel sie nur an. */
+function zelleBedienbar(kind, t) { return kindAktiv(kind.id) && waehlbar(t, kind) && zellePasst(kind, t); }
 function tagPasst(kinder, datum) {
   if (zustand.spanne === 1 || zustand.filter === "alle") return true;
   return kinder.some((k) => { const t = k.tage.find((x) => x.datum === datum); return kindAktiv(k.id) && t && tagSichtbar(t) && zellePasst(k, t); });
@@ -369,7 +372,7 @@ function gruppenKasten(passt, beschriftung) {
   return el("label", {klasse: "gruppenwahl"}, kasten);  // das Label vergrößert die Berührungsfläche auf 44 px, ohne die Zeile höher zu machen
 }
 function gruppeUmschalten(passt) {
-  if (zustand.unbekannt) return;  // ohne gültigen Stand wählt kein Sammelkästchen etwas aus zwischengespeicherten Werten
+  if (zustand.unbekannt || zustand.laedt) return;  // ohne gültigen Stand oder vor dem Laden des Zeitraums wählt kein Sammelkästchen etwas aus zwischengespeicherten Werten
   const zellen = zellenImBereich(passt);
   const alle = zellen.length > 0 && zellen.every((z) => zustand.auswahl.has(z.dataset.zeile));
   for (const z of zellen) {
@@ -391,7 +394,7 @@ function gruppeAnzeigen(kasten) {
 }
 /* „Alle offenen“ / „Alle bestellten“: zählt die angezeigten, wählbaren Tage der gewählten Kinder mit diesem Status zur Auswahl. */
 function statusWaehlen(status) {
-  if (zustand.unbekannt) return;  // „Alle offenen/bestellten“ nie aus altem Stand: erst nach erfolgreichem Abgleich
+  if (zustand.unbekannt || zustand.laedt) return;  // „Alle offenen/bestellten“ nie aus altem Stand: erst nach erfolgreichem Abgleich
   for (const z of zellenImBereich(() => true)) {
     if (z.dataset.status !== status) continue;
     const schluessel = z.dataset.zeile;
@@ -458,11 +461,12 @@ function wochenKarte(kinder, montag) {
         const gericht = el("span", {klasse: "gericht-zelle small muted"}, el("span", {klasse: "gericht"}, anzeige.gericht), el("span", {klasse: "preis"}, anzeige.preis_cent != null ? " · " + euro(anzeige.preis_cent) : ""));
         const bestellt = bestelltesMenue(kind, t) ? el("span", {klasse: "menue-bestellt small", "data-menue-bestellt": schluessel}, "Menü: " + bestelltesMenue(kind, t)) : null;
         const kuerzel = el("span", {klasse: "kuerzel zellkind farbe-" + (i % 4), "aria-hidden": "true"}, kind.name.slice(0, 1).toUpperCase());
-        if (!aktiv || !waehlbar(t, kind)) {  // nicht gewähltes Kind oder keine Aktion möglich: nur ansehen
+        const gefiltert = aktiv && waehlbar(t, kind) && !zellePasst(kind, t);  // zeigt der Tag wegen eines anderen Kindes: diese Zelle nicht bedienbar
+        if (!aktiv || !waehlbar(t, kind) || gefiltert) {  // nicht gewähltes Kind, keine Aktion möglich oder vom Filter ausgeblendet: nur ansehen
           const inhalt = el("div", {klasse: "zellinhalt"}, el("div", {klasse: "tag-wahl"}, kuerzel, statusMarke(t.status),
             aktiv && fristVorbei(t) ? el("span", {klasse: "frist small muted", title: "Die Frist der Kita ist vorbei"}, symbol("schloss"), "Frist vorbei") : null), gericht, bestellt);
-          const fest = el("td", {klasse: "zelle fest" + (aktiv ? "" : " aus"), "data-zeile": schluessel, "data-aus": aktiv ? null : "1", "data-status": t.status, "data-angebote": JSON.stringify(t.angebote || [])}, inhalt);
-          if (aktiv && menueWaehlbar(kind, t)) inhalt.append(menueWahlFeld(kind, t));  // „Kein Angebot“ im Standardmenü, aber andere Menüs: Wahl macht den Tag bestellbar
+          const fest = el("td", {klasse: "zelle fest" + (aktiv && !gefiltert ? "" : " aus"), "data-zeile": schluessel, "data-aus": aktiv ? null : "1", "data-gefiltert": gefiltert ? "1" : null, "data-status": t.status, "data-angebote": JSON.stringify(t.angebote || [])}, inhalt);
+          if (aktiv && !gefiltert && menueWaehlbar(kind, t)) inhalt.append(menueWahlFeld(kind, t));  // „Kein Angebot“ im Standardmenü, aber andere Menüs: Wahl macht den Tag bestellbar
           return fest;
         }
         const box = el("input", {type: "checkbox", id: "w-" + schluessel, checked: zustand.auswahl.has(schluessel),
@@ -617,7 +621,7 @@ function imVoraus(kinder) {
   return el("section", {klasse: "voraus", "aria-labelledby": "voraus-titel"}, el("h2", {id: "voraus-titel"}, "Im Voraus bestellen"),
     el("div", {klasse: "karte voraus-karte"}, el("span", {klasse: "aufgabe-symbol essen", "aria-hidden": "true"}, symbol("kalender")),
       el("span", {klasse: "aufgabe-text"}, el("strong", {}, "Längeren Zeitraum bestellen"), el("span", {klasse: "muted small"}, "Zeitraum, Wochentage und Kinder wählen")),
-      el("button", {klasse: "knopf", type: "button", id: "mehrere-wochen", onclick: () => zeitraumOeffnen(kinder)}, "Zeitraum wählen …")));
+      el("button", {klasse: "knopf", type: "button", id: "mehrere-wochen", onclick: () => { zustand.zrKinder = null; zeitraumOeffnen(kinder); }}, "Zeitraum wählen …")));
 }
 
 /* „Zu erledigen“: nur, was Aufmerksamkeit braucht (unklarer Stand, zu wenig Guthaben). Das Bestellen selbst geht über die Leiste unten. */
@@ -706,9 +710,9 @@ async function statusZeilenAktualisieren() {
   if (!r.ok) { zeilenUnbekannt(); return false; }
   let abweichung = auswahlPruefen(r.daten.kinder).length > 0;  // geändertes oder entferntes Konto: Ansicht neu aufbauen
   const bekannt = new Set(r.daten.kinder.map((k) => k.id));
-  if ([...document.querySelectorAll("[data-guthaben]")].some((e) => !bekannt.has(e.dataset.guthaben))) abweichung = true;
+  if ([...document.querySelectorAll("[data-guthaben]")].some((e) => !bekannt.has(e.dataset.guthaben)) || (zustand.kinder || []).some((k) => !bekannt.has(k.id))) abweichung = true;
   if (r.daten.kinder.length && !document.querySelector("#wochenkarte")) abweichung = true;  // erstes Kind in der leeren Ansicht
-  if (document.querySelector("#wochenkarte") && r.daten.kinder.some((k) => !document.querySelector(`[data-guthaben="${CSS.escape(k.id)}"]`))) abweichung = true;  // neues Kind
+  if (document.querySelector("#wochenkarte") && r.daten.kinder.some((k) => !(zustand.kinder || []).some((x) => x.id === k.id))) abweichung = true;  // neues Kind (Vergleich mit den gezeigten Kindern, nicht mit der Tabelle: ein leerer Filter hat keinen Kopf)
   if (document.querySelectorAll("[data-montag]").length !== r.daten.wochen) abweichung = true;  // anderes Fenster
   preiseMerken(r.daten.kinder);
   const wocheBis = zustand.von ? bereichBis(zustand.von) : null;
@@ -723,11 +727,11 @@ async function statusZeilenAktualisieren() {
       if (!!zeile !== sichtbar) abweichung = true;  // fehlende oder nicht mehr erwartete Zeile: Ansicht neu aufbauen
       if (!tagSichtbar(t) || !waehlbar(t, kind)) zustand.auswahl.delete(kind.id + "|" + t.datum);  // ein nicht mehr wählbarer Tag (auch ausgeblendet, Frist vorbei) bleibt nicht in der Auswahl
       if (!zeile) continue;
-      if (!!zeile.querySelector("input") !== (waehlbar(t, kind) && kindAktiv(kind.id))) { abweichung = true; zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
+      if (!!zeile.querySelector("input") !== zelleBedienbar(kind, t)) { abweichung = true; zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
       if ((zeile.dataset.angebote || "[]") !== JSON.stringify(t.angebote || [])) abweichung = true;  // andere Menüs oder Preise: Zelle samt Menüwahl neu aufbauen
       statusSetzen(zeile.querySelector(".status"), statusEff(kind.id, t));
       zeile.dataset.status = statusEff(kind.id, t);
-      if (!!zeile.querySelector(".menue-chip") !== (menueWaehlbar(kind, t) && kindAktiv(kind.id)) || (zeile.querySelector("[data-menue-bestellt]")?.textContent ?? "") !== (bestelltesMenue(kind, t) ? "Menü: " + bestelltesMenue(kind, t) : "")) abweichung = true;  // Menüangebot oder bestelltes Menü hat sich geändert: Zelle neu aufbauen
+      if (!!zeile.querySelector(".menue-chip") !== (menueWaehlbar(kind, t) && kindAktiv(kind.id) && zellePasst(kind, t)) || (zeile.querySelector("[data-menue-bestellt]")?.textContent ?? "") !== (bestelltesMenue(kind, t) ? "Menü: " + bestelltesMenue(kind, t) : "")) abweichung = true;  // Menüangebot oder bestelltes Menü hat sich geändert: Zelle neu aufbauen
       const anzeige = tagAnzeige(kind.id, t);
       const gericht = anzeige.gericht, preis = anzeige.preis_cent != null ? " · " + euro(anzeige.preis_cent) : "";
       const g = zeile.querySelector(".gericht"), p = zeile.querySelector(".preis");
@@ -850,7 +854,7 @@ function auswahlAktualisieren() {
 function auswahlListe(kinder) {
   // Gewählte Tage, die die Tafel gerade nicht zeigt (anderer Zeitraum, ausgeblendeter Wochentag oder Filter); jeder Tag lässt sich einzeln abwählen.
   const namen = Object.fromEntries(kinder.map((k) => [k.id, k.name]));
-  const sichtbar = new Set([...document.querySelectorAll("#wochenkarte [data-zeile]")].map((z) => z.dataset.zeile));
+  const sichtbar = new Set([...document.querySelectorAll("#wochenkarte [data-zeile]:not([data-gefiltert])")].map((z) => z.dataset.zeile));  // vom Filter gedämpfte Zellen zählen als nicht angezeigt
   const eintraege = [...zustand.auswahl].filter((s) => !sichtbar.has(s)).sort((a, b) => a.split("|")[1].localeCompare(b.split("|")[1]) || a.localeCompare(b));
   if (!eintraege.length) return null;
   return el("details", {klasse: "auswahlliste", id: "auswahlliste"}, el("summary", {}, `Gewählt, aber nicht angezeigt (${eintraege.length})`),
@@ -870,8 +874,8 @@ function zeitraumOeffnen(kinder, fehler = null) {
   const von = el("input", {type: "date", id: "zr-von", value: zustand.zrVon || zustand.von || heute});
   const bis = el("input", {type: "date", id: "zr-bis", value: zustand.zrBis || ""});
   const tage = zustand.zrTage || (zustand.zrTage = new Set(["mo", "di", "mi", "do", "fr"]));  // die Wahl überlebt den Neuaufbau
-  const fuer = zustand.zrKinder || (zustand.zrKinder = new Set(kinder.map((k) => k.id)));
-  for (const k of kinder) if (!zustand.zrKinderBekannt?.has(k.id)) fuer.add(k.id);  // neu angelegte Kinder sind dabei
+  const fuer = zustand.zrKinder || (zustand.zrKinder = new Set(kinder.filter((k) => kindAktiv(k.id)).map((k) => k.id)));  // beim Öffnen gelten die unter „Bestellen für“ gewählten Kinder
+  for (const k of kinder) if (!zustand.zrKinderBekannt?.has(k.id) && kindAktiv(k.id)) fuer.add(k.id);  // neu angelegte Kinder sind dabei
   zustand.zrKinderBekannt = new Set(kinder.map((k) => k.id));
   const meldung = el("p", {klasse: "meldung", role: "status", hidden: !fehler}, fehler);
   const wirkung = el("div", {klasse: "wirkung", "aria-live": "polite"});
@@ -966,7 +970,9 @@ async function abrufen() {
     const montag = new Date(datum + "T12:00:00"); montag.setDate(montag.getDate() - ((montag.getDay() + 6) % 7));
     wochen = Math.min(wochen, Math.floor(kalendertage(montag, new Date(grenze + "T12:00:00")) / 7) + 1);
   }
-  if (wochen < 1) { knopf.disabled = false; $("#abrufstand").textContent = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; return; }  // nie eine Anfrage für null oder negative Wochen
+  const sichtbarVon = zustand.von || fenster, sichtbarBis = bereichBis(sichtbarVon);
+  const leer = wochen < 1 || sichtbarBis < heute || (grenze && sichtbarVon > isoPlus(grenze, 6));  // keine Woche des sichtbaren Zeitraums ist abrufbar
+  if (leer) { knopf.disabled = false; $("#abrufstand").textContent = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
   const teil = wochen < zustand.wochen;
   zustand.abrufTeil = teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : "";  // bleibt nach dem Neuaufbau der Ansicht sichtbar
   const r = await api("POST", "abruf", {datum, wochen});
