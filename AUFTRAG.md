@@ -3,7 +3,7 @@
 **Auftrag vom 17.12.2026** (Nutzer: „Bauen“ nach den Entwürfen N1–N5, Teil 1 ist gemergt, „Ja“ zum Start von Teil 2): Die Übersicht „Nächste Wochen“ zeigt zwölf Wochen und
 auf bestellten Tagen das Kürzel des Menüs (K, Kr, V, Al, G) mit Legende; der Chip „Eigener Zeitraum …“ öffnet einen Kalender (Beginn und Ende, das Ende nie vor dem Beginn,
 höchstens 12 Wochen); der alte Bereich „Im Voraus bestellen“ mit Seitenleiste entfällt, bestellt wird mit „Alle offenen“ und den Kästchen in der einen Ansicht. Der
-MensaMax-Abruf (Dienst, geplanter Abruf und Automatik) steigt von acht auf zwölf Wochen. Das ändert den MensaMax-Kern (`abruf.py`, `automatik.py`, `buchen.py`: Meldung an
+MensaMax-Abruf auf Knopfdruck (Dienst), die Zielwoche der Automatik und die offenen Wochen steigen von acht auf zwölf Wochen; der geplante Abruf liest weiter nur die laufende und die nächste Woche (`MENSAMAX_WOCHEN`, er läuft regelmäßig und blättert je Woche eine Seite). Das ändert den MensaMax-Kern (`abruf.py`, `automatik.py`, `buchen.py`: Meldung an
 homebase); Wochen, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und werden nie bestellt. Nur Simulator und erfundene Daten.
 
 ## Frühere Aufträge

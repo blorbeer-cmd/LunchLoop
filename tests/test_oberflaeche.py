@@ -8,7 +8,7 @@ import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
 
-from lunchloop import abruf, geheim, mensamax, server
+from lunchloop import abruf, geheim, mensamax, server, speicher
 from lunchloop.dienst import Dienst
 
 from .hilfen import JETZT, browser_starten, expect, sync_playwright
@@ -1662,6 +1662,16 @@ class Oberflaeche(unittest.TestCase):
                     self.assertIn(text, legende)
                 self.kein_seitwaerts_scrollen(seite)
 
+    def test_legende_nennt_auch_menues_bestellter_tage_vor_heute(self):
+        # Review PR #19: Die Wochenblöcke zeichnen bestellte Tage vor heute (30.11., heute ist der 03.12.); die Legende muss ihr Menü nennen.
+        self.anbieter.zeilen["Allergikeressen"] = ("Gemüsepfanne", 380)
+        self.anbieter.bestellt.add(("anna", date(2026, 11, 30)))
+        self.anbieter.bestellt_menue[("anna", date(2026, 11, 30))] = "Allergikeressen"
+        self.kinder_anlegen()
+        seite = self.seite("pc", woche=None)
+        self.assertEqual(seite.locator('[data-quadrat="anna|2026-11-30"]').text_content().strip(), "Al")  # das Kürzel ist gezeichnet …
+        seite.locator('[data-menue-legende="Allergikeressen"]').wait_for()  # … und steht in der Legende
+
     def test_neues_bestelltes_menue_baut_die_ansicht_fuer_die_legende_neu_auf(self):
         self.menues_bestellen()
         seite = self.seite("pc")
@@ -1699,6 +1709,26 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("zustand.status.abrufbar_bis = '2026-12-07'; neuLaden()")  # hinter der Grenze von MensaMax: keine Aufgabe
         seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
         self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)
+
+    def test_vom_portal_nicht_angebotene_woche_ist_keine_aufgabe_ein_abruffehler_schon(self):
+        # Review PR #19: Meldet das Portal eine Woche als nicht verfügbar, bleibt der Stand unbekannt, aber „Jetzt nachsehen“ wäre vergeblich.
+        self.kinder_anlegen()
+        woche = MONTAG + timedelta(days=7)
+        self.anbieter.lesen_fehler = speicher.PORTAL_WOCHE_FEHLT
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [woche])
+        seite = self.seite("pc")  # Woche 07.12.
+        seite.get_by_role("button", name="Eine Woche weiter").click()
+        seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
+        self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)  # keine Aufgabe …
+        self.assertEqual(seite.locator('[data-quadrat="anna|2026-12-14"]').get_attribute("title").split(": ")[1], "Stand unbekannt")  # … der Stand bleibt unbekannt
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."  # ein gewöhnlicher Abruffehler bleibt eine Aufgabe
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [woche])
+        seite.evaluate("neuLaden()")
+        expect(seite.locator(".aufgaben")).to_contain_text("Stand unbekannt")
+
+    def test_meldung_des_kerns_und_erkennung_der_nicht_angebotenen_woche_stimmen_ueberein(self):
+        import inspect
+        self.assertIn(speicher.PORTAL_WOCHE_FEHLT, inspect.getsource(mensamax))
 
     def test_aufgabe_stand_unbekannt_zaehlt_nur_tage_im_eigenen_zeitraum(self):
         # Review PR #19: Bei einem eigenen Zeitraum zählen die Grenzen des Zeitraums, nicht die ganzen Wochen.
@@ -1769,6 +1799,30 @@ class Oberflaeche(unittest.TestCase):
                     .filter(([w, h]) => w < 43.5 || h < 43.5).length""")  # Knöpfe vergrößern ihre Fläche über ::before
                 self.assertEqual(kleine, 0)
                 self.kein_seitwaerts_scrollen(seite)
+
+    def test_kalender_passt_bei_320_px_ohne_seitliches_scrollen_und_mit_44_px_tagen(self):
+        # Review PR #19: Das Monatsraster schob bei 320 px die letzte Spalte aus dem Dialog.
+        self.kinder_anlegen()
+        kontext = self.browser.new_context(viewport={"width": 320, "height": 640})
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.set_default_timeout(8000)
+        seite.goto(self.app.startadresse())
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator("#kalender [data-kal]").first.wait_for()
+        mass = seite.evaluate("""() => { const d = document.querySelector('#kalender'), r = d.getBoundingClientRect();
+            const tage = [...d.querySelectorAll('[data-kal]')].map((e) => e.getBoundingClientRect());
+            return {client: d.clientWidth, scroll: d.scrollWidth, links: r.left, rechts: r.right, schmal: Math.min(...tage.map((x) => x.width)),
+                    kleinste_hoehe: Math.min(...tage.map((x) => x.height)), links_tag: Math.min(...tage.map((x) => x.left)),
+                    rechts_tag: Math.max(...tage.map((x) => x.right)), seite: document.documentElement.scrollWidth}; }""")
+        self.assertLessEqual(mass["scroll"], mass["client"], mass)  # der Dialog scrollt nicht seitwärts
+        self.assertLessEqual(mass["seite"], 320, mass)
+        self.assertGreaterEqual(mass["links"], 0, mass)
+        self.assertLessEqual(mass["rechts"], 320, mass)
+        self.assertGreaterEqual(mass["links_tag"], mass["links"], mass)  # jede Spalte liegt sichtbar im Dialog, auch der Sonntag
+        self.assertLessEqual(mass["rechts_tag"], mass["rechts"], mass)
+        self.assertGreaterEqual(mass["schmal"], 43.5, mass)  # 44-px-Ziele bleiben erhalten
+        self.assertGreaterEqual(mass["kleinste_hoehe"], 43.5, mass)
 
     def test_abruf_startet_nicht_wenn_nur_vergangene_wochen_sichtbar_sind(self):
         self.kinder_anlegen()

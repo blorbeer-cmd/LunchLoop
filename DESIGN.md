@@ -53,7 +53,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     ein (Tage außerhalb von Beginn und Ende bleiben ausgeblendet, der Chip nennt den Zeitraum); der Kalender wählt keine Tage. Danach wählen „Alle offenen“,
     „Alle bestellten“ oder die Kästchen wie in jeder Ansicht. Blättern oder ein Wochenchip beendet den eigenen Zeitraum. Es gibt keinen eigenen Bereich „Im Voraus“ mehr.
   - **Noch nicht gelesene Wochen:** LunchLoop liest bis zwölf Wochen nach der laufenden Woche bei MensaMax; „MensaMax abrufen“ liest alle angezeigten. Ungelesene
-    Wochen bleiben „Stand unbekannt“ und werden nie gewählt oder bestellt; „Zu erledigen“ nennt sie nur für den angezeigten Zeitraum und nur, wenn MensaMax sie überhaupt zeigt.
+    Wochen bleiben „Stand unbekannt“ und werden nie gewählt oder bestellt; „Zu erledigen“ nennt sie nur für den angezeigten Zeitraum und nur, wenn MensaMax sie überhaupt zeigt. Meldet das Portal eine Woche beim letzten Lesen am selben Tag als „nicht verfügbar“, bleibt der Stand unbekannt, aber ohne Aufgabe (ein gewöhnlicher Abruffehler bleibt eine Aufgabe).
 - **Kinder:** Kind hinzufügen, ändern, entfernen. Je Kind ein **Standardmenü** (Auswahl: Tagesessen Kita, Tagesessen Krippe, Allergikeressen,
   Vegetarische Alternative, Glutenfreies Menü; leer = das Menü aus den Einstellungen). Es gilt beim Abrufen, Bestellen und in der Automatik; die
   Kinderkarte nennt es. Nach einer Änderung gilt der bisherige Stand des Kindes als unbekannt, bis MensaMax neu abgerufen ist. In der Wochenansicht

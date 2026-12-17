@@ -610,10 +610,17 @@ function quadratSetzen(knoten, kind, t, datum) {
   knoten.replaceChildren(...(status === "bestellt" ? [menue ? el("span", {klasse: "menue-kuerzel"}, menueKuerzel(menue)) : symbol("haken")] : status === "unbekannt" ? [symbol("frage")] : status === "kein" ? [symbol("strich")] : []));
 }
 
-/* Die Menüs, die in der Übersicht als bestellt vorkommen (für die Legende), in fester Reihenfolge. */
+/* Die Menüs, die in der Übersicht als bestellt vorkommen (für die Legende), in fester Reihenfolge: genau die Quadrate, die die Wochenblöcke zeichnen
+   (Montag bis Freitag der angezeigten Wochen, auch bestellte Tage vor heute). */
 function uebersichtMenues(u) {
   const namen = new Set();
-  for (const k of u.kinder) for (const t of k.tage) if (t.status === "bestellt" && tagSichtbar(t)) { const m = bestellteMenueName(k, t); if (m) namen.add(m); }
+  for (const k of u.kinder) {
+    const nachDatum = new Map(k.tage.map((t) => [t.datum, t]));
+    for (let w = 0; w < u.wochen; w += 1) for (let d = 0; d < 5; d += 1) {
+      const t = nachDatum.get(isoPlus(u.von, 7 * w + d));
+      if (quadratStatus(t)[0] === "bestellt") { const m = bestellteMenueName(k, t); if (m) namen.add(m); }
+    }
+  }
   return [...namen].sort();
 }
 
@@ -647,7 +654,7 @@ function aufgabenListe(u) {
   // Nur der angezeigte Zeitraum und nur Wochen, die MensaMax überhaupt zeigt: weiter entfernte Wochen bleiben „Stand unbekannt“ ohne Aufgabe.
   const grenze = zustand.status && zustand.status.abrufbar_bis, sichtbarBis = zustand.von ? bereichBis(zustand.von) : null;
   for (const k of u.kinder) for (const t of k.tage) {
-    if (tagSichtbar(t) && !wochentagAus(t.datum) && t.status === "unbekannt" && (!zustand.von || (t.datum >= zustand.von && t.datum <= sichtbarBis)) && (!grenze || montagVon(t.datum) <= grenze)) unbekannt.push({kind: k, t});
+    if (tagSichtbar(t) && !wochentagAus(t.datum) && !t.portal_fehlt && t.status === "unbekannt" && (!zustand.von || (t.datum >= zustand.von && t.datum <= sichtbarBis)) && (!grenze || montagVon(t.datum) <= grenze)) unbekannt.push({kind: k, t});
   }
   const zeilen = [];
   const zeile = (art, titel, text, ...knoepfe) => el("div", {klasse: "aufgabe"}, el("span", {klasse: "aufgabe-symbol " + art}, symbol(art === "frage" ? "frage" : "hinweis")),
