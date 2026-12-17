@@ -382,6 +382,7 @@ class Oberflaeche(unittest.TestCase):
                 seite.locator("#bestellen").click()
                 seite.locator("#bestaetigen").wait_for()
                 self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
+                self.assertEqual(seite.locator('dialog [data-vorschau-gericht="anna"]').text_content(), "Seelachs")  # das Gericht steht vor dem Senden da
                 self.assertIn("(4,20", seite.locator("#bestaetigen").text_content())
                 self.assertEqual(self.anbieter.gesendet, [])  # die Vorschau sendet nichts
                 seite.locator("#bestaetigen").click()
@@ -584,6 +585,26 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#zr-bis").fill("2026-12-08")
         seite.locator("#zr-waehlen").click()
         seite.get_by_text("4 gewählt").wait_for()
+
+    def test_zeitraum_verwirft_eine_alte_tageswahl_eines_abgewaehlten_tages(self):
+        # Review PR #17: Im Zeitraum gilt das Standardmenü; eine früher gewählte, dann abgewählte Tagesalternative greift nicht wieder.
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
+        self.menue_uebernehmen(seite, "Allergikeressen")
+        seite.locator('[id="w-anna|2026-12-07"]').uncheck()
+        self.assertEqual(seite.evaluate("zustand.menueTag"), {"anna|2026-12-07": "Allergikeressen"})  # die Wahl bleibt beim Abwählen stehen
+        seite.locator("#mehrere-wochen").click()
+        seite.locator("#zr-von").fill("2026-12-07")
+        seite.locator("#zr-bis").fill("2026-12-08")
+        seite.locator("#zr-waehlen").click()
+        seite.get_by_text("4 gewählt").wait_for()
+        self.assertEqual(seite.evaluate("zustand.menueTag"), {})
+        seite.locator("#bestellen").click()
+        seite.locator("#bestaetigen").wait_for()
+        self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').first.text_content(), "Tagesessen Kita")
+        self.assertIn("(15,20", seite.locator("#bestaetigen").text_content())  # 4 × 3,80 € wie in der Zeitraumwahl
 
     def test_zeitraum_ueber_mehr_wochen_zeigt_und_zaehlt_alle_gewaehlten_tage(self):
         self.kinder_anlegen()

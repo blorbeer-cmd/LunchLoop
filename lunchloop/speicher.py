@@ -269,10 +269,11 @@ class Speicher:
 
     @staticmethod
     def _menues_lesen(roh) -> dict:
-        """Menüs eines Tages aus der Datenbank: angebote ([{menue, gericht, preis_cent}]) und bestellt_menue; unlesbar heißt keine Angabe."""
+        """Menüs eines Tages aus der Datenbank: angebote ([{menue, gericht, preis_cent, stand}]) und bestellt_menue; unlesbar heißt keine Angabe."""
         try:
             wert = json.loads(roh) if roh else {}
-            angebote = [{"menue": str(a["menue"])[:60], "gericht": a.get("gericht"), "preis_cent": a.get("preis_cent")}
+            angebote = [{"menue": str(a["menue"])[:60], "gericht": a.get("gericht"), "preis_cent": a.get("preis_cent"),
+                         "stand": a.get("stand") if a.get("stand") in ("bestellt", "nicht_bestellt") else None}
                         for a in wert.get("angebote", []) if isinstance(a, dict) and isinstance(a.get("menue"), str)]
             bestellt = wert.get("bestellt")
         except (ValueError, TypeError, AttributeError, KeyError):

@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/buchen.py @ c6956083eb4034806f3462d0a48732bf44a184a1
-# Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte; Menü je Tag: ausfuehren gibt das Menü der Zeile (senden["menue"]) als menue_je_tag an mensamax.buchen weiter; klaeren prüft das gesendete Menü und wertet eine Abbestellung auch ohne Standardmenü am Tag als bestätigt (an homebase zurückmelden).
+# Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte; Menü je Tag: ausfuehren gibt das Menü der Zeile (senden["menue"]) als menue_je_tag an mensamax.buchen weiter; klaeren prüft das gesendete Menü und wertet eine Abbestellung auch ohne Standardmenü am Tag nur als bestätigt, wenn der Status dieses Menüs eindeutig „nicht bestellt“ gelesen wurde, sonst bleibt sie offen (an homebase zurückmelden).
 """Bestellen und Abbestellen bei MensaMax. Ablauf: KONZEPT.md, Abschnitt 4 („Ablauf einer Bestellung“).
 
 Jede Aktion hat eine feste Kennung und je Kind und Tag einen Eintrag im Aktionsprotokoll (speicher.buchungen):
@@ -222,14 +222,19 @@ def _anderes_menue(eintrag: dict, buchung: dict, standard: str | None) -> str | 
     return gelesen if gelesen and erwartet and gelesen != erwartet else None
 
 
-def _abbestellt_ohne_standard(eintrag: dict, buchung: dict) -> bool:
-    """Eine abbestellte Bestellung gilt auch dann als bestätigt, wenn der Tag das Standardmenü nicht anbietet (Status "kein_angebot"),
-    das gesendete Menü aber noch angeboten wird und nicht mehr bestellt ist (z. B. Allergikeressen als einziges Menü)."""
+def _abbestellung_menue_stand(eintrag: dict, buchung: dict) -> str | None:
+    """Nur für eine Abbestellung eines gespeicherten Menüs an einem Tag, an dem das Standardmenü fehlt (Status "kein_angebot"):
+    der eindeutig gelesene Bestellstatus genau dieses Menüs ("bestellt" / "nicht_bestellt"); None, wenn er unbekannt ist (unbekannte
+    Markierung, Menü nicht mehr angeboten, Stand aus einer früheren Version). Außerhalb dieses Falls "nicht_zutreffend"."""
     menue = buchung.get("menue")
     if buchung["aktion"] != "abbestellen" or not menue or eintrag["status"] != regeln.KEIN_ANGEBOT:
-        return False
-    angeboten = {a.get("menue") for a in eintrag.get("angebote") or []}
-    return menue in angeboten and eintrag.get("bestellt_menue") != menue
+        return "nicht_zutreffend"
+    angebot = next((a for a in eintrag.get("angebote") or [] if a.get("menue") == menue), None)
+    if angebot is None:
+        return None
+    if eintrag.get("bestellt_menue") == menue:
+        return regeln.BESTELLT
+    return angebot.get("stand")
 
 
 def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
@@ -260,6 +265,9 @@ def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
             konto_gleich = b["konto"] is not None and b["konto"] == kennzeichen.get(b["kind"])
             nachweis = (konto_gleich and eintrag is not None and not eintrag.get("abruf_fehler") and gesendet is not None
                         and "status" in eintrag and eintrag["abgerufen"] > gesendet)  # lesbarer Abruf desselben Kontos NACH dem Senden
+            menue_stand = _abbestellung_menue_stand(eintrag, b) if nachweis else "nicht_zutreffend"
+            if nachweis and menue_stand is None:
+                nachweis = False  # der Status des abbestellten Menüs ist nicht eindeutig gelesen: bleibt offen, bis ein Abruf es belegt
             if not nachweis:
                 vorbei = date.fromisoformat(b["datum"]) < mensamax.montag(regeln.lokal(jetzt).date())
                 if vorbei or not konto_gleich:
@@ -279,7 +287,7 @@ def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
                 neu, grund = "nicht_gebucht", b["grund"]
             elif eintrag["status"] == ziel and b["aktion"] == "bestellen" and (anderes := _anderes_menue(eintrag, b, menues.get(b["kind"]))):
                 neu, grund = "nicht_gebucht", f"MensaMax zeigt „{anderes}“ als bestellt, nicht das gesendete Menü – bitte dort prüfen."
-            elif eintrag["status"] == ziel or _abbestellt_ohne_standard(eintrag, b):
+            elif eintrag["status"] == ziel or menue_stand == regeln.NICHT_BESTELLT:
                 neu, grund = "bestaetigt", None
             else:
                 neu = "nicht_gebucht"
