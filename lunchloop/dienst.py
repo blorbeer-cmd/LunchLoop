@@ -139,10 +139,22 @@ def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
         raise ValueError("Die Bestätigung gehört zu einer anderen Aktion. Bitte die Vorschau neu anzeigen und bestätigen.")
     paare = []
     for t in b["tage"]:
-        if not isinstance(t, dict) or set(t) != {"kind", "datum"} or not all(isinstance(t[k], str) for k in t):
+        if not isinstance(t, dict) or set(t) not in ({"kind", "datum"}, {"kind", "datum", "menue"}) or not all(isinstance(t[k], str) for k in t):
             raise ValueError("Ungültige Bestätigung.")
         paare.append((t["kind"], t["datum"]))
     return frozenset(paare), b["summe_cent"]
+
+
+def menue_name(wert) -> str:
+    """Name einer Menüzeile aus einer Eingabe (Text, 1 bis 60 Zeichen); ob der Tag sie anbietet, prüft die Vorschau."""
+    if not isinstance(wert, str) or not 1 <= len(wert.strip()) <= 60 or wert != wert.strip():
+        raise ValueError("Ungültige Menüwahl.")
+    return wert
+
+
+def bestaetigte_menues(eingabe) -> dict[tuple[str, str], str]:
+    """Menü je (Kind, ISO-Datum) der bestätigten Vorschau (nur Tage mit ausdrücklich genanntem Menü)."""
+    return {(t["kind"], t["datum"]): menue_name(t["menue"]) for t in eingabe["bestaetigt"]["tage"] if "menue" in t}
 
 
 def ist_automatik_kennung(kennung: str) -> bool:
@@ -418,6 +430,11 @@ class Dienst:
                 status = regeln.UNBEKANNT if (kind["id"], tag.isoformat()) in offen else regeln.essensstatus(eintrag, jetzt, einst)
                 zeilen.append({"datum": tag.isoformat(), "status": status, "gericht": (eintrag or {}).get("gericht"),
                                "preis_cent": (eintrag or {}).get("preis_cent"), "keine_ausgabe": (eintrag or {}).get("keine_ausgabe"),
+                               # Menüs des Tages nur bei belastbarem Stand: angebote (Name, Gericht, Preis) und das bestellte Menü
+                               # Auch an einem Tag ohne Standardmenü („kein Angebot“), wenn MensaMax andere Menüs anbietet und der Tag nicht ausfällt.
+                               **({"angebote": eintrag.get("angebote", []), "bestellt_menue": eintrag.get("bestellt_menue")}
+                                  if eintrag and (status in (regeln.BESTELLT, regeln.NICHT_BESTELLT)
+                                                  or (status == regeln.KEIN_ANGEBOT and not eintrag.get("keine_ausgabe"))) else {}),
                                "gewaehlt": regeln.wochentag_kuerzel(tag) in kind["wochentage"],
                                "frist_bestellen_vorbei": self._frist_vorbei(tag, "bestellen", jetzt, einst),
                                "frist_abbestellen_vorbei": self._frist_vorbei(tag, "abbestellen", jetzt, einst),
@@ -636,7 +653,8 @@ class Dienst:
             paare = []
             for t in tage:
                 try:
-                    if not isinstance(t, dict) or set(t) != {"kind", "datum"} or t["kind"] not in bekannt or len(t["datum"]) != 10:
+                    if (not isinstance(t, dict) or set(t) not in ({"kind", "datum"}, {"kind", "datum", "menue"}) or t["kind"] not in bekannt
+                            or len(t["datum"]) != 10):
                         raise ValueError
                     tag = date.fromisoformat(t["datum"])
                 except (ValueError, TypeError):
@@ -662,11 +680,26 @@ class Dienst:
             raise ValueError(f"Der Zeitraum darf höchstens {ansicht.MAX_BESTELLTAGE} Tage lang sein.")
         return ansicht.zeitraum_paare([k for k in bekannt if k in kinder], von, bis, wochentage)
 
+    @staticmethod
+    def bestell_menues(eingabe) -> dict[tuple[str, date], str]:
+        """Menü je (Kind, Tag) aus einer Auswahl (tage mit optionalem menue). Dasselbe Kind und derselbe Tag mit zwei verschiedenen
+        Menüs ist ungültig. Bei einem Zeitraum gibt es keine Wahl: es gilt das Standardmenü des Kindes."""
+        wahl: dict[tuple[str, date], str] = {}
+        tage = eingabe.get("tage") if isinstance(eingabe, dict) else None
+        for t in tage if isinstance(tage, list) else []:
+            if isinstance(t, dict) and "menue" in t:
+                schluessel = (t["kind"], date.fromisoformat(t["datum"]))
+                menue = menue_name(t["menue"])
+                if wahl.setdefault(schluessel, menue) != menue:
+                    raise ValueError("Ungültige Auswahl: Für einen Tag sind zwei Menüs genannt.")
+        return wahl
+
     def vorschau(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Nur Vorschau: Kinder, Tage, Preise und Summe; sendet nichts. Die bestätigte Vorschau bindet Einzelpreise und Konto."""
         try:
             aktion = bestell_aktion(eingabe)
             paare = self.bestell_paare(eingabe, extra={"aktion", "konten"})
+            menues = self.bestell_menues(eingabe) if aktion == "bestellen" else None
             erwartet = eingabe.get("konten")
             if not isinstance(erwartet, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in erwartet.items()):
                 raise ValueError("Bitte die Auswahl mit der Kontozuordnung der Kinder senden.")
@@ -683,7 +716,7 @@ class Dienst:
                 return antwort(HTTPStatus.CONFLICT, {"fehler": "Das MensaMax-Konto eines gewählten Kindes wurde geändert. Die Auswahl dafür "
                                                      "wurde verworfen. Bitte die Tage neu ankreuzen.", "verworfen": geaendert})
             vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
-                                                frist_gemeldet=self.frist_gemeldet())
+                                                frist_gemeldet=self.frist_gemeldet(), menues=menues)
         vorschau["konto_stand"] = buchen_modul.konto_stand(kennzeichen, [k["kind"] for k in vorschau["kinder"]])
         if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
             return fehler(HTTPStatus.BAD_REQUEST, f"{vorschau['anzahl']} Essen auf einmal sind zu viel für MensaMax (höchstens "
@@ -709,6 +742,8 @@ class Dienst:
                 raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
             trotz_frist = trotz_frist_eingabe(eingabe, aktion, bestaetigt[0])
             paare = self.bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt", "trotz_frist"})
+            menues = self.bestell_menues(eingabe) if aktion == "bestellen" else {}
+            menues_bestaetigt = bestaetigte_menues(eingabe)
         except ValueError as problem:
             # Eine schon bekannte Kennung liefert ihr gespeichertes Ergebnis, auch wenn ein Kind inzwischen entfernt wurde.
             if isinstance(anfrage_id, str) and 8 <= len(anfrage_id) <= 64 and not ist_automatik_kennung(anfrage_id):
@@ -726,7 +761,8 @@ class Dienst:
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
         try:
             with self.auftrag_laufend(anfrage_id, betroffen) as versuch:
-                return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist)
+                return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist,
+                                            menues, menues_bestaetigt)
         except AuftragVerworfen:
             return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. Es wurde "
                           "nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
@@ -752,7 +788,8 @@ class Dienst:
         return None
 
     def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch,
-                        trotz_frist: frozenset = frozenset()) -> tuple[HTTPStatus, dict]:
+                        trotz_frist: frozenset = frozenset(), menues: dict | None = None,
+                        menues_bestaetigt: dict | None = None) -> tuple[HTTPStatus, dict]:
         with self.schreib_sperre:
             beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
         if beantwortet:
@@ -770,11 +807,15 @@ class Dienst:
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
                     anbieter = self.speicher.anbieter_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
                     vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
-                                                        frist_gemeldet=self.frist_gemeldet())
+                                                        frist_gemeldet=self.frist_gemeldet(), menues=menues or None)
                     aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
                                        if t["art"] == aktion}
                     konten = self.speicher.mensamax_kennzeichen()
+                    # Das Menü je Tag gehört zur bestätigten Vorschau: gewähltes (beim Bestellen) bzw. gelesenes bestelltes Menü (beim Abbestellen).
+                    aktuelle_menues = {(k["kind"], t["datum"]): t["menue"] for k in vorschau["kinder"] for t in k["tage"]
+                                       if t["art"] == aktion and t.get("menue")}
                     if (ansicht.bestell_auswahl(vorschau) != bestaetigt or aktuelle_preise != preise
+                            or aktuelle_menues != (menues_bestaetigt or {})
                             or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
                         return fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet. "
                                       "Bitte die Vorschau neu anzeigen und erneut bestätigen.")

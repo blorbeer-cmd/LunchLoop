@@ -28,8 +28,12 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.start = start
         self.bestellt = set(bestellt or ())
         self.preise = dict(preise or {})
+        self.weitere_zeilen: dict[str, tuple[str, int]] = {}  # weitere Menüzeilen: Name -> (Gericht, Preis in Cent), Zellen td<Datum>_<Zeile*10+Tag>
+        self.zeilen_bestellt: dict[str, set[date]] = {}  # je weiterer Menüzeile die bestellten Tage
         self.ablehnen: set[date] = set()
         self.gesperrt: set[date] = set()
+        self.fremde_zellen: set[tuple[str, date]] = set()  # (weitere Menüzeile, Tag) mit unbekannter Markierung (Klasse tdWarnung)
+        self.fremde_klasse: set[date] = set()  # Zelle des Menüs des Portals mit unbekannter Markierung (Klasse tdWarnung)
         self.ohne_knopf: set[date] = set()
         self.titel_bestellt = "Stornieren"  # Aufschrift der Aktion an einem bestellten Tag
         self.ohne_gericht: set[date] = set()
@@ -37,6 +41,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.nach_senden_defekt = False
         self.klicks: list[str] = []
         self.markierung = "tdselected"
+        self.menue_wechsel: dict[date, str] = {}  # Seite stellt beim Klick das bestellte Menü eines anderen Tages um (Tag -> neues Menü)
         self.mitaendern: set[date] = set()  # Seite ändert beim Klick auch andere Tage (z. B. Sammelstorno)
         self.preise_nach_klick: dict[date, int] = {}  # Preisänderungen, die MensaMax nach dem ersten Klick vornimmt
         self.neu_geladen = False
@@ -116,7 +121,20 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.klicks.append(zelle_id)
         if tag in self.ablehnen:
             return {}
+        zeile = (int(zelle_id.split("_")[1]) - 1) // 10  # 0 = Menü des Portals, sonst die Nummer der weiteren Zeile
+        if zeile:
+            name = list(self.weitere_zeilen)[zeile - 1]
+            self.zeilen_bestellt.setdefault(name, set()).symmetric_difference_update({tag})
+            return {}
         self.bestellt.symmetric_difference_update({tag} | self.mitaendern)
+        for anderer, ziel in self.menue_wechsel.items():
+            self.bestellt.discard(anderer)
+            for tage in self.zeilen_bestellt.values():
+                tage.discard(anderer)
+            if ziel == mensamax.MENUE:
+                self.bestellt.add(anderer)
+            else:
+                self.zeilen_bestellt.setdefault(ziel, set()).add(anderer)
         self.preise.update(self.preise_nach_klick)
         aenderungen = {f"td{t:%Y%m%d}_{(t - self.start).days + 1}": f"{p // 100},{p % 100:02d} €" for t, p in self.preise_nach_klick.items()}
         self.preise_nach_klick = {}
@@ -143,14 +161,26 @@ class LokalerAnbieterPortal(mensamax.Portal):
             tag = self.start + timedelta(days=i)
             preis = self.preise.get(tag, 380)
             bestellt = tag in self.bestellt
-            klassen = "speiseplan-menue" + (" tdSelected" if bestellt else "") + (" tdDisabled" if tag in self.gesperrt else "")
+            klassen = "speiseplan-menue" + (" tdSelected" if bestellt else "") + (" tdDisabled" if tag in self.gesperrt else "") + (" tdWarnung" if tag in self.fremde_klasse else "")
             aufruf = "showBitteWarten();addMenu(this)" if self.wie_mensamax else "klick(this)"
             knopf = "" if tag in self.ohne_knopf else (
                 f'<tr><td title="{self.titel_bestellt if bestellt else "Bestellen"}" onclick="{aufruf}">Auswählen</td></tr>')
             zeilen += (f'<td id="td{tag:%Y%m%d}_{i + 1}" class="{klassen}"><table>{knopf}<tr><td><ul>{"" if tag in self.ohne_gericht else "<li>Nudeln</li>"}</ul></td></tr></table>'
                        f'<span class="menue-preis">{preis // 100},{preis % 100:02d} €</span></td>')
+        weitere = ""
+        for nr, (name, (gericht, preis)) in enumerate(self.weitere_zeilen.items(), 1):
+            zellen = ""
+            for i in range(5):
+                tag = self.start + timedelta(days=i)
+                bestellt = tag in self.zeilen_bestellt.get(name, ())
+                aufruf = "showBitteWarten();addMenu(this)" if self.wie_mensamax else "klick(this)"
+                zellen += (f'<td id="td{tag:%Y%m%d}_{nr * 10 + i + 1}" class="speiseplan-menue{" tdSelected" if bestellt else ""}{" tdWarnung" if (name, tag) in self.fremde_zellen else ""}"><table>'
+                           f'<tr><td title="{self.titel_bestellt if bestellt else "Bestellen"}" onclick="{aufruf}">Auswählen</td></tr>'
+                           f'<tr><td><ul><li>{gericht}</li></ul></td></tr></table>'
+                           f'<span class="menue-preis">{preis // 100},{preis % 100:02d} €</span></td>')
+            weitere += f'<tr><td class="menueCell">{name}</td>{zellen}</tr>'
         text = self.dialogtext
-        tabelle = "" if defekt else f'<table><tr><td class="menueCell">Tagesessen Kita</td>{zeilen}</tr></table>'
+        tabelle = "" if defekt else f'<table><tr><td class="menueCell">Tagesessen Kita</td>{zeilen}</tr>{weitere}</table>'
         return (f"""<!doctype html><html><body>{meldung}
             <span id="lblWoche">{self.start:%d.%m.%Y} - {(self.start + timedelta(6)):%d.%m.%Y}</span>
             <span class="{self.markierung}"></span><span>= bereits bestellt</span>
@@ -261,7 +291,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.addCleanup(seite.close)
         return LokalerAnbieterPortal(seite, MO + timedelta(weeks=1), **optionen)
 
-    def buchen(self, portal, tage, aktion="bestellen", vor=None, trotz_frist=False):
+    def buchen(self, portal, tage, aktion="bestellen", vor=None, trotz_frist=False, menues=None):
         gesendet = []
 
         def vor_senden(tag):
@@ -271,7 +301,8 @@ class KlickablaufImBrowser(unittest.TestCase):
 
         if trotz_frist is True:
             trotz_frist = frozenset(tage)
-        ergebnis = portal.buchen_woche(MO + timedelta(weeks=1), tage, aktion, vor_senden, trotz_frist=frozenset(trotz_frist or ()))
+        zusatz = {"menues": menues} if menues else {}
+        ergebnis = portal.buchen_woche(MO + timedelta(weeks=1), tage, aktion, vor_senden, trotz_frist=frozenset(trotz_frist or ()), **zusatz)
         return ergebnis, gesendet
 
     def test_bestellen_klickt_nach_dem_speichern_und_bestaetigt_nach_dem_neuladen(self):
@@ -282,6 +313,98 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(portal.bestellt, {MONTAG, DIENSTAG})
         self.assertTrue(portal.neu_geladen)
         self.assertEqual([t["status"] for t in ergebnis["woche"]["tage"][:3]], [regeln.BESTELLT, regeln.BESTELLT, regeln.NICHT_BESTELLT])
+
+    def portal_mit_menues(self, bestellt_menues=None, **optionen):
+        portal = self.portal(**optionen)
+        portal.weitere_zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+        portal.zeilen_bestellt = {k: set(v) for k, v in (bestellt_menues or {}).items()}
+        portal.zeichnen()
+        return portal
+
+    def test_menue_je_tag_klickt_die_zelle_des_gewaehlten_menues(self):
+        portal = self.portal_mit_menues()
+        wahl = {MONTAG: "Vegetarische Alternative"}
+        ergebnis, _ = self.buchen(portal, {MONTAG: 360, DIENSTAG: 380}, menues=wahl)
+        self.assertEqual({t: e["ergebnis"] for t, e in ergebnis["tage"].items()}, {MONTAG: "bestaetigt", DIENSTAG: "bestaetigt"})
+        self.assertEqual(portal.zeilen_bestellt, {"Vegetarische Alternative": {MONTAG}})
+        self.assertEqual(portal.bestellt, {DIENSTAG})  # das Standardmenü nur an dem Tag ohne Wahl
+        self.assertEqual(portal.klicks, ["td20261207_11", "td20261208_2"])
+        montag = ergebnis["woche"]["tage"][0]
+        self.assertEqual((montag["status"], montag["bestellt_menue"], montag["gericht"], montag["preis_cent"]),
+                         (regeln.BESTELLT, "Vegetarische Alternative", "Gemüsebratling", 360))
+
+    def test_menue_je_tag_bestaetigt_nur_das_gesendete_menue(self):
+        portal = self.portal_mit_menues({"Allergikeressen": {MONTAG}})  # schon ein anderes Menü bestellt
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 360}, menues={MONTAG: "Vegetarische Alternative"})
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertEqual((gesendet, portal.klicks), ([], []))
+        self.assertEqual(portal.zeilen_bestellt, {"Allergikeressen": {MONTAG}})
+
+    def test_menue_je_tag_abbestellen_nur_das_bestellte_menue(self):
+        portal = self.portal_mit_menues({"Allergikeressen": {MONTAG}})
+        ergebnis, _ = self.buchen(portal, {MONTAG: 420}, "abbestellen", menues={MONTAG: "Allergikeressen"})
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "bestaetigt")
+        self.assertEqual(portal.zeilen_bestellt, {"Allergikeressen": set()})
+        # Ein anderes bestelltes Menü als das bestätigte wird nie storniert.
+        portal = self.portal_mit_menues({"Allergikeressen": {MONTAG}})
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 360}, "abbestellen", menues={MONTAG: "Vegetarische Alternative"})
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertEqual((gesendet, portal.klicks, portal.zeilen_bestellt), ([], [], {"Allergikeressen": {MONTAG}}))
+
+    def test_menuewechsel_an_einem_nicht_gesendeten_tag_ist_unklar_und_manuell(self):
+        portal = self.portal_mit_menues()
+        portal.bestellt = {DIENSTAG}
+        portal.menue_wechsel = {DIENSTAG: "Allergikeressen"}  # der Klick auf Montag stellt Dienstag von Tagesessen Kita auf Allergikeressen um
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380})
+        montag = ergebnis["tage"][MONTAG]
+        self.assertEqual((montag["ergebnis"], montag.get("manuell")), ("unklar", True))
+        self.assertIn("nicht gesendete Tage", montag["grund"])
+
+    def test_unbekannter_tagesstand_sendet_auch_beim_anderen_menue_nichts(self):
+        # Review PR #17: Ist die Markierung der Standardzelle unbekannt, lässt sich eine bestehende Bestellung in der anderen Zeile nicht
+        # ausschließen: Der Tag wird nicht gesendet, auch wenn die Zelle des gewählten Menüs selbst eindeutig aussieht.
+        portal = self.portal_mit_menues()
+        portal.fremde_klasse = {MONTAG}
+        portal.zeichnen()
+        self.assertIsNone(portal.woche_lesen(MONTAG)["tage"][0]["status"])
+        ergebnis, _ = self.buchen(portal, {MONTAG: 420, DIENSTAG: 380}, menues={MONTAG: "Allergikeressen"})
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("unklar", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "bestaetigt")  # der Nachbartag ist davon nicht betroffen
+        self.assertEqual(portal.klicks, ["td20261208_2"])
+        self.assertEqual(portal.zeilen_bestellt, {})
+
+    def test_unbekannte_markierung_in_einer_dritten_menuezeile_sendet_nichts(self):
+        # Review PR #17: Standardmenü und gewähltes Menü sehen ungewählt aus, die Zelle einer dritten Zeile hat aber eine unbekannte
+        # Markierung: Eine bestehende Bestellung dort lässt sich nicht ausschließen, also wird an diesem Tag nichts gesendet.
+        portal = self.portal_mit_menues()
+        portal.fremde_zellen = {("Allergikeressen", MONTAG)}
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 360, DIENSTAG: 380}, menues={MONTAG: "Vegetarische Alternative"})
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("unklar", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "bestaetigt")
+        self.assertEqual(portal.klicks, ["td20261208_2"])
+        self.assertEqual(portal.zeilen_bestellt, {})
+
+    def test_menue_je_tag_nicht_angebotenes_menue_sendet_nichts(self):
+        portal = self.portal_mit_menues()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 360}, menues={MONTAG: "Glutenfreies Menü"})
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertEqual((gesendet, portal.klicks), ([], []))
+
+    def test_menue_je_tag_preis_des_gewaehlten_menues_muss_stimmen(self):
+        portal = self.portal_mit_menues()
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380}, menues={MONTAG: "Vegetarische Alternative"})  # 380 ist der Preis des Standardmenüs
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertEqual((gesendet, portal.klicks), ([], []))
+
+    def test_anderes_bestelltes_menue_zaehlt_als_bestellt_mit_dessen_gericht(self):
+        portal = self.portal_mit_menues({"Vegetarische Alternative": {MONTAG}})
+        woche = portal.woche_lesen(MO + timedelta(weeks=1))
+        montag = woche["tage"][0]
+        self.assertEqual((montag["status"], montag["bestellt_menue"], montag["gericht"]), (regeln.BESTELLT, "Vegetarische Alternative", "Gemüsebratling"))
 
     def test_abbestellen(self):
         portal = self.portal(bestellt={MONTAG, DIENSTAG})

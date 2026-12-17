@@ -101,6 +101,42 @@ class Stand(unittest.TestCase):
         self.assertFalse(speicher.essen_speichern("anna", tage(), None, JETZT, kennzeichen["anna"]))
         self.assertIsNone(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG))
 
+    def test_angebote_und_bestelltes_menue_werden_gespeichert_und_gelesen(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        kennzeichen = speicher.mensamax_kennzeichen()
+        angebote = [{"menue": "Tagesessen Kita", "gericht": "Nudeln", "preis_cent": 380, "stand": "nicht_bestellt"},
+                    {"menue": "Allergikeressen", "gericht": "Seelachs", "preis_cent": 420, "stand": "bestellt"}]
+        mit = {**tage("bestellt")[0], "angebote": angebote, "bestellt_menue": "Allergikeressen"}
+        speicher.essen_speichern("anna", [mit] + tage()[1:], None, JETZT, kennzeichen["anna"])
+        daten = speicher.daten()
+        eintrag = regeln.essen_eintrag(daten, "anna", MONTAG)
+        self.assertEqual((eintrag["angebote"], eintrag["bestellt_menue"]), (angebote, "Allergikeressen"))
+        ohne = regeln.essen_eintrag(daten, "anna", MONTAG + timedelta(days=1))  # Tag ohne gelesene Angebote
+        self.assertEqual((ohne.get("angebote", []), ohne.get("bestellt_menue")), ([], None))
+
+    def test_datenbank_ohne_spalte_menues_wird_beim_start_ergaenzt(self):
+        import sqlite3
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        speicher = Speicher(ordner.name)
+        with sqlite3.connect(speicher.pfad) as db:  # Stand einer früheren Version
+            db.execute("ALTER TABLE abruf_essen DROP COLUMN menues")
+        neu = Speicher(ordner.name)
+        with sqlite3.connect(neu.pfad) as db:
+            self.assertIn("menues", [z[1] for z in db.execute("PRAGMA table_info(abruf_essen)")])
+
+    def test_datenbank_ohne_spalte_menue_bei_buchungen_wird_beim_start_ergaenzt(self):
+        import sqlite3
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        speicher = Speicher(ordner.name)
+        with sqlite3.connect(speicher.pfad) as db:
+            db.execute("ALTER TABLE buchungen DROP COLUMN menue")
+        neu = Speicher(ordner.name)
+        speicher_mit = neu.buchung_planen("m-9", "bestellen", [("anna", "2026-12-07", 380, "Allergikeressen"), ("ben", "2026-12-07", 380)], JETZT, {})
+        self.assertIsNone(speicher_mit)
+        self.assertEqual({(b["kind"], b["menue"]) for b in neu.buchungen("m-9")}, {("anna", "Allergikeressen"), ("ben", None)})
+
     def test_menuewechsel_entwertet_stand_und_geplante_auftraege(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
         alt = speicher.mensamax_kennzeichen()
