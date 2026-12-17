@@ -527,7 +527,7 @@ function wocheNeuZeichnen(fokus) {
   preiseMerken(zustand.uebersicht.kinder);
   alt.replaceWith(wochenKarte(zustand.uebersicht.kinder, zustand.von));
   auswahlAktualisieren();
-  if (document.body.classList.contains("ohneverbindung")) zeilenUnbekannt();  // Fehlerbanner aktiv: nie „Nicht bestellt“ aufbauen
+  if (document.body.classList.contains("ohneverbindung") || zustand.unbekannt) zeilenUnbekannt();  // Fehlerbanner oder fehlgeschlagener Abgleich: nie „Nicht bestellt“ aus altem Stand aufbauen
   if (fokus) document.querySelector(`[data-menue-wahl="${CSS.escape(fokus)}"]`)?.focus();
 }
 
