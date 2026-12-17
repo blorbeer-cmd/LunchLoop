@@ -481,8 +481,8 @@ async function statusZeilenAktualisieren() {
       const g = zeile.querySelector(".gericht"), p = zeile.querySelector(".preis");
       if (g.textContent !== gericht || p.textContent !== preis) {
         g.textContent = gericht; p.textContent = preis;
-        const kopf = zeile.closest("tr").querySelector(".gericht-zeile");
-        if (kopf) kopf.textContent = gericht + preis;  // gemeinsame Angabe in der Tageszeile mitführen
+        const tr = zeile.closest("tr");
+        if (tr.classList.contains("gleich")) { tr.classList.remove("gleich"); tr.querySelector(".gericht-zeile")?.remove(); }  // nur ein Kind hat jetzt ein anderes Gericht: Angaben je Kind einblenden, nie die gemeinsame Angabe überschreiben
       }
     }
     const stand = document.querySelector(`[data-guthaben="${CSS.escape(kind.id)}"]`);
