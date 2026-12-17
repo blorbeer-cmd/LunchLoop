@@ -255,8 +255,9 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         name = seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label")
-        self.assertIn("Anna: 1 bestellt, 4 nicht bestellt", name)
-        self.assertIn("Ben: 5 nicht bestellt", name)
+        self.assertIn("Anna: Bestellt 1, Nicht bestellt 4", name)
+        self.assertIn("Ben: Nicht bestellt 5", name)
+        self.assertNotIn("..", name)
 
     def test_uebersicht_springt_in_die_woche_und_zeigt_gewaehlte_tage_anderer_wochen(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
@@ -380,6 +381,14 @@ class Oberflaeche(unittest.TestCase):
         seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
         self.assertEqual(seite.locator("[data-quadrat].nicht_bestellt").count(), 0)  # auch die Übersicht sagt dann nie „nicht bestellt“
         self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
+        expect(seite.locator("#auswahlzahl")).to_have_text("Stand unbekannt")  # auch die Aktionsleiste nennt dann keine Zahlen und Summen
+        expect(seite.locator("#bestellen")).to_be_disabled()
+        expect(seite.locator("#abbestellen")).to_be_disabled()
+        self.assertNotIn("nicht bestellt", seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label").lower())
+        self.assertIn("Stand unbekannt", seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label"))
+        seite.unroute_all(behavior="ignoreErrors")
+        seite.evaluate("statusZeilenAktualisieren()")  # wieder ein gültiger Stand: die Leiste rechnet wieder
+        expect(seite.locator("#bestellen")).to_be_enabled()
 
     def test_automatik_zeigt_ohne_pause_kein_null(self):
         seite = self.seite("pc")
