@@ -135,8 +135,26 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .farbe-2 { background: var(--mint); color: var(--pine); }
 .farbe-3 { background: var(--apricot); color: var(--alert); }
 
-.woche { display: grid; gap: var(--space-2); }
-.woche-kopf { display: flex; align-items: center; gap: var(--space-3); }
+.woche { display: grid; gap: var(--space-3); }
+.woche-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.woche-kopf .filter { margin-left: auto; }
+.filterzeile { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-5); }
+.chips.filter { align-items: center; gap: var(--space-1) var(--space-2); }
+.chips-titel { font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); margin-right: var(--space-1); }
+.chips.filter .chip { min-height: 34px; padding: 0 var(--space-3); gap: var(--space-1); font-size: var(--text-s); }
+.zellinhalt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.aktionen { display: grid; gap: var(--space-2); }
+.werkzeuge { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.knopf.aufheben { gap: var(--space-1); }
+.knopf.aufheben .symbol { width: 16px; height: 16px; }
+.gruppenkasten, .tagzeile input { width: 1.25rem; height: 1.25rem; flex: none; margin: 0; accent-color: var(--plum); }
+.tagzeile { display: flex; align-items: center; gap: var(--space-2); }
+.tafel .wochenzeile th { background: var(--paper); border-top: 1px solid var(--field-edge); padding-block: var(--space-1); }
+.wochenkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.tafel-rahmen.lang { max-height: 70vh; overflow: auto; }
+.tafel-rahmen.lang thead th { position: sticky; top: 0; z-index: 1; }
+.tafel-rahmen.lang .tafel td, .tafel-rahmen.lang .tafel th { padding-block: var(--space-1); }
+.zelle.aus, .tafel th.aus { opacity: 0.6; }
 .tafel-rahmen { overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
 .tafel-leer { padding: var(--space-3) 0; }
 table { border-collapse: collapse; width: 100%; }
@@ -147,7 +165,6 @@ td, th { text-align: left; padding: var(--space-2); border-top: 1px solid var(--
 .tafel thead th:first-child { width: 34%; }
 .tafel td, .tafel thead th + th { border-left: 1px solid var(--edge); }
 .spaltenkopf { display: flex; align-items: center; gap: var(--space-2); }
-.spaltenkopf .verweis { margin-left: auto; }
 .tagkopf { display: table-cell; font-weight: 400; }
 .tagkopf .datum { display: block; font-weight: 650; }
 .gericht-zeile { display: block; }
@@ -165,7 +182,7 @@ td, th { text-align: left; padding: var(--space-2); border-top: 1px solid var(--
 .gericht-zelle { flex-basis: 100%; padding-left: calc(1.25rem + var(--space-3)); }
 tr.gleich .gericht-zelle { display: none; }
 .menue-bestellt { display: block; padding-left: calc(1.25rem + var(--space-3)); color: var(--plum); font-weight: 650; }
-.menue-wahl { padding-left: calc(1.25rem + var(--space-3)); margin-top: var(--space-1); }
+.menue-wahl { margin: 0; }
 .menue-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; max-width: 100%; padding: 0 var(--space-2); font: inherit; font-size: var(--text-s); color: var(--plum); background: transparent; border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; }
 .menue-chip:hover { background: var(--lilac); }
 .menue-chip .menue-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -200,7 +217,7 @@ tr.gleich .gericht-zelle { display: none; }
 .voraus-karte { display: flex; align-items: center; gap: var(--space-4); }
 .voraus-karte .knopf { margin-left: auto; }
 
-.auswahlleiste { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); margin: 0 calc(-1 * var(--space-2)); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); box-shadow: 0 -6px 20px var(--schatten); }
+.auswahlleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
 .auswahlleiste.aktiv { border-color: var(--plum); }
 .auswahl-text { display: grid; }
 .auswahl-knoepfe .kurz { display: none; }
@@ -215,7 +232,7 @@ tr.gleich .gericht-zelle { display: none; }
   .wochenwahl-mitte { flex: 1; min-width: 0; padding: 0 var(--space-2); }
   .seitenkopf-rechts { margin-left: 0; flex-basis: 100%; justify-content: flex-start; }
   #abrufstand { flex-basis: 100%; order: 3; }
-  .auswahlleiste { bottom: calc(var(--tabbar) + var(--space-2)); margin: 0; }
+  .chips.filter .chip { min-height: var(--touch); }
   .aufgabe { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
   .aufgabe-text { flex: 1 1 10rem; min-width: 0; }
   .aufgabe-knoepfe { flex-basis: 100%; margin-left: calc(36px + var(--space-3)); }
@@ -225,13 +242,15 @@ tr.gleich .gericht-zelle { display: none; }
   .tafel thead tr, .tafel tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--edge); }
   .tafel thead tr { border-top: 0; background: var(--paper); }
   .tafel th, .tafel td { padding: 0; border: 0; }
-  .tafel thead .tagspalte { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tafel thead .tagspalte { grid-column: 1 / -1; margin-bottom: var(--space-1); }
+  .tafel tbody tr.wochenzeile th { grid-column: 1 / -1; }
+  .tafel-rahmen.lang { max-height: none; overflow: visible; }
+  .tafel-rahmen.lang thead th { position: static; }
   .tafel tbody .tagkopf { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); margin-bottom: var(--space-1); }
   .tafel td { border: 1px solid var(--edge); border-radius: var(--radius-s); padding: var(--space-2); }
   .tafel td.zelle.leer { border-style: dashed; }
   .zellkind { display: inline-grid; width: 22px; height: 22px; font-size: 0.6875rem; }
   .spaltenkopf { flex-wrap: wrap; gap: 0 var(--space-2); }
-  .spaltenkopf .verweis { margin-left: 0; padding-left: 0; flex-basis: 100%; text-align: left; }
   .wochenbloecke { grid-template-columns: repeat(2, 1fr); }
   .block-kopf { flex-direction: column; gap: 0; }
   .voraus-karte { flex-wrap: wrap; }
