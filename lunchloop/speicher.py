@@ -22,6 +22,9 @@ import threading
 from . import bestandsvergleich, einstellungen, regeln
 from .konto import MensaMaxKonto
 
+# Hinweis, den der Lesedienst (mensamax.py, MensaMaxFehler in zeigen) für eine Woche speichert, die das Portal nicht anbietet.
+PORTAL_WOCHE_FEHLT = "Diese Woche ist im Portal nicht verfügbar."
+
 DATEI = "lunchloop.sqlite3"
 SCHEMA_VERSION = 1
 
@@ -248,6 +251,8 @@ class Speicher:
                 for datum, abgerufen, status, gericht, preis, hinweis, menues in zeilen:
                     eintrag = {"kind": kind["id"], "datum": date.fromisoformat(datum), "abgerufen": regeln.lokal(datetime.fromisoformat(abgerufen))}
                     eintrag["abruf_fehler"] = status is None
+                    if status is None and hinweis == PORTAL_WOCHE_FEHLT:
+                        eintrag["portal_fehlt"] = True  # das Portal selbst bietet diese Woche (noch) nicht an: kein Abruffehler
                     if status is not None:
                         # Ohne Angebot nennt MensaMax manchmal den Grund ("Keine Ausgabe (Betriebsferien)").
                         if status == regeln.KEIN_ANGEBOT and isinstance(hinweis, str) and hinweis.startswith("Keine Ausgabe"):

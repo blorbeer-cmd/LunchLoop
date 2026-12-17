@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_buchen.py @ 6eb6624bfbc4d60e385c948b2898fb602cfec9d7: Funktion auswertung und Klasse Anbieter (simulierter MensaMax-Dienst)
+# Herkunft: homebase tests/test_buchen.py @ 52c165bbb55ac9fb501442d5a042c523e7c950ce: Funktion auswertung und Klasse Anbieter (simulierter MensaMax-Dienst)
 # Neu für LunchLoop: Tests von Planen, Ausführen und Klären ohne Server, mit zwei erfundenen Kindern gegen den Simulator.
 """Buchungsweg: Vorschau, Planen, Senden, erneut Lesen und Klären. Mensamax wird simuliert (Anbieter), nie angesprochen."""
 
@@ -438,6 +438,12 @@ class Fehlerfaelle(BuchenBasis):
         self.assertEqual((ergebnis["gebucht"], self.anbieter.gesendet), ([], []))
         self.assertIn("Konto", ergebnis["nicht_gebucht"][0]["grund"])
 
+    def test_geplanter_abruf_liest_nur_die_laufende_und_die_naechste_woche(self):
+        # Review PR #19: Die zwölf Wochen gelten für den Abruf auf Knopfdruck und die Automatik, nicht für den geplanten Abruf.
+        abruf.mensamax_abrufen(self.speicher, self.geheim, self.jetzt, None)
+        self.assertEqual(self.anbieter.lesen_aufrufe, [[mensamax.montag(self.jetzt.date()), mensamax.montag(self.jetzt.date()) + timedelta(days=7)]])
+        self.assertEqual(abruf.MENSAMAX_WOCHEN, 2)
+
     def test_nicht_lesbarer_abruf_ist_stand_unbekannt_nie_nicht_bestellt(self):
         self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
         self.abrufen()
@@ -504,6 +510,11 @@ class Klaeren(BuchenBasis):
     def test_offene_wochen(self):
         self.offen_machen()
         self.assertEqual(buchen.offene_wochen(self.speicher, date(2026, 12, 3)), [date(2026, 11, 30)])
+
+    def test_offene_wochen_reichen_zwoelf_wochen_voraus(self):
+        self.offen_machen()
+        self.assertEqual(buchen.offene_wochen(self.speicher, date(2026, 9, 7)), [date(2026, 11, 30)])  # genau zwölf Wochen nach der laufenden Woche
+        self.assertEqual(buchen.offene_wochen(self.speicher, date(2026, 8, 31)), [])  # eine Woche weiter: MensaMax zeigt sie noch nicht
 
 
 if __name__ == "__main__":

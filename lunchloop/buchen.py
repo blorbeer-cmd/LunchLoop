@@ -1,5 +1,5 @@
-# Herkunft: homebase homebase/buchen.py @ c6956083eb4034806f3462d0a48732bf44a184a1
-# Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte; Menü je Tag: ausfuehren gibt das Menü der Zeile (senden["menue"]) als menue_je_tag an mensamax.buchen weiter; klaeren prüft das gesendete Menü und wertet eine Abbestellung auch ohne Standardmenü am Tag nur als bestätigt, wenn der Status dieses Menüs eindeutig „nicht bestellt“ gelesen wurde, sonst bleibt sie offen (an homebase zurückmelden).
+# Herkunft: homebase homebase/buchen.py @ 52c165bbb55ac9fb501442d5a042c523e7c950ce
+# Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte; Menü je Tag: ausfuehren gibt das Menü der Zeile (senden["menue"]) als menue_je_tag an mensamax.buchen weiter; klaeren prüft das gesendete Menü und wertet eine Abbestellung auch ohne Standardmenü am Tag nur als bestätigt, wenn der Status dieses Menüs eindeutig „nicht bestellt“ gelesen wurde, sonst bleibt sie offen (an homebase zurückmelden). offene_wochen: bis zwölf statt acht Wochen voraus (in homebase PR #55 übernommen).
 """Bestellen und Abbestellen bei MensaMax. Ablauf: KONZEPT.md, Abschnitt 4 („Ablauf einer Bestellung“).
 
 Jede Aktion hat eine feste Kennung und je Kind und Tag einen Eintrag im Aktionsprotokoll (speicher.buchungen):
@@ -304,8 +304,8 @@ def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
 
 
 def offene_wochen(speicher, heute: date) -> list[date]:
-    """Montage der Wochen mit offenen Einträgen, die MensaMax noch zeigen kann (laufende Woche bis acht Wochen danach)."""
+    """Montage der Wochen mit offenen Einträgen, die MensaMax noch zeigen kann (laufende Woche bis zwölf Wochen danach)."""
     erste = mensamax.montag(heute)
-    letzte = erste + timedelta(weeks=8)
+    letzte = erste + timedelta(weeks=12)  # wie abruf.MENSAMAX_MAX_WOCHEN_VORAUS
     wochen = {mensamax.montag(date.fromisoformat(b["datum"])) for b in speicher.buchungen(nur_offen=True)}
     return sorted(w for w in wochen if erste <= w <= letzte)
