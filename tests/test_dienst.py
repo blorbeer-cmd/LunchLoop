@@ -976,6 +976,19 @@ class Fristabfrage(DienstBasis):
         with patch.object(self.dienst.speicher, "frist_gemeldet", side_effect=sqlite3.OperationalError("gesperrt")):
             self.assertEqual(self.dienst.frist_gemeldet(), frozenset())
 
+    def test_uebersicht_meldet_je_tag_ob_die_hinterlegte_frist_vorbei_ist(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        ohne = self.dienst.uebersicht(MONTAG)["kinder"][0]["tage"][0]
+        self.assertEqual((ohne["frist_bestellen_vorbei"], ohne["frist_abbestellen_vorbei"]), (False, False))  # ohne hinterlegte Frist prüft MensaMax
+        status, e = self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00",
+                                                         "abbestellen_tage_vorher": 1, "abbestellen_bis": "08:00"})
+        self.assertEqual(status, HTTPStatus.OK, e)
+        tage = {t["datum"]: t for t in self.dienst.uebersicht(MONTAG)["kinder"][0]["tage"]}
+        # Jetzt Donnerstag 03.12. 07:00. Montag 07.12.: Bestellfrist Do 06:00 vorbei, Abbestellfrist Sa 08:00 nicht. Dienstag 08.12.: beide offen.
+        self.assertEqual((tage["2026-12-07"]["frist_bestellen_vorbei"], tage["2026-12-07"]["frist_abbestellen_vorbei"]), (True, False))
+        self.assertEqual((tage["2026-12-08"]["frist_bestellen_vorbei"], tage["2026-12-08"]["frist_abbestellen_vorbei"]), (False, False))
+
     def test_vorschau_kennzeichnet_abgelaufene_bestellfrist_beim_abbestellen(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", DIENSTAG)}
         self.abrufen()
