@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_mensamax_testportal.py @ 2ca6e3ee793137429952205a2c327dfe13b606ef
+# Herkunft: homebase tests/test_mensamax_testportal.py @ 8992995f8b05a3a8a94b32131ab6f118d0f7f2a6
 # Angepasst für LunchLoop: Importe, Namen der Umgebungsvariablen (LUNCHLOOP_…), Texte; Portal.umleiten mit Standardwert.
 """MensaMax-Lesedienst Ende zu Ende gegen ein erfundenes, lokales Portal (Anmeldung, Rahmen, Wochenseite, Buchen).
 
