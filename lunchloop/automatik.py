@@ -1,12 +1,12 @@
-# Herkunft: homebase homebase/automatik.py @ c6956083eb4034806f3462d0a48732bf44a184a1
-# Angepasst für LunchLoop: Importe, Wochenrhythmus und Ausnahmen durch feste Wochentage je Kind ersetzt (in ansicht.bestell_vorschau). Pause bei geänderter Mensahaus-Seite: pause_grund und Parameter pause (Etappe 3).
+# Herkunft: homebase homebase/automatik.py @ 52c165bbb55ac9fb501442d5a042c523e7c950ce
+# Angepasst für LunchLoop: Importe, Wochenrhythmus und Ausnahmen durch feste Wochentage je Kind ersetzt (in ansicht.bestell_vorschau). Pause bei geänderter Mensahaus-Seite: pause_grund und Parameter pause (Etappe 3). WOCHEN_MAX = 12 statt 8 (in homebase PR #55 übernommen).
 # Der Lauf selbst (in homebase server.py: automatik_pruefen, _automatik_lauf, _automatik_nachbereiten) folgt mit Etappe 4/5.
 """Automatisch bestellen: einmal je Woche die Essen einer Woche in einigen Wochen bei MensaMax bestellen.
 
 Ablauf (aus homebase, docs/mensamax-buchen.md Abschnitt 7; die Steuerung des Laufs kommt mit der Oberfläche, KONZEPT.md Abschnitt 8):
 
 - Fällig ab Montag 6:30 Uhr (nach dem geplanten Abruf um 6 Uhr), nachgeholt bis Sonntag, wenn LunchLoop am Montag nicht lief.
-- Zielwoche: Montag der laufenden Woche plus „Wochen im Voraus“ (Einstellung, 1 bis 8, Standard 4).
+- Zielwoche: Montag der laufenden Woche plus „Wochen im Voraus“ (Einstellung, 1 bis 12, Standard 4).
 - Die Zielwoche wird zuerst bei MensaMax gelesen. Bestellt wird nur, was die normale Vorschau als „bestellen“ zeigt
   (gewählter Wochentag des Kindes, Stand frisch, Frist offen, Preis bekannt) und höchstens die Preisgrenze
   je Essen kostet. Danach derselbe Buchungsweg wie von Hand (buchen.planen und buchen.ausfuehren): einzeln je Tag, Preis und
@@ -24,7 +24,7 @@ from . import ansicht, mensamax, regeln
 
 PRAEFIX = "auto-"
 START = time(6, 30)  # Montag: nach dem geplanten MensaMax-Abruf um 6 Uhr
-WOCHEN_MIN, WOCHEN_MAX = 1, 8  # MensaMax zeigt höchstens acht Wochen im Voraus (abruf.MENSAMAX_MAX_WOCHEN_VORAUS)
+WOCHEN_MIN, WOCHEN_MAX = 1, 12  # so viele Wochen im Voraus liest LunchLoop höchstens (abruf.MENSAMAX_MAX_WOCHEN_VORAUS)
 PREIS_MAX_GRENZE = 2000  # Cent; Eingaben darüber sind sicher Tippfehler
 VERSUCHE = 4  # je Zielwoche, wenn MensaMax nicht lesbar ist
 KENNUNGEN = 12  # Versuche mit Auftrag je Zielwoche: Fehlversuche (VERSUCHE) plus Wiederholungen nach Vorlaufänderung oder Neustart

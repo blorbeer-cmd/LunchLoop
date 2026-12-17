@@ -435,6 +435,10 @@ class Dienst:
                                **({"angebote": eintrag.get("angebote", []), "bestellt_menue": eintrag.get("bestellt_menue")}
                                   if eintrag and (status in (regeln.BESTELLT, regeln.NICHT_BESTELLT)
                                                   or (status == regeln.KEIN_ANGEBOT and not eintrag.get("keine_ausgabe"))) else {}),
+                               # Das Portal hat diese Woche heute als „nicht verfügbar“ gemeldet: Der Stand bleibt unbekannt, aber ein erneutes Lesen
+                               # wäre heute vergeblich (am nächsten Tag taucht die Aufgabe wieder auf).
+                               **({"portal_fehlt": True} if eintrag and eintrag.get("portal_fehlt")
+                                  and eintrag["abgerufen"].date() == regeln.lokal(jetzt).date() else {}),
                                "gewaehlt": regeln.wochentag_kuerzel(tag) in kind["wochentage"],
                                "frist_bestellen_vorbei": self._frist_vorbei(tag, "bestellen", jetzt, einst),
                                "frist_abbestellen_vorbei": self._frist_vorbei(tag, "abbestellen", jetzt, einst),

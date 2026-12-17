@@ -198,16 +198,17 @@ tr.gleich .gericht-zelle { display: none; }
 .menue-option:hover { background: var(--lilac); }
 .menue-option input { width: 1.1rem; height: 1.1rem; margin-top: 3px; flex: none; accent-color: var(--plum); }
 
-/* Übersicht der nächsten Wochen: ein Block je Woche, ein Quadrat je Tag und Kind. */
-.wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: var(--space-3); }
-.wochenblock { display: grid; gap: var(--space-2); text-align: left; padding: var(--space-2) var(--space-3); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; min-height: var(--touch); }
+/* Übersicht der nächsten zwölf Wochen: ein Block je Woche, ein Quadrat je Tag und Kind (bestellte Tage zeigen das Menükürzel). */
+.wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr)); gap: var(--space-2); }
+.wochenblock { display: grid; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; min-height: var(--touch); }
 .wochenblock:hover { border-color: var(--field-edge); }
 .wochenblock.zeigt { border-color: var(--plum); box-shadow: 0 0 0 2px var(--plum); background: var(--lilac); }
-.block-kopf { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
-.quadrate { display: flex; gap: 4px; align-items: center; }
+.block-kopf { display: flex; flex-direction: column; gap: 0; white-space: nowrap; }
+.quadrate { display: flex; gap: 3px; align-items: center; }
 .kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
-.sq { flex: 1; min-width: 0; height: 28px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
+.sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
 .sq .symbol { width: 13px; height: 13px; stroke-width: 3; }
+.menue-kuerzel { font-size: 0.6875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; }
 .sq.bestellt { background: var(--mint); color: var(--pine); box-shadow: none; }
 .sq.unbekannt { background: var(--apricot); color: var(--alert); box-shadow: none; }
 .sq.kein { background: transparent; color: var(--muted-ink); box-shadow: none; }
@@ -217,10 +218,8 @@ tr.gleich .gericht-zelle { display: none; }
 .sq.bestellt.gewaehlt { box-shadow: 0 0 0 2px var(--berry); }
 .legende { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .legenden-punkt { display: inline-flex; align-items: center; gap: var(--space-2); }
-.legenden-punkt .sq { flex: none; width: 22px; height: 22px; }
-.ueberblick, .voraus { display: grid; gap: var(--space-2); }
-.voraus-karte { display: flex; align-items: center; gap: var(--space-4); }
-.voraus-karte .knopf { margin-left: auto; }
+.legenden-punkt .sq { flex: none; width: 26px; height: 22px; }
+.ueberblick { display: grid; gap: var(--space-2); }
 
 .auswahlleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
 .auswahlleiste.aktiv { border-color: var(--plum); }
@@ -256,10 +255,10 @@ tr.gleich .gericht-zelle { display: none; }
   .tafel td.zelle.leer { border-style: dashed; }
   .zellkind { display: inline-grid; width: 22px; height: 22px; font-size: 0.6875rem; }
   .spaltenkopf { flex-wrap: wrap; gap: 0 var(--space-2); }
-  .wochenbloecke { grid-template-columns: repeat(2, 1fr); }
-  .block-kopf { flex-direction: column; gap: 0; }
-  .voraus-karte { flex-wrap: wrap; }
-  .voraus-karte .knopf { margin-left: 0; width: 100%; }
+  .wochenbloecke { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .wochenblock { padding: 6px; }
+  .quadrate { gap: 2px; }
+  .kuerzel.klein { width: 14px; height: 14px; font-size: 0.5625rem; margin-right: 0; }
   .gericht-zelle, .menue-wahl, .menue-bestellt { padding-left: 0; }
   .tafel td { min-width: 0; }
   .menue-option { padding-left: 0; padding-right: 0; }
@@ -273,9 +272,6 @@ tr.gleich .gericht-zelle { display: none; }
 dialog { width: min(36rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100vh - 2 * var(--space-4)); overflow: auto; background: var(--sheet); color: var(--ink); border: 1px solid var(--edge); border-radius: var(--radius-m); padding: var(--space-4); }
 dialog::backdrop { background: var(--scrim); }
 dialog .kopf { display: flex; justify-content: space-between; align-items: start; gap: var(--space-3); margin-bottom: var(--space-3); }
-dialog.seitenleiste[open] { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(28rem, 100vw); border-radius: 0; border-width: 0 0 0 1px; padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
-.seitenleiste .kopf { margin: 0; }
-.zeitraum { display: grid; gap: var(--space-4); }
 .chips { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .chips legend { font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); margin-bottom: var(--space-2); padding: 0; }
 .chip { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--touch); padding: 0 var(--space-4); border: 1px solid var(--field-edge); border-radius: 999px; cursor: pointer; font-weight: 550; }
@@ -284,9 +280,32 @@ dialog.seitenleiste[open] { margin: 0 0 0 auto; height: 100vh; max-height: 100vh
 .chip:has(input:checked)::before { border: 0; width: 0.95rem; height: 0.55rem; border-radius: 0; border-left: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg) translate(1px, -2px); }
 .chip:has(input:checked) { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
 .chip:has(input:focus-visible) { outline: 3px solid var(--plum); outline-offset: 2px; }
-.wirkung { display: grid; gap: 2px; padding: var(--space-3) var(--space-4); background: var(--paper); border-radius: var(--radius-m); }
-.wirkung strong { font-size: var(--text-l); }
-.seitenleiste-fuss { margin-top: auto; display: flex; justify-content: flex-end; gap: var(--space-2); }
+/* Kalender für „Eigener Zeitraum“: zwei Monate nebeneinander (am Handy untereinander). */
+dialog.kalender[open] { width: min(44rem, calc(100vw - 2 * var(--space-4))); display: grid; gap: var(--space-3); }
+.kalender .kopf { margin: 0; }
+.kal-wrap { position: relative; }
+.kal-leiste { position: absolute; inset: 0 0 auto 0; display: flex; justify-content: space-between; pointer-events: none; z-index: 1; }
+.kal-leiste .knopf { pointer-events: auto; padding: 0 var(--space-3); }
+.kal-monate { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19.25rem, 100%), 1fr)); gap: var(--space-4); }  /* schmaler als ein Monat darf das Raster schrumpfen, ohne seitlich zu scrollen */
+.kal-name { display: grid; place-items: center; min-height: var(--touch); }
+.kal-raster { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
+.kal-kopf { text-align: center; padding-bottom: 2px; }
+.kal-tag { min-height: var(--touch); border: 0; border-radius: var(--radius-s); background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.kal-tag:hover:not(:disabled) { background: var(--lilac); }
+.kal-tag:disabled { color: var(--muted-ink); opacity: 0.45; cursor: not-allowed; }
+.kal-tag.heute { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.kal-tag.im-bereich { background: var(--lilac); color: var(--plum); border-radius: 0; }
+.kal-tag.rand, .kal-tag.rand:hover:not(:disabled) { background: var(--plum); color: var(--sheet); font-weight: 700; border-radius: var(--radius-s); }
+.kal-tag:focus-visible { outline: 3px solid var(--plum); outline-offset: 1px; position: relative; z-index: 1; }
+.kal-status { margin: 0; padding: var(--space-2) var(--space-3); background: var(--paper); border-radius: var(--radius-s); min-height: 2.5rem; }
+.kal-unten { position: sticky; bottom: calc(-1 * var(--space-4)); display: grid; gap: var(--space-2); background: var(--sheet); padding: var(--space-2) 0 var(--space-4); margin-bottom: calc(-1 * var(--space-4)); }  /* am Handy bleiben Zeitraum und Knöpfe beim Blättern sichtbar */
+@media (max-width: 40rem) { dialog.kalender[open] { width: calc(100vw - 8px); padding: var(--space-3); } }  /* sieben Spalten à mindestens 44 px */
+@media (max-width: 24rem) { dialog.kalender[open] { width: 100vw; max-width: 100vw; margin-inline: 0; padding-inline: 2px; border-inline-width: 0; border-radius: 0; } }  /* 320 px: sieben Spalten à 44 px = 308 px */
+.kal-fuss { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.kal-knopf { font: inherit; background: none; color: inherit; }
+.kal-knopf::before { content: none; }
+.kal-knopf .symbol { width: 1rem; height: 1rem; }
+.kal-knopf.aktiv { background: var(--lilac); border-color: var(--plum); color: var(--plum); }
 .schliessen { min-width: var(--touch); min-height: var(--touch); border: 0; background: none; font-size: 1.4rem; cursor: pointer; color: var(--ink); }
 .meldung { padding: var(--space-3); border-radius: var(--radius-s); background: var(--apricot); color: var(--alert); }
 .meldung.gut { background: var(--mint); color: var(--pine); }
