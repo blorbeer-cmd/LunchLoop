@@ -353,6 +353,65 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#bestellen").click()
         self.assertEqual(seite.locator('dialog [data-vorschau-menue="ben"]').text_content(), "Vegetarische Alternative")
 
+    def test_menue_je_tag_wird_in_der_woche_gewaehlt_in_der_vorschau_gezeigt_und_gesendet(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                self.anbieter.bestellt, self.anbieter.bestellt_menue, self.anbieter.gesendet = set(), {}, []
+                abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
+                seite = self.seite(breite)
+                chip = seite.locator('[data-menue-wahl="anna|2026-12-07"]')
+                self.assertEqual(chip.text_content(), "Tagesessen Kita")  # ohne Wahl gilt das Standardmenü
+                chip.click()
+                seite.get_by_role("radio", name=re.compile("Allergikeressen")).first.check()
+                self.assertEqual(chip.text_content(), "Allergikeressen")
+                zelle = seite.locator('[data-zeile="anna|2026-12-07"]')
+                self.assertIn("Seelachs", zelle.text_content())
+                self.assertIn("4,20", zelle.text_content())
+                self.assertTrue(seite.locator('[id="w-anna|2026-12-07"]').is_checked())  # die Wahl kreuzt den Tag an
+                self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])  # Ben bleibt unberührt
+                self.assertEqual(seite.locator('[data-menue-wahl="ben|2026-12-07"]').text_content(), "Tagesessen Kita")
+                self.kein_seitwaerts_scrollen(seite)
+                seite.locator("#bestellen").click()
+                seite.locator("#bestaetigen").wait_for()
+                self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
+                self.assertIn("(4,20", seite.locator("#bestaetigen").text_content())
+                self.assertEqual(self.anbieter.gesendet, [])  # die Vorschau sendet nichts
+                seite.locator("#bestaetigen").click()
+                seite.get_by_text("Von MensaMax bestätigt").wait_for()
+                self.assertEqual(self.anbieter.menue_gesendet[("anna", MONTAG)], "Allergikeressen")
+                self.assertEqual(self.anbieter.bestellt_menue[("anna", MONTAG)], "Allergikeressen")
+                seite.get_by_role("button", name="Schließen", exact=True).click()
+                # Danach zeigt die Woche das bestellte Menü, die Übersicht nennt es im Hinweis des Quadrats.
+                seite.locator('[data-menue-bestellt="anna|2026-12-07"]').wait_for()
+                self.assertEqual(seite.locator('[data-menue-bestellt="anna|2026-12-07"]').text_content(), "Menü: Allergikeressen")
+                self.assertIn("Allergikeressen", seite.locator('[data-quadrat="anna|2026-12-07"]').get_attribute("title"))
+                self.assertEqual(seite.locator('[data-menue-wahl="anna|2026-12-07"]').count(), 0)  # bestellte Tage haben keine Menüwahl
+                self.assertEqual(seite.evaluate("zustand.menueTag"), {})
+
+    def test_menue_je_tag_zurueck_zum_standardmenue_sendet_ohne_menuewahl(self):
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-menue-wahl="ben|2026-12-08"]').click()
+        seite.get_by_role("radio", name=re.compile("Allergikeressen")).first.check()
+        self.assertEqual(seite.evaluate("zustand.menueTag"), {"ben|2026-12-08": "Allergikeressen"})
+        seite.locator('[data-menue-wahl="ben|2026-12-08"]').click()
+        seite.get_by_role("radio", name=re.compile("Tagesessen Kita")).first.check()
+        self.assertEqual(seite.evaluate("zustand.menueTag"), {})
+        seite.locator("#bestellen").click()
+        seite.locator("#bestaetigen").wait_for()
+        seite.locator("#bestaetigen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        self.assertEqual(set(self.anbieter.menue_gesendet.values()), {"Tagesessen Kita"})
+
+    def test_ohne_weitere_menues_gibt_es_keine_menuewahl(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-zeile="anna|2026-12-07"]').wait_for()
+        self.assertEqual(seite.locator("[data-menue-wahl]").count(), 0)
+
     def test_darstellung_hell_dunkel_system(self):
         seite = self.seite("handy")
         seite.locator("#darstellung").select_option("dunkel")

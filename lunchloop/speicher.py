@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS abruf_essen (
     preis_cent INTEGER,
     hinweis TEXT,
     konto TEXT,
+    menues TEXT,
     PRIMARY KEY (kind, datum, abgerufen)
 );
 CREATE TABLE IF NOT EXISTS hinweise (
@@ -138,6 +139,8 @@ class Speicher:
         with self._verbindung() as db:
             for befehl in filter(str.strip, SCHEMA.split(";")):
                 db.execute(befehl)
+            if "menues" not in [z[1] for z in db.execute("PRAGMA table_info(abruf_essen)")]:  # Datenbank aus einer früheren Version: Menüs je Tag nachrüsten
+                db.execute("ALTER TABLE abruf_essen ADD COLUMN menues TEXT")
             if "menue" not in [z[1] for z in db.execute("PRAGMA table_info(kinder)")]:  # Datenbank aus einer früheren Version: Standardmenü je Kind nachrüsten
                 db.execute("ALTER TABLE kinder ADD COLUMN menue TEXT")
             stand = db.execute("SELECT wert FROM meta WHERE schluessel = 'schema'").fetchone()
@@ -234,12 +237,12 @@ class Speicher:
             for kind in kinder:
                 konto = kennzeichen[kind["id"]]
                 zeilen = db.execute("""
-                    SELECT e.datum, e.abgerufen, e.status, e.gericht, e.preis_cent, e.hinweis FROM abruf_essen e
+                    SELECT e.datum, e.abgerufen, e.status, e.gericht, e.preis_cent, e.hinweis, e.menues FROM abruf_essen e
                     WHERE e.kind = ? AND e.konto = ? AND e.abgerufen = (SELECT abgerufen FROM abruf_essen
                           WHERE kind = e.kind AND datum = e.datum AND konto = e.konto
                           ORDER BY julianday(abgerufen) DESC LIMIT 1)
                     ORDER BY e.datum""", (kind["id"], konto)).fetchall()
-                for datum, abgerufen, status, gericht, preis, hinweis in zeilen:
+                for datum, abgerufen, status, gericht, preis, hinweis, menues in zeilen:
                     eintrag = {"kind": kind["id"], "datum": date.fromisoformat(datum), "abgerufen": regeln.lokal(datetime.fromisoformat(abgerufen))}
                     eintrag["abruf_fehler"] = status is None
                     if status is not None:
@@ -249,6 +252,7 @@ class Speicher:
                         eintrag.update(status=status, gericht=gericht)
                         if preis is not None:
                             eintrag["preis_cent"] = preis
+                        eintrag.update(self._menues_lesen(menues))
                     eintraege.append(eintrag)
                 # julianday rechnet den gespeicherten Offset (+01:00/+02:00) in UTC um (Zeitumstellung).
                 zeile = db.execute("SELECT betrag_cent, abgerufen FROM abruf_guthaben WHERE kind = ? AND konto = ? "
@@ -259,6 +263,18 @@ class Speicher:
             self._simulation_einlesen(db, eintraege)
         return {"kinder": kinder, "essen": {"quelle": "MensaMax", "eintraege": eintraege, "guthaben": guthaben}}
 
+
+    @staticmethod
+    def _menues_lesen(roh) -> dict:
+        """Menüs eines Tages aus der Datenbank: angebote ([{menue, gericht, preis_cent}]) und bestellt_menue; unlesbar heißt keine Angabe."""
+        try:
+            wert = json.loads(roh) if roh else {}
+            angebote = [{"menue": str(a["menue"])[:60], "gericht": a.get("gericht"), "preis_cent": a.get("preis_cent")}
+                        for a in wert.get("angebote", []) if isinstance(a, dict) and isinstance(a.get("menue"), str)]
+            bestellt = wert.get("bestellt")
+        except (ValueError, TypeError, AttributeError, KeyError):
+            return {}
+        return {"angebote": angebote, "bestellt_menue": bestellt if isinstance(bestellt, str) else None} if angebote else {}
 
     @staticmethod
     def _offene_sendungen_beruecksichtigen(db, eintraege: list[dict]) -> None:
@@ -273,7 +289,7 @@ class Speicher:
             zeit = gesendet.get((e["kind"], e["datum"].isoformat()))
             if zeit is not None and not e["abruf_fehler"] and e["abgerufen"].astimezone(timezone.utc) <= zeit:
                 e["abruf_fehler"] = True
-                for feld in ("status", "gericht", "preis_cent", "keine_ausgabe"):
+                for feld in ("status", "gericht", "preis_cent", "keine_ausgabe", "angebote", "bestellt_menue"):
                     e.pop(feld, None)
 
     @staticmethod
@@ -291,7 +307,7 @@ class Speicher:
             if e is not None and e["abgerufen"].astimezone(timezone.utc) <= datetime.fromisoformat(zeit).astimezone(timezone.utc):
                 e["sim"] = "keine_antwort"
                 e["abruf_fehler"] = True
-                for feld in ("status", "gericht", "preis_cent", "keine_ausgabe"):
+                for feld in ("status", "gericht", "preis_cent", "keine_ausgabe", "angebote", "bestellt_menue"):
                     e.pop(feld, None)
 
     def _verbindung(self):
@@ -560,9 +576,11 @@ class Speicher:
                 return False
             self._bestand_vergleichen(db, kind, tage, konto, zeit)
             for t in tage:
-                db.execute("INSERT OR REPLACE INTO abruf_essen VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                menues = json.dumps({"angebote": t["angebote"], "bestellt": t.get("bestellt_menue")}) if t.get("angebote") else None
+                db.execute("INSERT OR REPLACE INTO abruf_essen (kind, datum, abgerufen, status, gericht, preis_cent, hinweis, konto, menues) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (kind, t["datum"].isoformat(), zeit, t.get("status"), t.get("gericht"), t.get("preis_cent"),
-                            t.get("hinweis"), konto))
+                            t.get("hinweis"), konto, menues))
             if guthaben_cent is not None:
                 db.execute("INSERT OR REPLACE INTO abruf_guthaben VALUES (?, ?, ?, ?)", (kind, zeit, guthaben_cent, konto))
         return True

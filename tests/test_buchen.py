@@ -15,15 +15,23 @@ FREITAG, MONTAG, DIENSTAG = date(2026, 12, 4), date(2026, 12, 7), date(2026, 12,
 EINST = regeln.Einstellungen()
 
 
-def auswertung(start: date, bestellt: set, preise: dict | None = None, kind: str = "anna") -> dict:
-    """Wochenseite eines Kindes als Auswertung: Montag bis Freitag mit Menü, bestellte Tage markiert."""
+def auswertung(start: date, bestellt: set, preise: dict | None = None, kind: str = "anna", zeilen: dict | None = None,
+               gewaehlt: dict | None = None, menue: str = mensamax.MENUE) -> dict:
+    """Wochenseite eines Kindes als Auswertung: Montag bis Freitag mit Menü, bestellte Tage markiert.
+
+    zeilen: weitere Menüzeilen, die MensaMax jeden Tag anbietet (Name -> (Gericht, Preis in Cent oder None für den Tagespreis));
+    gewaehlt: (Kind, Tag) -> Name des bestellten Menüs (sonst das Menü des Kindes); menue: Menüzeile des Kindes."""
     zellen = []
     for i in range(5):
         tag = start + timedelta(days=i)
-        klassen = ("speiseplan-menue", "tdselected") if (kind, tag) in bestellt else ("speiseplan-menue",)
-        preis = (preise or {}).get(tag, 380)
-        zellen.append(zelle(tag, i + 1, klassen=klassen, preis=f"{preis // 100},{preis % 100:02d} €"))
-    return mensamax.woche_auswerten(woche(*zellen), start)
+        tagespreis = (preise or {}).get(tag, 380)
+        alle = {menue: ("Nudeln", tagespreis), **{n: (g, tagespreis if p is None else p) for n, (g, p) in (zeilen or {}).items()}}
+        bestellt_name = (gewaehlt or {}).get((kind, tag), menue)
+        for nr, (name, (gericht, preis)) in enumerate(alle.items()):
+            ausgewaehlt = (kind, tag) in bestellt and name == bestellt_name
+            klassen = ("speiseplan-menue", "tdselected") if ausgewaehlt else ("speiseplan-menue",)
+            zellen.append(zelle(tag, i * 10 + nr + 1, kategorie=name, klassen=klassen, text=(gericht,), preis=f"{preis // 100},{preis % 100:02d} €"))
+    return mensamax.woche_auswerten(woche(*zellen), start, menue)
 
 
 class Anbieter:
@@ -51,14 +59,16 @@ class Anbieter:
         self.trotz: list[list[date]] = []  # trotz_frist (Tage) je Aufruf
         self.menue_je_kind: dict[str, str] = {}  # leer: jede Menüzeile passt; sonst die einzige Zeile, die MensaMax für dieses Kind hat
         self.menue_gesendet: dict[tuple[str, date], str] = {}  # Menüzeile, aus der gesendet wurde (Kind, Tag)
+        self.zeilen: dict[str, tuple[str, int | None]] = {}  # weitere Menüzeilen, die jeden Tag angeboten werden (siehe auswertung)
+        self.bestellt_menue: dict[tuple[str, date], str] = {}  # bestelltes Menü (Kind, Tag); ohne Eintrag das Menü des Kindes
 
     def _zeile_fehlt(self, kind: str, menue) -> bool:
         """Wie das Portal: Hat die Seite die gewünschte Menüzeile nicht, wird nicht gelesen und nichts gesendet."""
         return bool(self.menue_je_kind) and self.menue_je_kind.get(kind, mensamax.MENUE) != mensamax.menue_von(menue if menue is not None else mensamax.MENUE, kind)
 
     def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, start_url=None, menue=None,
-                 trotz_frist=frozenset()):
-        self.aufrufe.append({"aktion": aktion, "auftraege": auftraege, "start_url": start_url, "menue": menue})
+                 trotz_frist=frozenset(), menue_je_tag=None):
+        self.aufrufe.append({"aktion": aktion, "auftraege": auftraege, "start_url": start_url, "menue": menue, "menue_je_tag": menue_je_tag})
         self.trotz.append(sorted(trotz_frist))
         frist_nein: set[tuple[str, date]] = set()
         ergebnis = {}
@@ -74,12 +84,19 @@ class Anbieter:
                     continue
                 ziel_bestellt = aktion == "bestellen"
                 ergebnis_tage, gesendet = {}, []
+                eigenes = mensamax.menue_von(menue if menue is not None else mensamax.MENUE, konto.kind)
                 for tag, preis in sorted(tage.items()):
                     schluessel = (konto.kind, tag)
                     bestellt = schluessel in self.bestellt
-                    aktuell_preis = self.preise.get(tag, 380)
+                    menue_tag = (menue_je_tag or {}).get(konto.kind, {}).get(tag, eigenes)
+                    tagespreis = self.preise.get(tag, 380)
+                    aktuell_preis = tagespreis if menue_tag == eigenes else (self.zeilen[menue_tag][1] if menue_tag in self.zeilen and self.zeilen[menue_tag][1] is not None else tagespreis)
                     if bestellt == ziel_bestellt:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
+                    elif menue_tag != eigenes and menue_tag not in self.zeilen:
+                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": f"MensaMax bietet „{menue_tag}“ nicht an – nichts gesendet."}
+                    elif not ziel_bestellt and self.bestellt_menue.get(schluessel, eigenes) != menue_tag:
+                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "Ein anderes Menü ist bestellt – nichts gesendet."}
                     elif aktuell_preis != preis:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
                                               "grund": "Der Preis hat sich seit der Vorschau geändert – nichts gesendet."}
@@ -100,7 +117,7 @@ class Anbieter:
                             if self.beim_klick:
                                 self.beim_klick(konto.kind, tag)
                             self.gesendet.append((konto.kind, tag, aktion))
-                            self.menue_gesendet[(konto.kind, tag)] = mensamax.menue_von(menue if menue is not None else mensamax.MENUE, konto.kind)
+                            self.menue_gesendet[(konto.kind, tag)] = menue_tag
                             gesendet.append(tag)
                             if self.absturz_nach_senden:
                                 raise ConnectionResetError("Verbindung abgebrochen")
@@ -108,8 +125,12 @@ class Anbieter:
                                 frist_nein.add(schluessel)  # wie das Portal: Meldung mit „Nein“ geschlossen
                             elif schluessel not in self.ablehnen:
                                 (self.bestellt.add if ziel_bestellt else self.bestellt.discard)(schluessel)
+                                if ziel_bestellt:
+                                    self.bestellt_menue[schluessel] = menue_tag
+                                else:
+                                    self.bestellt_menue.pop(schluessel, None)
                         ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
-                woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind)
+                woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind, self.zeilen, self.bestellt_menue, eigenes)
                 for tag in gesendet:
                     if (konto.kind, tag) in self.nach_senden_defekt:
                         woche_ = "MensaMax nach dem Senden nicht lesbar."
@@ -130,7 +151,8 @@ class Anbieter:
         self.lesen_aufrufe.append(list(wochen))
         self.menue_gelesen = {k.kind: mensamax.menue_von(menue if menue is not None else mensamax.MENUE, k.kind) for k in konten}
         return {k.kind: {"wochen": {w: ("Menüzeile im Speiseplan nicht erkennbar." if self._zeile_fehlt(k.kind, menue)
-                                        else self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind)) for w in wochen}}
+                                        else self.lesen_fehler or auswertung(w, self.bestellt, self.preise, k.kind, self.zeilen, self.bestellt_menue,
+                                                                              self.menue_gelesen[k.kind])) for w in wochen}}
                 for k in konten}
 
 

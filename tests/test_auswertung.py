@@ -27,6 +27,36 @@ class MensaMaxAuswertung(unittest.TestCase):
         self.assertEqual(ergebnis["tage"][0]["preis_cent"], 380)
         self.assertIn("Anderes Menü", ergebnis["tage"][3]["hinweis"])
 
+    def test_menues_je_tag_angebote_und_bestelltes_menue(self):
+        vegi, allergie = "Vegetarische Alternative", "Allergikeressen"
+        snap = woche(
+            zelle(MO, 1), zelle(MO, 2, kategorie=vegi, text=("Gemüsebratling",), preis="3,60 €"),
+            zelle(MO + timedelta(1), 3, kategorie=allergie, text=("Seelachs",), preis="4,20 €", klassen=("speiseplan-menue", "tdselected")),
+            zelle(MO + timedelta(1), 4))
+        tage = mensamax.woche_auswerten(snap, MO)["tage"]
+        montag, dienstag = tage[0], tage[1]
+        self.assertEqual((montag["status"], montag["bestellt_menue"]), (regeln.NICHT_BESTELLT, None))
+        self.assertEqual(montag["angebote"], [{"menue": "Tagesessen Kita", "gericht": "Nudeln", "preis_cent": 380},
+                                              {"menue": vegi, "gericht": "Gemüsebratling", "preis_cent": 360}])
+        # Ein anderes Mittagsmenü ist bestellt: der Tag gilt als bestellt, Gericht und Preis sind die des bestellten Menüs.
+        self.assertEqual((dienstag["status"], dienstag["bestellt_menue"], dienstag["gericht"], dienstag["preis_cent"]),
+                         (regeln.BESTELLT, allergie, "Seelachs", 420))
+        # Auch mit einem anderen Standardmenü des Kindes zeigt sich derselbe Stand.
+        vegi_sicht = mensamax.woche_auswerten(snap, MO, vegi)["tage"]
+        self.assertEqual((vegi_sicht[0]["status"], vegi_sicht[0]["gericht"], vegi_sicht[1]["status"]), (regeln.NICHT_BESTELLT, "Gemüsebratling", regeln.BESTELLT))
+
+    def test_mehrere_oder_unklare_ausgewaehlte_menues_bleiben_unbekannt(self):
+        ausgewaehlt = ("speiseplan-menue", "tdselected")
+        zwei = woche(zelle(MO, 1, klassen=ausgewaehlt), zelle(MO, 2, kategorie="Allergikeressen", klassen=ausgewaehlt))
+        ohne_name = woche(zelle(MO, 1), zelle(MO, 2, kategorie="", klassen=ausgewaehlt))
+        fremd = woche(zelle(MO, 1), zelle(MO, 2, kategorie="Frühstück", klassen=ausgewaehlt))
+        for snap in (zwei, ohne_name, fremd):
+            tag = mensamax.woche_auswerten(snap, MO)["tage"][0]
+            self.assertIsNone(tag["status"])
+            self.assertIsNone(tag["bestellt_menue"])
+        # Das Frühstück ist kein Mittagsmenü und fehlt in den Angeboten.
+        self.assertEqual([a["menue"] for a in mensamax.woche_auswerten(fremd, MO)["tage"][0]["angebote"]], ["Tagesessen Kita"])
+
     def test_geaenderte_seite_ist_unbekannt_nie_kein_angebot(self):
         for snap, text in [
             (woche(), "Keine Menüzellen"),  # L15: umbenannte oder leere Speiseplan-Tabelle

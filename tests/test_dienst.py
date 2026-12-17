@@ -50,12 +50,13 @@ class DienstBasis(unittest.TestCase):
     def bestellen(self, *paare, aktion="bestellen", kennung=None, zusatz=None):
         """Der Weg der Oberfläche: Vorschau anzeigen, bestätigen, senden. Zurück: (Status, Antwort)."""
         self.nummer += 1
-        tage = [{"kind": k, "datum": t.isoformat()} for k, t in paare]
+        # Ein Paar kann als drittes Element das Menü dieses Tages tragen: (Kind, Tag, Menü).
+        tage = [{"kind": p[0], "datum": p[1].isoformat(), **({"menue": p[2]} if len(p) > 2 else {})} for p in paare]
         status, vorschau = self.vorschau_mit_konten({"aktion": aktion, "tage": tage})
         self.assertEqual(status, HTTPStatus.OK, vorschau)
         gewaehlt = [(k["kind"], t) for k in vorschau["kinder"] for t in k["tage"] if t["art"] == aktion]
-        bestaetigt = {"aktion": vorschau["aktion"], "tage": [{"kind": k, "datum": t["datum"]} for k, t in gewaehlt], "summe_cent": vorschau["summe_cent"],
-                      "preise": [{"kind": k, "datum": t["datum"], "preis_cent": t["preis_cent"]} for k, t in gewaehlt],
+        bestaetigt = {"aktion": vorschau["aktion"], "tage": [{"kind": k, "datum": t["datum"], **({"menue": t["menue"]} if t.get("menue") else {})} for k, t in gewaehlt],
+                      "summe_cent": vorschau["summe_cent"], "preise": [{"kind": k, "datum": t["datum"], "preis_cent": t["preis_cent"]} for k, t in gewaehlt],
                       "konto_stand": vorschau["konto_stand"]}
         return self.dienst.bestellen({"anfrage_id": kennung or f"auftrag-{self.nummer:04d}", "aktion": aktion, "tage": tage,
                                       "bestaetigt": bestaetigt, **(zusatz or {})})
@@ -244,6 +245,112 @@ class MenueJeKind(DienstBasis):
                                                                   "benutzer": "anna-test", "menue": "Allergikeressen"})
         self.bestellen(("anna", MONTAG))
         self.assertEqual(self.anbieter.bestellt, set())
+        self.assertEqual(self.anbieter.gesendet, [])
+
+
+class MenueJeTag(DienstBasis):
+    """Schritt 2: Menü je einzelnem Tag (Auswahl in der Wochenansicht, gilt nur für diesen Tag)."""
+
+    def setUp(self):
+        super().setUp()
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+        self.abrufen()
+
+    def test_uebersicht_zeigt_die_angebote_und_das_bestellte_menue(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.anbieter.bestellt_menue = {("anna", MONTAG): "Allergikeressen"}
+        self.abrufen()
+        je_kind = {k["id"]: {t["datum"]: t for t in k["tage"]} for k in self.dienst.uebersicht(MONTAG)["kinder"]}
+        anna = je_kind["anna"]["2026-12-07"]
+        self.assertEqual(anna["bestellt_menue"], "Allergikeressen")
+        self.assertEqual({a["menue"]: (a["gericht"], a["preis_cent"]) for a in anna["angebote"]},
+                         {"Tagesessen Kita": ("Nudeln", 380), "Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)})
+        self.assertIsNone(je_kind["ben"]["2026-12-07"]["bestellt_menue"])
+
+    def test_bestellen_sendet_das_gewaehlte_menue_und_das_standardmenue_ohne_wahl(self):
+        status, antwort = self.bestellen(("anna", MONTAG, "Vegetarische Alternative"), ("ben", MONTAG))
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(self.anbieter.menue_gesendet, {("anna", MONTAG): "Vegetarische Alternative", ("ben", MONTAG): "Tagesessen Kita"})
+        self.assertEqual(self.anbieter.bestellt_menue[("anna", MONTAG)], "Vegetarische Alternative")
+        self.assertEqual(antwort["summe_cent"], 360 + 380)
+        self.assertEqual(antwort["unklar"], [])
+        # Beim erneuten Lesen zeigt die Übersicht das bestellte Menü.
+        je_kind = {k["id"]: {t["datum"]: t for t in k["tage"]} for k in self.dienst.uebersicht(MONTAG)["kinder"]}
+        self.assertEqual((je_kind["anna"]["2026-12-07"]["status"], je_kind["anna"]["2026-12-07"]["bestellt_menue"]), ("bestellt", "Vegetarische Alternative"))
+
+    def test_wiederholte_kennung_sendet_das_menue_nicht_ein_zweites_mal(self):
+        self.bestellen(("anna", MONTAG, "Allergikeressen"), kennung="auftrag-menue-1")
+        gesendet = list(self.anbieter.gesendet)
+        status, antwort = self.bestellen(("anna", MONTAG, "Allergikeressen"), kennung="auftrag-menue-1")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertTrue(antwort["wiederholt"])
+        self.assertEqual(self.anbieter.gesendet, gesendet)
+
+    def test_vorschau_zeigt_menue_gericht_und_preis_und_warnt_vor_nicht_angebotenem(self):
+        status, vorschau = self.vorschau_mit_konten({"aktion": "bestellen", "tage": [
+            {"kind": "anna", "datum": "2026-12-07", "menue": "Allergikeressen"},
+            {"kind": "anna", "datum": "2026-12-08", "menue": "Glutenfreies Menü"},
+            {"kind": "ben", "datum": "2026-12-07"}]})
+        self.assertEqual(status, HTTPStatus.OK, vorschau)
+        je = {(k["kind"], t["datum"]): t for k in vorschau["kinder"] for t in k["tage"]}
+        anna = je[("anna", "2026-12-07")]
+        self.assertEqual((anna["art"], anna["menue"], anna["gericht"], anna["preis_cent"]), ("bestellen", "Allergikeressen", "Seelachs", 420))
+        self.assertEqual(je[("anna", "2026-12-08")]["art"], "pruefen")
+        self.assertIn("Glutenfreies Menü", je[("anna", "2026-12-08")]["text"])
+        self.assertNotIn("menue", je[("ben", "2026-12-07")])
+        self.assertEqual(vorschau["summe_cent"], 420 + 380)
+
+    def test_unbekannter_menuename_oder_zwei_menues_fuer_denselben_tag_werden_abgelehnt(self):
+        for ungueltig in ("", "x" * 61, " Allergikeressen", 5):
+            status, _ = self.vorschau_mit_konten({"aktion": "bestellen", "tage": [{"kind": "anna", "datum": "2026-12-07", "menue": ungueltig}]})
+            self.assertEqual(status, HTTPStatus.BAD_REQUEST, ungueltig)
+        tage = [{"kind": "anna", "datum": "2026-12-07", "menue": "Allergikeressen"}, {"kind": "anna", "datum": "2026-12-07", "menue": "Vegetarische Alternative"}]
+        status, _ = self.vorschau_mit_konten({"aktion": "bestellen", "tage": tage})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_anderes_menue_als_bestaetigt_sendet_nichts(self):
+        tage = [{"kind": "anna", "datum": "2026-12-07", "menue": "Allergikeressen"}]
+        _, vorschau = self.vorschau_mit_konten({"aktion": "bestellen", "tage": tage})
+        bestaetigt = {"aktion": "bestellen", "tage": [{"kind": "anna", "datum": "2026-12-07", "menue": "Vegetarische Alternative"}],
+                      "summe_cent": vorschau["summe_cent"], "preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": 420}],
+                      "konto_stand": vorschau["konto_stand"]}
+        status, _ = self.dienst.bestellen({"anfrage_id": "auftrag-menue-2", "aktion": "bestellen", "tage": tage, "bestaetigt": bestaetigt})
+        self.assertIn(status, (HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT))
+        # Ohne „menue“ in der Bestätigung (Standardmenü bestätigt, anderes angefordert) ebenso.
+        bestaetigt["tage"] = [{"kind": "anna", "datum": "2026-12-07"}]
+        status, _ = self.dienst.bestellen({"anfrage_id": "auftrag-menue-3", "aktion": "bestellen", "tage": tage, "bestaetigt": bestaetigt})
+        self.assertIn(status, (HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT))
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_stand_hat_sich_seit_der_vorschau_geaendert_sendet_nichts(self):
+        tage = [{"kind": "anna", "datum": "2026-12-07", "menue": "Vegetarische Alternative"}]
+        _, vorschau = self.vorschau_mit_konten({"aktion": "bestellen", "tage": tage})
+        bestaetigt = {"aktion": "bestellen", "tage": tage, "summe_cent": vorschau["summe_cent"],
+                      "preise": [{"kind": "anna", "datum": "2026-12-07", "preis_cent": 360}], "konto_stand": vorschau["konto_stand"]}
+        self.anbieter.bestellt, self.anbieter.bestellt_menue = {("anna", MONTAG)}, {("anna", MONTAG): "Allergikeressen"}  # inzwischen anderes Menü bestellt
+        self.abrufen()
+        status, _ = self.dienst.bestellen({"anfrage_id": "auftrag-menue-4", "aktion": "bestellen", "tage": tage, "bestaetigt": bestaetigt})
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_abbestellen_storniert_das_bestellte_menue_und_nennt_es_in_der_vorschau(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.anbieter.bestellt_menue = {("anna", MONTAG): "Allergikeressen"}
+        self.abrufen()
+        tage = self.vorschau_tage(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual(tage[("anna", "2026-12-07")]["menue"], "Allergikeressen")
+        self.assertEqual(tage[("ben", "2026-12-07")]["menue"], "Tagesessen Kita")
+        status, antwort = self.bestellen(("anna", MONTAG), aktion="abbestellen")
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(self.anbieter.menue_gesendet[("anna", MONTAG)], "Allergikeressen")
+        self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
+
+    def test_ein_anderes_bestelltes_menue_wird_nicht_ueberbestellt(self):
+        self.anbieter.bestellt, self.anbieter.bestellt_menue = {("anna", MONTAG)}, {("anna", MONTAG): "Allergikeressen"}
+        self.abrufen()
+        tage = self.vorschau_tage(("anna", MONTAG), aktion="bestellen")
+        self.assertEqual(tage[("anna", "2026-12-07")]["art"], "bestellt")  # schon bestellt, auch wenn ein anderes Menü
         self.assertEqual(self.anbieter.gesendet, [])
 
 

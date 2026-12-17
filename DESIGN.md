@@ -39,7 +39,9 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
 - **Kinder:** Kind hinzufügen, ändern, entfernen. Je Kind ein **Standardmenü** (Auswahl: Tagesessen Kita, Tagesessen Krippe, Allergikeressen,
   Vegetarische Alternative, Glutenfreies Menü; leer = das Menü aus den Einstellungen). Es gilt beim Abrufen, Bestellen und in der Automatik; die
   Kinderkarte nennt es. Nach einer Änderung gilt der bisherige Stand des Kindes als unbekannt, bis MensaMax neu abgerufen ist. In der Wochenansicht
-  nennt der Spaltenkopf das Menü nur, wenn die Kinder verschiedene haben; die Vorschau nennt es immer. Das Kennwort wird nur geschrieben; die Oberfläche zeigt nur „Kennwort gespeichert“.
+  nennt der Spaltenkopf das Menü nur, wenn die Kinder verschiedene haben; die Vorschau nennt es immer.
+  **Menü je Tag:** Hat ein noch nicht bestellter Tag mehrere Menüs, zeigt die Zelle eine Schaltfläche mit dem Menünamen; sie öffnet ein Fenster mit Menü, Gericht und
+  Preis. Die Wahl gilt nur für diesen Tag, kreuzt ihn an und steht in der Vorschau; bestellte Tage nennen ein vom Standard abweichendes Menü („Menü: …“), die Übersicht im Hinweis des Quadrats. Das Kennwort wird nur geschrieben; die Oberfläche zeigt nur „Kennwort gespeichert“.
 - **Automatik:** an/aus (standardmäßig aus), Wochen im Voraus, Höchstpreis (Pflicht zum Einschalten), nächster Lauf, Ergebnisse der letzten Wochen. Es wird nur bestellt.
 - **Meldungen:** offene Hinweise des Bestandsvergleichs (mit „Gelesen“) und die letzten Abrufe.
 - **Beenden** (Seitenleiste unten, am Handy Symbol oben rechts): Das Schließen des Fensters beendet LunchLoop nicht, die Verknüpfung öffnet es wieder.

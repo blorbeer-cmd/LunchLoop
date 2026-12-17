@@ -30,8 +30,13 @@ def zeitraum_paare(kinder: list[str], von: date, bis: date, wochentage: list[str
 
 
 def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
-                     aktion: str = "bestellen", echt: bool = True, frist_gemeldet: frozenset = frozenset()) -> dict:
+                     aktion: str = "bestellen", echt: bool = True, frist_gemeldet: frozenset = frozenset(),
+                     menues: dict[tuple[str, date], str] | None = None) -> dict:
     """Welche Essen zu bestellen bzw. abzubestellen wären, je Kind, mit Preis und Grund für Auslassungen.
+
+    menues (nur Bestellen): gewähltes Menü je (Kind, Tag). Es muss in den zuletzt gelesenen Angeboten des Tages stehen; Gericht und
+    Preis der Vorschau sind dann die dieses Menüs. Ohne Wahl gilt das Standardmenü des Kindes. Beim Abbestellen nennt die Vorschau
+    das gelesene bestellte Menü.
 
     echt=True (immer in LunchLoop): Bestellt wird nur, was MensaMax als Gericht mit bekanntem Preis anzeigt; ohne Gericht
     oder Preis ist ein Klick nicht möglich bzw. nicht prüfbar."""
@@ -48,6 +53,12 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
             eintrag = regeln.essen_eintrag(daten, kind_id, tag_)
             status = regeln.essensstatus(eintrag, jetzt, einst)
             grenze = regeln.frist(tag_, einst.bestellen_tage_vorher, einst.bestellen_bis)
+            wahl = (menues or {}).get((kind_id, tag_))
+            angebot = next((a for a in (eintrag or {}).get("angebote", []) if a["menue"] == wahl), None) if wahl is not None else None
+            if angebot is not None:  # das gewählte Menü bestimmt Gericht und Preis
+                eintrag = {**eintrag, "gericht": angebot["gericht"], "preis_cent": angebot["preis_cent"]}
+                if status == regeln.KEIN_ANGEBOT and not eintrag.get("keine_ausgabe"):
+                    status = regeln.NICHT_BESTELLT  # das Standardmenü gibt es an diesem Tag nicht, das gewählte schon
             if regeln.tag_vergangen(tag_, jetzt):
                 art, text = "pruefen", "Tag liegt in der Vergangenheit – keine Änderung mehr möglich"
             elif regeln.wochentag_kuerzel(tag_) not in wochentage[kind_id]:
@@ -56,6 +67,8 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
                 art, text = "bestellt", "schon bestellt"
             elif status == regeln.UNBEKANNT:
                 art, text = "pruefen", "Stand unbekannt – vorher in MensaMax prüfen"
+            elif wahl is not None and angebot is None:
+                art, text = "pruefen", f"„{wahl}“ wird an diesem Tag nicht angeboten – bitte ein anderes Menü wählen"
             elif status == regeln.KEIN_ANGEBOT and eintrag and eintrag.get("keine_ausgabe"):
                 # Schließtag laut MensaMax mit belastbarem Stand (veraltet wäre er oben "Stand unbekannt"): ausgelassen, mit Grund.
                 art, text = "ausgelassen", eintrag["keine_ausgabe"]
@@ -76,7 +89,9 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
             zaehler[art] += 1
             preis_tag = eintrag.get("preis_cent") if eintrag else None
             tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "art": art, "text": text, "preis_cent": preis_tag,
-                         "frist": _frist_text(tag_, "bestellen", jetzt, einst)})
+                         "frist": _frist_text(tag_, "bestellen", jetzt, einst),
+                         **({"menue": wahl} if wahl is not None else {}),
+                         **({"gericht": eintrag.get("gericht")} if wahl is not None and eintrag else {})})
         ergebnis.append({"kind": kind_id, "name": namen[kind_id], "summe_cent": summe, "ohne_preis": ohne_preis,
                          **zaehler, "tage": tage})
     return {
@@ -129,6 +144,7 @@ def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datet
             best_grenze = regeln.frist(tag_, einst.bestellen_tage_vorher, einst.bestellen_bis)
             tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "art": art, "text": text, "preis_cent": preis,
                          "frist": _frist_text(tag_, "abbestellen", jetzt, einst),
+                         **({"menue": eintrag["bestellt_menue"]} if art == "abbestellen" and eintrag.get("bestellt_menue") else {}),
                          "bestellfrist_vorbei": art == "abbestellen" and (
                              (best_grenze is not None and regeln.frist_abgelaufen(jetzt, best_grenze))
                              or (kind_id, tag_.isoformat()) in frist_gemeldet)})
@@ -171,7 +187,7 @@ def bestell_ergebnis_start(vorschau: dict, aktion: str, nur: frozenset | None) -
             elif not erlaubt(kind["kind"], t):
                 ergebnis["nicht_gebucht"].append({**zeile, "grund": "Nicht in der bestätigten Vorschau – nicht gesendet."})
             else:
-                senden.append({**zeile, "preis_cent": t["preis_cent"]})
+                senden.append({**zeile, "preis_cent": t["preis_cent"], **({"menue": t["menue"]} if t.get("menue") else {})})
     return ergebnis, senden
 
 
