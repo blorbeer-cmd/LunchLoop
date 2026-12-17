@@ -1476,6 +1476,41 @@ class Oberflaeche(unittest.TestCase):
                 break
             seite.wait_for_timeout(50)
 
+    def test_abruf_sendet_nie_null_oder_negative_wochen(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc", woche=None)
+        anfragen = []
+        seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
+        for von, spanne in (("2026-06-01", 12), ("2026-10-26", 4)):  # Zeiträume, die ganz vor der laufenden Woche enden
+            seite.evaluate(f"zustand.spanne = {spanne}; zustand.von = '{von}'; zustand.fensterVon = null; zustand.wochen = fensterWochen(); neuLaden()")
+            seite.locator("#abrufen").wait_for()
+            seite.wait_for_function(f"zustand.laedt !== true && zustand.von === '{von}' && !!document.querySelector('#wochenkarte')")
+            seite.locator("#abrufen").click()
+            expect(seite.locator("#abrufstand")).to_contain_text("außerhalb der abrufbaren Wochen")
+            self.assertFalse(seite.locator("#abrufen").is_disabled())
+        self.assertEqual(anfragen, [])  # der Dienst wird nicht mit einer unmöglichen Anfrage belästigt
+
+    def test_aktionen_warten_bis_der_neue_zeitraum_geladen_ist(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        anfragen = []
+        seite.on("request", lambda r: anfragen.append(r.url) if "/api/vorschau" in r.url else None)
+        freigeben = []
+        seite.route("**/api/uebersicht*", lambda route: freigeben.append(route))  # die Antwort für den neuen Zeitraum hängt
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        self.assertTrue(seite.locator("#bestellen").is_disabled())  # nichts aus der alten Beschriftung bestellen
+        seite.evaluate("aktionStarten('bestellen')")  # auch ein direkter Aufruf wählt nichts aus dem alten Stand
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        self.assertEqual(anfragen, [])
+        for route in freigeben:
+            route.continue_()
+        seite.unroute("**/api/uebersicht*")
+        seite.locator("tr.wochenzeile").first.wait_for()
+        self.assertFalse(seite.locator("#bestellen").is_disabled())
+        self.assertIn("10 offene bestellen", seite.locator("#bestellen").get_attribute("aria-label"))
+        seite.locator("#bestellen").click()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 10)  # nach dem Laden gilt die Beschriftung wieder
+
     def test_tastaturfokus_bleibt_beim_zeitraumwechsel_in_der_zeitraumwahl(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
