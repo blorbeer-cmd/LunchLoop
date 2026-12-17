@@ -66,7 +66,7 @@ def planen(speicher, anfrage_id: str, aktion: str, vorschau: dict, nur: frozense
     ergebnis, senden = ansicht.bestell_ergebnis_start(vorschau, aktion, nur)
     ergebnis["simulation"] = False
     if senden:
-        grund = speicher.buchung_planen(anfrage_id, aktion, [(z["kind"], z["datum"], z["preis_cent"]) for z in senden], jetzt,
+        grund = speicher.buchung_planen(anfrage_id, aktion, [(z["kind"], z["datum"], z["preis_cent"], z.get("menue")) for z in senden], jetzt,
                                         speicher.mensamax_kennzeichen() if konten is None else konten)
         if grund:
             raise BuchungAbgelehnt(grund)
@@ -215,6 +215,13 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
                     "ohne_preis": 0}
 
 
+def _anderes_menue(eintrag: dict, buchung: dict, standard: str | None) -> str | None:
+    """Das bestellte Menü laut Nachlesen, wenn es nicht das gesendete ist (gesendet: Menü der Bestellung, sonst das Standardmenü des
+    Kindes); None, wenn es stimmt oder der gelesene Stand kein Menü nennt (Stand aus einer früheren Version)."""
+    gelesen, erwartet = eintrag.get("bestellt_menue"), buchung.get("menue") or standard
+    return gelesen if gelesen and erwartet and gelesen != erwartet else None
+
+
 def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
     """Klärt offene Einträge aus gespeicherten Abrufen (E5; laufend_fn liefert die Kennungen der gerade laufenden Aufträge): Ein erfolgreicher Abruf nach dem Senden zeigt, ob MensaMax den
     Zielzustand hat (bestaetigt) oder nicht (nicht_gebucht). Ohne neuen, lesbaren Abruf bleibt es offen. Nie senden.
@@ -224,6 +231,7 @@ def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
         if daten is None:  # Tagesstand, Quellenkennung und offene Buchungen aus demselben Datenbankstand (ein Menüwechsel kann nicht dazwischenkommen)
             daten = speicher.daten()
         kennzeichen = speicher.mensamax_kennzeichen()
+        menues = speicher.anbieter_parameter()["menue"]  # Standardmenü je Kind, falls die Bestellung kein anderes Menü nannte
         offene = speicher.buchungen(nur_offen=True)
         # Die laufenden Aufträge erst NACH den Zeilen lesen: Jede Zeile gehört zu einem Auftrag, der schon vor ihrem Anlegen als
         # laufend gemeldet war. Umgekehrt könnte ein gerade begonnener Auftrag fälschlich als liegen geblieben gelten.
@@ -259,6 +267,8 @@ def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
                 # Weitere Tage wurden geändert: Ein späterer Abruf zeigt nur den Stand, nie den Erfolg dieser Aktion. Der Eintrag
                 # schließt als "nicht gebucht" mit der Warnung (kein Erfolg wird behauptet), damit er den Tag nicht ewig sperrt.
                 neu, grund = "nicht_gebucht", b["grund"]
+            elif eintrag["status"] == ziel and b["aktion"] == "bestellen" and (anderes := _anderes_menue(eintrag, b, menues.get(b["kind"]))):
+                neu, grund = "nicht_gebucht", f"MensaMax zeigt „{anderes}“ als bestellt, nicht das gesendete Menü – bitte dort prüfen."
             elif eintrag["status"] == ziel:
                 neu, grund = "bestaetigt", None
             else:

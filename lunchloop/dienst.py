@@ -431,8 +431,10 @@ class Dienst:
                 zeilen.append({"datum": tag.isoformat(), "status": status, "gericht": (eintrag or {}).get("gericht"),
                                "preis_cent": (eintrag or {}).get("preis_cent"), "keine_ausgabe": (eintrag or {}).get("keine_ausgabe"),
                                # Menüs des Tages nur bei belastbarem Stand: angebote (Name, Gericht, Preis) und das bestellte Menü
+                               # Auch an einem Tag ohne Standardmenü („kein Angebot“), wenn MensaMax andere Menüs anbietet und der Tag nicht ausfällt.
                                **({"angebote": eintrag.get("angebote", []), "bestellt_menue": eintrag.get("bestellt_menue")}
-                                  if status in (regeln.BESTELLT, regeln.NICHT_BESTELLT) and eintrag else {}),
+                                  if eintrag and (status in (regeln.BESTELLT, regeln.NICHT_BESTELLT)
+                                                  or (status == regeln.KEIN_ANGEBOT and not eintrag.get("keine_ausgabe"))) else {}),
                                "gewaehlt": regeln.wochentag_kuerzel(tag) in kind["wochentage"],
                                "frist_bestellen_vorbei": self._frist_vorbei(tag, "bestellen", jetzt, einst),
                                "frist_abbestellen_vorbei": self._frist_vorbei(tag, "abbestellen", jetzt, einst),

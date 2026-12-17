@@ -406,6 +406,43 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         self.assertEqual(set(self.anbieter.menue_gesendet.values()), {"Tagesessen Kita"})
 
+    def test_tag_ohne_standardmenue_wird_mit_der_menuewahl_bestellbar(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+        self.anbieter.ohne_standard = {MONTAG}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        zelle = seite.locator('[data-zeile="anna|2026-12-07"]')
+        self.assertEqual(zelle.locator(".status").text_content().strip(), "Kein Angebot")
+        self.assertEqual(zelle.locator("input[type=checkbox]").count(), 0)  # ohne Wahl nichts zu bestellen
+        chip = seite.locator('[data-menue-wahl="anna|2026-12-07"]')
+        self.assertEqual(chip.text_content(), "Menü wählen")
+        chip.click()
+        seite.get_by_role("radio", name=re.compile("Allergikeressen")).first.check()
+        zelle = seite.locator('[data-zeile="anna|2026-12-07"]')
+        self.assertEqual(zelle.locator(".status").text_content().strip(), "Nicht bestellt")
+        self.assertTrue(seite.locator('[id="w-anna|2026-12-07"]').is_checked())
+        self.assertIn("Seelachs", zelle.text_content())
+        seite.locator("#bestellen").click()
+        seite.locator("#bestaetigen").wait_for()
+        self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
+        seite.locator("#bestaetigen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        self.assertEqual(self.anbieter.menue_gesendet[("anna", MONTAG)], "Allergikeressen")
+
+    def test_menuefenster_zeigt_nach_neuem_abruf_die_aktuellen_angebote(self):
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-menue-wahl="anna|2026-12-07"]').wait_for()
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 450), "Vegetarische Alternative": ("Gemüsebratling", 360)}  # MensaMax ändert Preis und Angebot
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
+        self.assertFalse(seite.evaluate("statusZeilenAktualisieren()"))  # abweichender Stand: die Ansicht wird neu aufgebaut
+        seite.evaluate("neuLaden()")
+        seite.locator('[data-zeile="anna|2026-12-07"][data-angebote*="450"]').wait_for()
+        seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
+        self.assertEqual(seite.get_by_role("radio").count(), 3)
+        self.assertIn("4,50", seite.locator("dialog[open]").text_content())
+
     def test_ohne_weitere_menues_gibt_es_keine_menuewahl(self):
         self.kinder_anlegen()
         seite = self.seite("pc")

@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS buchungen (
     grund TEXT,
     konto TEXT,
     manuell INTEGER NOT NULL DEFAULT 0,
+    menue TEXT,
     geplant TEXT NOT NULL,
     gesendet TEXT,
     beendet TEXT,
@@ -139,6 +140,8 @@ class Speicher:
         with self._verbindung() as db:
             for befehl in filter(str.strip, SCHEMA.split(";")):
                 db.execute(befehl)
+            if "menue" not in [z[1] for z in db.execute("PRAGMA table_info(buchungen)")]:  # Datenbank aus einer früheren Version: gesendetes Menü nachrüsten
+                db.execute("ALTER TABLE buchungen ADD COLUMN menue TEXT")
             if "menues" not in [z[1] for z in db.execute("PRAGMA table_info(abruf_essen)")]:  # Datenbank aus einer früheren Version: Menüs je Tag nachrüsten
                 db.execute("ALTER TABLE abruf_essen ADD COLUMN menues TEXT")
             if "menue" not in [z[1] for z in db.execute("PRAGMA table_info(kinder)")]:  # Datenbank aus einer früheren Version: Standardmenü je Kind nachrüsten
@@ -367,24 +370,26 @@ class Speicher:
             zeile = db.execute("SELECT ergebnis FROM bestellanfragen WHERE anfrage_id = ?", (anfrage_id,)).fetchone()
         return json.loads(zeile[0]) if zeile else None
 
-    def buchung_planen(self, anfrage_id: str, aktion: str, zeilen: list[tuple[str, str, int | None]], jetzt: datetime,
+    def buchung_planen(self, anfrage_id: str, aktion: str, zeilen: list[tuple], jetzt: datetime,
                        konten: dict[str, str] | None = None) -> str | None:
         """Legt je Kind und Tag einen Eintrag "geplant" an (alles oder nichts). Gibt einen Grund zurück, wenn nichts geplant wurde:
         Für ein Kind und einen Tag ist noch eine andere Aktion offen. Dieselbe Kennung legt nie zweimal an (sie führt nie ein
-        zweites Mal aus)."""
+        zweites Mal aus). zeilen: (Kind, Datum, Preis) oder (Kind, Datum, Preis, Menü); das Menü bleibt gespeichert, damit das
+        spätere Nachlesen nur genau dieses Menü als Erfolg bestätigt."""
         zeit = jetzt.isoformat(timespec="seconds")
         with self.sperre, self._verbindung() as db:
             if db.execute("SELECT 1 FROM buchungen WHERE anfrage_id = ?", (anfrage_id,)).fetchone():
                 return "Diese Kennung wurde schon verwendet."
-            for kind, datum, _ in zeilen:
+            for kind, datum, *_ in zeilen:
                 offen = db.execute("SELECT 1 FROM buchungen WHERE kind = ? AND datum = ? AND zustand IN ('geplant', 'gesendet', 'unklar')",
                                    (kind, datum)).fetchone()
                 if offen:
                     return (f"Für {datum} ist noch eine Bestellung oder Abbestellung offen. Bitte zuerst warten, bis LunchLoop sie "
                             "bei MensaMax geklärt hat (Abruf), oder in MensaMax prüfen.")
-            for kind, datum, preis in zeilen:
-                db.execute("INSERT INTO buchungen (anfrage_id, kind, datum, aktion, preis_cent, zustand, konto, geplant) "
-                           "VALUES (?, ?, ?, ?, ?, 'geplant', ?, ?)", (anfrage_id, kind, datum, aktion, preis, (konten or {}).get(kind), zeit))
+            for kind, datum, preis, *menue in zeilen:
+                db.execute("INSERT INTO buchungen (anfrage_id, kind, datum, aktion, preis_cent, zustand, konto, menue, geplant) "
+                           "VALUES (?, ?, ?, ?, ?, 'geplant', ?, ?, ?)",
+                           (anfrage_id, kind, datum, aktion, preis, (konten or {}).get(kind), menue[0] if menue else None, zeit))
         return None
 
     def buchung_senden(self, anfrage_id: str, kind: str, datum: str, jetzt: datetime) -> None:
@@ -416,9 +421,9 @@ class Speicher:
         if nur_offen:
             bedingung.append("zustand IN ('geplant', 'gesendet', 'unklar')")
         with self._verbindung() as db:
-            zeilen = db.execute("SELECT anfrage_id, kind, datum, aktion, preis_cent, zustand, grund, konto, manuell, geplant, gesendet, beendet FROM buchungen"
+            zeilen = db.execute("SELECT anfrage_id, kind, datum, aktion, preis_cent, zustand, grund, konto, manuell, geplant, gesendet, beendet, menue FROM buchungen"
                                 + (" WHERE " + " AND ".join(bedingung) if bedingung else "") + " ORDER BY geplant, kind, datum", werte).fetchall()
-        felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet")
+        felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet", "menue")
         return [dict(zip(felder, z)) for z in zeilen]
 
     def letzte_auftraege(self, anzahl: int) -> list[tuple[str, str]]:

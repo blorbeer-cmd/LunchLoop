@@ -213,8 +213,10 @@ function tagSichtbar(t) { return t.datum >= heuteIso() && (t.gewaehlt || t.statu
    ohne Wahl gilt das Standardmenü des Kindes. Ein bestellter Tag zeigt das Menü, das MensaMax beim Lesen als bestellt meldet. */
 function gewaehltesMenue(kindId, t) {
   const name = zustand.menueTag[kindId + "|" + t.datum];
-  return name && t.status === "nicht_bestellt" ? (t.angebote || []).find((a) => a.menue === name) || null : null;
+  return name && (t.status === "nicht_bestellt" || t.status === "kein_angebot") ? (t.angebote || []).find((a) => a.menue === name) || null : null;
 }
+/* Fehlt das Standardmenü an einem Tag („Kein Angebot“), bietet MensaMax aber andere an, macht die Wahl eines davon den Tag bestellbar. */
+function statusEff(kindId, t) { return t.status === "kein_angebot" && gewaehltesMenue(kindId, t) ? "nicht_bestellt" : t.status; }
 function tagAnzeige(kindId, t) {
   const a = gewaehltesMenue(kindId, t);
   if (a) return {gericht: a.gericht || "", preis_cent: a.preis_cent, menue: a.menue};
@@ -224,13 +226,17 @@ function tagAnzeige(kindId, t) {
 function bestelltesMenue(kind, t) {
   return t.status === "bestellt" && t.bestellt_menue && t.bestellt_menue !== menueDe(kind.id) ? t.bestellt_menue : "";
 }
-function menueWaehlbar(kind, t) { return t.status === "nicht_bestellt" && (t.angebote || []).length > 1 && waehlbar(t, kind); }
+function menueWaehlbar(kind, t) {
+  if (!tagSichtbar(t) || t.frist_bestellen_vorbei) return false;
+  const n = (t.angebote || []).length;
+  return t.status === "kein_angebot" ? n > 0 : t.status === "nicht_bestellt" && n > 1;
+}
 function preiseMerken(kinder) {
   zustand.preise = zustand.preise || {};
   for (const k of kinder) for (const t of k.tage) {
     const s = k.id + "|" + t.datum;
     if (s in zustand.menueTag && !gewaehltesMenue(k.id, t)) delete zustand.menueTag[s];  // Tag bestellt, Menü nicht mehr angeboten oder Stand neu: die Wahl verfällt
-    zustand.preise[s] = {preis: tagAnzeige(k.id, t).preis_cent, status: t.status};
+    zustand.preise[s] = {preis: tagAnzeige(k.id, t).preis_cent, status: statusEff(k.id, t)};
   }
 }
 
@@ -253,9 +259,10 @@ function wocheSetzen(montag) {
 /* Anhaken lässt sich ein Tag nur, wenn eine Aktion möglich ist: bestellen (noch nicht bestellt) oder abbestellen (bestellt), jeweils vor Ablauf der Frist. */
 function waehlbar(t, kind) {
   if (!t || !tagSichtbar(t)) return false;
-  if (t.status === "nicht_bestellt") return !t.frist_bestellen_vorbei;
-  if (t.status === "bestellt") return !t.frist_abbestellen_vorbei;
-  return t.status === "unbekannt" && !!kind && zustand.auswahl.has(kind.id + "|" + t.datum);  // noch nicht gelesene Woche (Im Voraus): gewählte Tage lassen sich einzeln abwählen
+  const status = kind ? statusEff(kind.id, t) : t.status;
+  if (status === "nicht_bestellt") return !t.frist_bestellen_vorbei;
+  if (status === "bestellt") return !t.frist_abbestellen_vorbei;
+  return status === "unbekannt" && !!kind && zustand.auswahl.has(kind.id + "|" + t.datum);  // noch nicht gelesene Woche (Im Voraus): gewählte Tage lassen sich einzeln abwählen
 }
 function fristVorbei(t) { return (t.status === "nicht_bestellt" && t.frist_bestellen_vorbei) || (t.status === "bestellt" && t.frist_abbestellen_vorbei); }
 
@@ -320,16 +327,19 @@ function wochenKarte(kinder, montag) {
         const bestellt = bestelltesMenue(kind, t) ? el("span", {klasse: "menue-bestellt small", "data-menue-bestellt": schluessel}, "Menü: " + bestelltesMenue(kind, t)) : null;
         const kuerzel = el("span", {klasse: "kuerzel zellkind farbe-" + (i % 4), "aria-hidden": "true"}, kind.name.slice(0, 1).toUpperCase());
         if (!waehlbar(t, kind)) {
-          return el("td", {klasse: "zelle fest", "data-zeile": schluessel, "data-status": t.status}, el("div", {klasse: "tag-wahl"}, kuerzel, statusMarke(t.status),
+          const fest = el("td", {klasse: "zelle fest", "data-zeile": schluessel, "data-status": t.status, "data-angebote": JSON.stringify(t.angebote || [])}, el("div", {klasse: "tag-wahl"}, kuerzel, statusMarke(t.status),
             fristVorbei(t) ? el("span", {klasse: "frist small muted", title: "Die Frist der Kita ist vorbei"}, symbol("schloss"), "Frist vorbei") : null), gericht, bestellt);
+          if (menueWaehlbar(kind, t)) fest.append(menueWahlFeld(kind, t));  // „Kein Angebot“ im Standardmenü, aber andere Menüs: Wahl macht den Tag bestellbar
+          return fest;
         }
         const box = el("input", {type: "checkbox", id: "w-" + schluessel, checked: zustand.auswahl.has(schluessel),
           "aria-label": `${kind.name} ${datumKurz(datum)}` + (t.status === "bestellt" ? ", bestellt: zum Abbestellen wählen" : ""), onchange: (e) => {
             if (e.target.checked) { zustand.auswahl.add(schluessel); auswahlMerken(kind); } else zustand.auswahl.delete(schluessel);
             auswahlAktualisieren();
           }});
-        const zelle = el("td", {klasse: "zelle", "data-zeile": schluessel, "data-status": t.status}, el("label", {klasse: "tag-wahl"}, box, kuerzel, statusMarke(t.status)), gericht, bestellt);
-        if (menueWaehlbar(kind, t)) zelle.append(menueWahlFeld(kind, t, zelle, box));
+        const zelle = el("td", {klasse: "zelle", "data-zeile": schluessel, "data-status": statusEff(kind.id, t), "data-angebote": JSON.stringify(t.angebote || [])},
+          el("label", {klasse: "tag-wahl"}, box, kuerzel, statusMarke(statusEff(kind.id, t))), gericht, bestellt);
+        if (menueWaehlbar(kind, t)) zelle.append(menueWahlFeld(kind, t));
         return zelle;
       }));
   });
@@ -344,33 +354,41 @@ function wochenKarte(kinder, montag) {
       : el("p", {klasse: "muted tafel-leer"}, "Keine Kita-Tage mehr in dieser Woche."));
 }
 
-/* Menü dieses einen Tages wählen: eine Schaltfläche mit dem Menünamen öffnet das Fenster mit der Liste (Menü, Gericht, Preis). Die Wahl kreuzt den Tag an. */
-function menueWahlFeld(kind, t, zelle, box) {
-  const s = kind.id + "|" + t.datum;
-  const name = () => tagAnzeige(kind.id, t).menue || menueDe(kind.id) || "";
-  const beschriftung = () => `Menü für ${kind.name}, ${datumKurz(t.datum)} wählen, jetzt ${name()}`;
+/* Die Woche aus dem gemerkten Stand neu aufbauen (nach einer Menüwahl): Häkchen, Gerichte, Status und Preise folgen so immer der Wahl. */
+function wocheNeuZeichnen(fokus) {
+  const alt = $("#wochenkarte");
+  if (!alt || !zustand.uebersicht) return;
+  preiseMerken(zustand.uebersicht.kinder);
+  alt.replaceWith(wochenKarte(zustand.uebersicht.kinder, zustand.von));
+  auswahlAktualisieren();
+  if (document.body.classList.contains("ohneverbindung")) zeilenUnbekannt();  // Fehlerbanner aktiv: nie „Nicht bestellt“ aufbauen
+  if (fokus) document.querySelector(`[data-menue-wahl="${CSS.escape(fokus)}"]`)?.focus();
+}
+
+/* Menü dieses einen Tages wählen: eine Schaltfläche mit dem Menünamen öffnet das Fenster mit der Liste (Menü, Gericht, Preis). Die Wahl kreuzt den
+   Tag an. Das Fenster liest die Angebote beim Öffnen aus dem zuletzt gelesenen Stand, nicht aus dem Stand beim Aufbau der Zelle. */
+function menueWahlFeld(kind, t0) {
+  const s = kind.id + "|" + t0.datum;
+  const aktuell = () => (zustand.uebersicht?.kinder.find((k) => k.id === kind.id)?.tage.find((x) => x.datum === t0.datum)) || t0;
+  const name = () => tagAnzeige(kind.id, aktuell()).menue || (aktuell().status === "kein_angebot" ? "Menü wählen" : menueDe(kind.id) || "");
+  const beschriftung = () => `Menü für ${kind.name}, ${datumKurz(t0.datum)} wählen, jetzt ${name()}`;
   const waehlen = (menue) => {
-    if (menue === menueDe(kind.id)) delete zustand.menueTag[s]; else zustand.menueTag[s] = menue;
-    const a = tagAnzeige(kind.id, t);
-    zustand.preise[s] = {preis: a.preis_cent, status: t.status};
-    zelle.querySelector(".gericht").textContent = a.gericht;
-    zelle.querySelector(".preis").textContent = a.preis_cent != null ? " · " + euro(a.preis_cent) : "";
-    schalter.querySelector(".menue-name").textContent = name();
-    schalter.setAttribute("aria-label", beschriftung());
-    const tr = zelle.closest("tr");
-    if (tr.classList.contains("gleich")) { tr.classList.remove("gleich"); tr.querySelector(".gericht-zeile")?.remove(); }  // die Kinder essen nicht mehr dasselbe
-    if (menue !== menueDe(kind.id)) { zustand.auswahl.add(s); auswahlMerken(kind); box.checked = true; }  // eine Menüwahl meint: genau diesen Tag bestellen
+    const t = aktuell();
+    if (menue === menueDe(kind.id) && t.status !== "kein_angebot") delete zustand.menueTag[s]; else zustand.menueTag[s] = menue;
+    if (menue !== menueDe(kind.id) || t.status === "kein_angebot") { zustand.auswahl.add(s); auswahlMerken(kind); }  // eine Menüwahl meint: genau diesen Tag bestellen
     $("#fenster").close();
-    auswahlAktualisieren();
-    schalter.focus();
+    wocheNeuZeichnen(s);
   };
-  const oeffnen = () => fensterOeffnen(`Menü für ${kind.name}, ${datumKurz(t.datum)}`,
-    el("fieldset", {klasse: "menue-liste"}, el("legend", {klasse: "nur-vorlesen"}, `Menü für ${kind.name}, ${datumKurz(t.datum)}`),
-      t.angebote.map((a) => el("label", {klasse: "menue-option"},
-        el("input", {type: "radio", name: "menue-wahl", value: a.menue, checked: a.menue === name(), onchange: () => waehlen(a.menue)}),
-        el("span", {}, el("strong", {}, a.menue), el("span", {klasse: "muted small menue-gericht"}, [a.gericht || "", a.preis_cent != null ? euro(a.preis_cent) : ""].filter(Boolean).join(" · "))))) ),
-    el("p", {klasse: "muted small"}, "Gilt nur für diesen Tag. Das Standardmenü ändert sich nicht."),
-    el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen"));
+  const oeffnen = () => {
+    const t = aktuell();
+    fensterOeffnen(`Menü für ${kind.name}, ${datumKurz(t.datum)}`,
+      el("fieldset", {klasse: "menue-liste"}, el("legend", {klasse: "nur-vorlesen"}, `Menü für ${kind.name}, ${datumKurz(t.datum)}`),
+        (t.angebote || []).map((a) => el("label", {klasse: "menue-option"},
+          el("input", {type: "radio", name: "menue-wahl", value: a.menue, checked: a.menue === (tagAnzeige(kind.id, t).menue || (t.status === "kein_angebot" ? null : menueDe(kind.id))), onchange: () => waehlen(a.menue)}),
+          el("span", {}, el("strong", {}, a.menue), el("span", {klasse: "muted small menue-gericht"}, [a.gericht || "", a.preis_cent != null ? euro(a.preis_cent) : ""].filter(Boolean).join(" · ")))))),
+      el("p", {klasse: "muted small"}, "Gilt nur für diesen Tag. Das Standardmenü ändert sich nicht."),
+      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen"));
+  };
   const schalter = el("button", {klasse: "menue-chip", type: "button", "aria-haspopup": "dialog", "data-menue-wahl": s,
     "aria-label": beschriftung(), title: "Menü nur für diesen Tag wählen", onclick: oeffnen},
     el("span", {klasse: "menue-name"}, name()), symbol("runter"));
@@ -533,8 +551,9 @@ async function statusZeilenAktualisieren() {
       if (!sichtbar) zustand.auswahl.delete(kind.id + "|" + t.datum);  // ein nicht mehr wählbarer Tag bleibt nicht in der Auswahl
       if (!zeile) continue;
       if (!!zeile.querySelector("input") !== waehlbar(t, kind)) { abweichung = true; zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
-      statusSetzen(zeile.querySelector(".status"), t.status);
-      zeile.dataset.status = t.status;
+      if ((zeile.dataset.angebote || "[]") !== JSON.stringify(t.angebote || [])) abweichung = true;  // andere Menüs oder Preise: Zelle samt Menüwahl neu aufbauen
+      statusSetzen(zeile.querySelector(".status"), statusEff(kind.id, t));
+      zeile.dataset.status = statusEff(kind.id, t);
       if (!!zeile.querySelector(".menue-chip") !== menueWaehlbar(kind, t) || (zeile.querySelector("[data-menue-bestellt]")?.textContent ?? "") !== (bestelltesMenue(kind, t) ? "Menü: " + bestelltesMenue(kind, t) : "")) abweichung = true;  // Menüangebot oder bestelltes Menü hat sich geändert: Zelle neu aufbauen
       const anzeige = tagAnzeige(kind.id, t);
       const gericht = anzeige.gericht, preis = anzeige.preis_cent != null ? " · " + euro(anzeige.preis_cent) : "";

@@ -346,6 +346,21 @@ class MenueJeTag(DienstBasis):
         self.assertEqual(self.anbieter.menue_gesendet[("anna", MONTAG)], "Allergikeressen")
         self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
 
+    def test_tag_ohne_standardmenue_bietet_die_anderen_menues_zur_wahl_an(self):
+        self.anbieter.ohne_standard = {MONTAG}
+        self.abrufen()
+        je_kind = {k["id"]: {t["datum"]: t for t in k["tage"]} for k in self.dienst.uebersicht(MONTAG)["kinder"]}
+        montag = je_kind["anna"]["2026-12-07"]
+        self.assertEqual(montag["status"], "kein_angebot")
+        self.assertEqual({a["menue"] for a in montag["angebote"]}, {"Vegetarische Alternative", "Allergikeressen"})
+        # Ohne Wahl lässt sich der Tag nicht bestellen, mit Wahl eines angebotenen Menüs schon.
+        tage = self.vorschau_tage(("anna", MONTAG), aktion="bestellen")
+        self.assertEqual(tage[("anna", "2026-12-07")]["art"], "pruefen")
+        status, antwort = self.bestellen(("anna", MONTAG, "Allergikeressen"))
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(self.anbieter.menue_gesendet, {("anna", MONTAG): "Allergikeressen"})
+        self.assertEqual(antwort["summe_cent"], 420)
+
     def test_ein_anderes_bestelltes_menue_wird_nicht_ueberbestellt(self):
         self.anbieter.bestellt, self.anbieter.bestellt_menue = {("anna", MONTAG)}, {("anna", MONTAG): "Allergikeressen"}
         self.abrufen()
