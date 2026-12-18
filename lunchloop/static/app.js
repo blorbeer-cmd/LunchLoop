@@ -976,6 +976,7 @@ function auswahlAktualisieren() {
     beides: [`${nb} bestellen · ${na} abbestellen${preisText} …`, `${nb} + ${na} …`, nb && na],
   }[modus];
   haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
+  haupt.dataset.modus = modus;  // die Beschriftung für „beides“ wird in mittleren Fensterbreiten gekürzt (app.css)
   haupt.disabled = !anzahl;
   haupt.setAttribute("aria-label", lang);
   $("#aktion-menue").disabled = false;
