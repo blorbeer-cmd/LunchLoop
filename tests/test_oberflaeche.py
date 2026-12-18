@@ -853,6 +853,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name="Ben: Tage der KW 51 wählen oder abwählen").click()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         # Ein Tag, an dem nichts zu tun ist (hinter dem lesbaren Bereich: Stand unbekannt), lässt sich nicht wählen.
+        seite.evaluate("async () => { zustand.status.abrufbar_bis = '2026-12-07'; await neuLaden(); }")  # MensaMax zeigt weiter entfernte Wochen noch nicht
         starr = seite.locator('[data-quadrat="anna|2027-02-15"]')
         self.assertEqual(starr.get_attribute("aria-disabled"), "true")
         starr.dispatch_event("click")  # auch ein erzwungener Klick ändert nichts
@@ -967,7 +968,8 @@ class Oberflaeche(unittest.TestCase):
         # Jede neu gebaute Aufgabenliste (auch die der nächsten Aktualisierung) erzeugt „Jetzt nachsehen“ schon gesperrt.
         self.assertTrue(seite.evaluate("""() => {
             const u = structuredClone(zustand.uebersicht);
-            u.kinder[0].tage.find((t) => tagSichtbar(t) && t.status === 'nicht_bestellt' && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von)).status = 'unbekannt';
+            const t = u.kinder[0].tage.find((x) => tagSichtbar(x) && x.status === 'nicht_bestellt' && x.datum >= zustand.von && x.datum <= bereichBis(zustand.von));
+            t.status = 'unbekannt'; t.frist_bestellen_vorbei = true;  // ein lesbarer, ungelesener Tag ist keine Aufgabe mehr (er wird beim Bestellen gelesen); nach Fristende schon
             return aufgabenListe(u).querySelector('[data-abrufen]').disabled;
         }"""))
         seite.unroute_all(behavior="ignoreErrors")
@@ -1617,6 +1619,7 @@ class Oberflaeche(unittest.TestCase):
         knopf.click()
         self.assertEqual(knopf.get_attribute("aria-pressed"), "false")
         # Eine Woche ohne wählbaren Tag (MensaMax zeigt sie nicht): gesperrt, nicht nur ohne Wirkung.
+        seite.evaluate("async () => { zustand.status.abrufbar_bis = '2026-12-07'; await neuLaden(); }")  # MensaMax zeigt weiter entfernte Wochen noch nicht
         ungelesen = seite.locator('[data-woche="2027-02-15"][data-kind="ben"]')
         self.assertEqual(ungelesen.get_attribute("aria-disabled"), "true")
         self.assertEqual(ungelesen.get_attribute("aria-pressed"), "false")
@@ -1938,8 +1941,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("kann den Stand gerade nicht laden").wait_for()
         seite.get_by_role("link", name="Meldungen").click()
         seite.get_by_role("link", name="Essen").click()
-        seite.locator('[data-zeile="anna|2026-12-07"] .status').wait_for()
-        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
+        expect(seite.locator('[data-zeile="anna|2026-12-07"] .status')).to_have_text("Stand unbekannt")  # wartet, bis die Ansicht neu gezeichnet ist (die alte Zeile kann kurz noch stehen)
 
     def test_kalender_behaelt_beginn_und_ende_beim_blaettern_und_uebernimmt_nichts_ohne_ende(self):
         self.kinder_anlegen()
@@ -2523,9 +2525,9 @@ class Oberflaeche(unittest.TestCase):
         seite.unroute("**/api/uebersicht*")
         seite.locator("tr.wochenzeile").first.wait_for()
         self.assertFalse(seite.locator("#aktion").is_disabled())
-        self.assertIn("10 offene bestellen", seite.locator("#aktion").get_attribute("aria-label"))
+        self.assertIn("10 bestellen und 10 nach dem Lesen bestellen", seite.locator("#aktion").get_attribute("aria-label"))  # die zweite Woche ist noch nicht gelesen
         seite.locator("#aktion").click()
-        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 10)  # nach dem Laden gilt die Beschriftung wieder
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 20)  # nach dem Laden gilt die Beschriftung wieder
 
     def test_lokales_neuzeichnen_behaelt_den_unbekannten_stand(self):
         self.kinder_anlegen()
@@ -2606,6 +2608,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7)])
         seite = self.seite("pc")
+        seite.evaluate("async () => { zustand.status.abrufbar_bis = '2026-12-07'; await neuLaden(); }")  # MensaMax zeigt weiter entfernte Wochen noch nicht
         tabindex = "(k) => k.map((x) => [x.getAttribute('aria-disabled'), x.tabIndex])"
         for auswahl in ("button.sq", "button.wochenwahl"):
             zustaende = seite.locator(auswahl).evaluate_all(tabindex)
@@ -2731,12 +2734,16 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc", woche=None)
         seite.get_by_role("radio", name="12 Wochen", exact=True).check()
         seite.locator("tr.wochenzeile").first.wait_for()
+        self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)  # ungelesene, aber lesbare Wochen sind keine Aufgabe: sie werden beim Bestellen gelesen
         self.offene_waehlen(seite)
         gewaehlt = seite.evaluate("[...zustand.auswahl]")
         self.assertTrue(gewaehlt)
-        self.assertTrue(all(tag <= "2026-12-11" for tag in (g.split("|")[1] for g in gewaehlt)))  # ungelesene Wochen werden nie gewählt
+        self.assertTrue(all(tag <= "2026-12-11" for tag in (g.split("|")[1] for g in gewaehlt)))  # ungelesene Wochen wählt „offene“ nie
         self.assertEqual(seite.locator('[data-quadrat="anna|2027-01-18"]').get_attribute("title").split(": ")[1], "Stand unbekannt")
-        expect(seite.locator(".aufgaben")).to_contain_text("Stand unbekannt")  # eine Aufgabe nennt sie, mit „Jetzt nachsehen“
+        seite.get_by_label("Alle angezeigten Tage wählen").check()  # alle Tage wählen, auch die noch nicht gelesenen
+        gewaehlt = seite.evaluate("[...zustand.auswahl]")
+        self.assertIn("anna|2027-01-18", gewaehlt)
+        self.assertIn("anna|2026-12-07", gewaehlt)
 
     def test_aufgabe_stand_unbekannt_zaehlt_nur_den_angezeigten_zeitraum_und_abrufbare_wochen(self):
         self.kinder_anlegen()
@@ -2744,11 +2751,11 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)  # ungelesene Wochen weiter vorn sind keine Aufgabe dieser Ansicht
         seite.get_by_role("button", name="Eine Woche weiter").click()
         seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
-        expect(seite.locator(".aufgaben")).to_contain_text("Stand unbekannt")  # die angezeigte, ungelesene Woche schon
+        self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)  # die angezeigte, ungelesene Woche ist lesbar: keine Aufgabe, der Stand wird beim Bestellen gelesen
         seite.evaluate("zustand.status.abrufbar_bis = '2026-12-07'; neuLaden()")  # hinter der Grenze von MensaMax: nur ein Hinweis ohne „Jetzt nachsehen“
         seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
-        expect(seite.locator(".aufgaben")).to_contain_text("10 Tage mit Stand unbekannt")  # Bastian: die Karte soll auch in weiter entfernten Wochen erscheinen
-        expect(seite.locator(".aufgaben")).to_contain_text("lesbar ab")
+        expect(seite.locator(".aufgaben")).to_contain_text("10 Tage noch nicht bestellbar")  # Bastian: die Karte soll auch in weiter entfernten Wochen erscheinen
+        expect(seite.locator(".aufgaben")).to_contain_text("bestellbar ab")
         self.assertEqual(seite.locator(".aufgaben").get_by_role("button", name="Jetzt nachsehen").count(), 0)
 
     def test_vom_portal_nicht_angebotene_woche_ist_keine_aufgabe_ein_abruffehler_schon(self):
@@ -2760,13 +2767,15 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")  # Woche 07.12.
         seite.get_by_role("button", name="Eine Woche weiter").click()
         seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
-        expect(seite.locator(".aufgaben")).to_contain_text("Stand unbekannt")  # nur ein Hinweis …
+        expect(seite.locator(".aufgaben")).to_contain_text("noch nicht bestellbar")  # nur ein Hinweis …
         self.assertEqual(seite.locator(".aufgaben").get_by_role("button", name="Jetzt nachsehen").count(), 0)  # … ohne vergebliches „Jetzt nachsehen“
-        self.assertEqual(seite.locator('[data-quadrat="anna|2026-12-14"]').get_attribute("title").split(": ")[1], "Stand unbekannt")  # … der Stand bleibt unbekannt
-        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."  # ein gewöhnlicher Abruffehler bleibt eine Aufgabe
+        self.assertEqual(seite.locator('[data-quadrat="anna|2026-12-14"]').get_attribute("title").split(": ")[1], "Noch nicht bestellbar")  # … der Tag ist nicht unbekannt, sondern nicht bestellbar
+        self.assertEqual(seite.locator('[id="w-anna|2026-12-14"]').count(), 0)  # … und die Tage lassen sich nicht wählen: ein Lesen bliebe vergeblich
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."  # ein gewöhnlicher Abruffehler ist dagegen wieder lesbar: kein Hinweis, die Tage sind wählbar
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [woche])
         seite.evaluate("neuLaden()")
-        expect(seite.locator(".aufgaben")).to_contain_text("Stand unbekannt")
+        seite.locator('[id="w-anna|2026-12-14"]').wait_for()
+        self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)
 
     def test_meldung_des_kerns_und_erkennung_der_nicht_angebotenen_woche_stimmen_ueberein(self):
         import inspect
@@ -2776,14 +2785,255 @@ class Oberflaeche(unittest.TestCase):
         # Review PR #19: Bei einem eigenen Zeitraum zählen die Grenzen des Zeitraums, nicht die ganzen Wochen.
         self.kinder_anlegen()
         seite = self.seite("pc", woche=MONTAG + timedelta(days=7))  # Woche 14.12.: nicht gelesen, alle Tage „Stand unbekannt“
-        expect(seite.locator(".aufgaben")).to_contain_text("Stand unbekannt")
+        seite.evaluate("async () => { zustand.status.abrufbar_bis = '2026-12-07'; await neuLaden(); }")  # MensaMax zeigt weiter entfernte Wochen noch nicht
+        expect(seite.locator(".aufgaben .aufgabe-text").first).to_contain_text("10 Tage noch nicht bestellbar")  # die ganze Woche
         self.eigener_zeitraum(seite, "2026-12-16", "2026-12-16")  # nur der Mittwoch
-        aufgabe = seite.locator(".aufgaben .aufgabe-text")
-        expect(aufgabe.first).to_contain_text("2 Tage mit Stand unbekannt")  # Anna und Ben, nur am Mittwoch
-        text = aufgabe.first.inner_text()
-        self.assertIn("16.12.", text)
-        for anderer in ("14.12.", "15.12.", "17.12.", "18.12."):
-            self.assertNotIn(anderer, text)
+        seite.evaluate("async () => { zustand.status.abrufbar_bis = '2026-12-07'; await neuLaden(); }")
+        expect(seite.locator(".aufgaben .aufgabe-text").first).to_contain_text("2 Tage noch nicht bestellbar")  # Anna und Ben, nur am Mittwoch
+
+    # --- Ungelesene Tage direkt bestellen: erst lesen, dann bestellen (Weg 2) ------------------------------------------------------------
+
+    def ungelesene_woche(self):
+        """Öffnet die Woche ab 14.12.: Sie ist noch nicht gelesen, alle Tage stehen auf „Stand unbekannt“, MensaMax zeigt sie aber."""
+        self.kinder_anlegen()
+        seite = self.seite("pc", woche=MONTAG + timedelta(days=7))
+        seite.locator('[id="w-anna|2026-12-14"]').wait_for()
+        return seite
+
+    def test_ungelesene_tage_sind_waehlbar_und_zaehlen_als_dritte_zahl_je_kind(self):
+        seite = self.ungelesene_woche()
+        self.assertEqual(seite.locator(".aufgaben:visible").count(), 0)  # keine Aufgabe „Jetzt nachsehen“: gelesen wird beim Bestellen
+        expect(seite.locator("#aktion .lang")).to_have_text("10 offene bestellen …")
+        self.assertIn("10 nach dem Lesen bestellen", seite.locator("#aktion").get_attribute("aria-label"))
+        kind = seite.locator("#auswahlsumme .je-kind").first
+        self.assertEqual(kind.get_attribute("title"), "Anna: 0 zu bestellen, 0 abzubestellen, 5 nach dem Lesen zu bestellen")
+        self.assertIn("5 ?", kind.inner_text())
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.get_by_text("1 gewählt").wait_for()
+        expect(seite.locator("#aktion .lang")).to_have_text("1 bestellen …")
+        self.assertEqual(seite.locator("#auswahlsumme .je-kind").first.get_attribute("title"), "Anna: 0 zu bestellen, 0 abzubestellen, 1 nach dem Lesen zu bestellen")
+        self.assertIn("1 nach dem Lesen bestellen", seite.locator("#aktion").get_attribute("aria-label"))
+        # Mit gelesenen und ungelesenen Tagen steht „sicher + nach dem Lesen“ im Knopf, Preise erst nach dem Lesen.
+        seite = self.seite("pc")  # Woche 07.12. (gelesen) und 14.12. (ungelesen)
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-anna|2026-12-14"]').wait_for()
+        expect(seite.locator("#aktion .lang")).to_have_text("10 + 10 offene bestellen …")
+        self.assertIn("10 bestellen und 10 nach dem Lesen bestellen", seite.locator("#aktion").get_attribute("aria-label"))
+        self.assertIn("5 / 0 / 5 ?", seite.locator("#auswahlsumme .je-kind").first.inner_text())
+
+    def test_ungelesener_gewaehlter_tag_ausserhalb_des_geladenen_fensters_bleibt_bestellbar(self):
+        seite = self.ungelesene_woche()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.evaluate("wocheSetzen('2027-03-01')")  # weit weg: der gewählte Tag liegt nicht mehr im geladenen Zwölf-Wochen-Fenster
+        seite.wait_for_function("() => zustand.von === '2027-03-01' && zustand.laedt !== true")
+        self.assertIsNone(seite.evaluate("tagZu('anna|2026-12-14')"))
+        expect(seite.locator("#aktion")).to_be_enabled()  # ohne die Merkung wäre „Bestellen“ gesperrt
+        self.assertIn("1 nach dem Lesen bestellen", seite.locator("#aktion").get_attribute("aria-label"))
+        seite.locator("#aktion").click()
+        seite.locator('#lesen-tabelle [data-lesen="anna|2026-12-14"]').wait_for()  # die Vorschau nennt den Tag zum Lesen und Bestellen
+        self.assertEqual(self.anbieter.gesendet, [])
+        seite.locator("#bestaetigen").click()  # und nach dem Lesen wird er auch wirklich bestellt, obwohl er außerhalb des geladenen Fensters liegt
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual([(k, d.isoformat()) for k, d, a_ in self.anbieter.gesendet], [("anna", "2026-12-14")])
+
+    def test_ausserhalb_des_fensters_gelesener_tag_der_schon_bestellt_ist_nennt_den_grund(self):
+        self.anbieter.bestellt = {("anna", MONTAG + timedelta(days=7))}  # erst das Lesen zeigt es
+        seite = self.ungelesene_woche()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator('[id="w-anna|2026-12-15"]').check()
+        seite.evaluate("wocheSetzen('2027-03-01')")  # beide Tage liegen nun außerhalb des geladenen Zwölf-Wochen-Fensters
+        seite.wait_for_function("() => zustand.von === '2027-03-01' && zustand.laedt !== true")
+        self.assertIsNone(seite.evaluate("tagZu('anna|2026-12-14')"))
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual([(k, d.isoformat()) for k, d, a_ in self.anbieter.gesendet], [("anna", "2026-12-15")])
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: schon bestellt")  # nicht „MensaMax zeigt den Tag nicht“
+
+    def test_abbestellen_und_beides_nehmen_nie_ungelesene_tage(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-anna|2026-12-14"]').wait_for()
+        for schluessel in ("anna|2026-12-07", "ben|2026-12-08", "anna|2026-12-14"):
+            seite.locator(f'[id="w-{schluessel}"]').check()
+        seite.get_by_text("3 gewählt").wait_for()
+        self.assertIn("ohne 1 ungelesene", seite.locator("#modus-beides").get_attribute("aria-label"))
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.locator("#vorschau-abbestellen").wait_for()
+        self.assertEqual(seite.locator("#lesen-tabelle").count(), 0)  # der ungelesene Tag steht in keinem Teil
+        self.assertNotIn("14.12.", seite.locator("#fenster").inner_text())
+
+    def test_ungelesene_tage_werden_beim_bestellen_gelesen_und_danach_bestellt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-anna|2026-12-14"]').wait_for()
+        for schluessel in ("anna|2026-12-08", "anna|2026-12-14", "ben|2026-12-14"):
+            seite.locator(f'[id="w-{schluessel}"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#lesen-hinweis").wait_for()
+        expect(seite.locator("#lesen-hinweis")).to_contain_text("1 Essen sicher: 3,80 €. 2 Tage werden erst beim Bestellen gelesen.")
+        expect(seite.locator("#vorschau-sicher")).to_have_text("Sicher (1 Tag)")
+        expect(seite.locator("#vorschau-lesen")).to_have_text("Erst lesen, dann bestellen (2 Tage)")
+        expect(seite.locator("#lesen-tabelle")).to_contain_text("Preis nach dem Lesen")
+        expect(seite.locator("#bestaetigen")).to_have_text("1 bestellen + 2 lesen und bestellen")
+        self.assertEqual(self.anbieter.gesendet, [])  # die Vorschau sendet nichts
+        gelesen = len(self.anbieter.lesen_aufrufe)  # die Vorschau liest nichts
+        seite.locator("#bestaetigen").click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual(sorted((k, d.isoformat()) for k, d, a in self.anbieter.gesendet), [("anna", "2026-12-08"), ("anna", "2026-12-14"), ("ben", "2026-12-14")])
+        self.assertTrue(all(a == "bestellen" for _, _, a in self.anbieter.gesendet))
+        self.assertEqual(len(self.anbieter.lesen_aufrufe), gelesen + 1)
+        self.assertEqual([w.isoformat() for w in self.anbieter.lesen_aufrufe[-1]], ["2026-12-14"])  # nur die Woche des ungelesenen Tages
+        expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
+        expect(seite.locator("#fenster")).to_contain_text("Summe: 11,40 €")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+
+    def test_gelesener_tag_der_schon_bestellt_ist_wird_nicht_bestellt_und_im_ergebnis_genannt(self):
+        self.anbieter.bestellt = {("anna", MONTAG + timedelta(days=7))}  # erst das Lesen zeigt es
+        seite = self.ungelesene_woche()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator('[id="w-anna|2026-12-15"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual([(k, d.isoformat()) for k, d, a in self.anbieter.gesendet], [("anna", "2026-12-15")])  # der bestellte Tag wird nie erneut gesendet
+        expect(seite.locator("#fenster")).to_contain_text("Nicht bestellt")
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: schon bestellt")
+
+    def test_ist_nach_dem_lesen_nichts_zu_bestellen_wird_nichts_gesendet(self):
+        seite = self.ungelesene_woche()
+        self.anbieter.bestellt = {("anna", MONTAG + timedelta(days=7)), ("anna", MONTAG + timedelta(days=8))}
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator('[id="w-anna|2026-12-15"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        seite.locator("#lesen-nichts").wait_for()
+        expect(seite.locator("#fenster")).to_contain_text("Nach dem Lesen ist kein Tag zu bestellen. Es wurde nichts gesendet.")
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: schon bestellt")
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+
+    def test_tage_hinter_der_grenze_von_mensamax_heissen_noch_nicht_bestellbar_nicht_unbekannt(self):
+        seite = self.ungelesene_woche()
+        seite.evaluate("async () => { zustand.status.abrufbar_bis = '2026-12-07'; await neuLaden(); }")  # MensaMax zeigt die Woche ab 14.12. noch nicht
+        zeile = seite.locator('[data-zeile="anna|2026-12-14"]')
+        expect(zeile.locator(".status")).to_have_text("Noch nicht bestellbar")
+        self.assertEqual(seite.locator('[id="w-anna|2026-12-14"]').count(), 0)  # nicht ankreuzbar
+        self.assertEqual(seite.locator('[data-quadrat="anna|2026-12-14"]').get_attribute("title").split(": ")[1], "Noch nicht bestellbar")
+        self.assertNotIn("Stand unbekannt", seite.locator('[data-montag="2026-12-14"]').get_attribute("aria-label"))
+        self.assertIn("Noch nicht bestellbar 5", seite.locator('[data-montag="2026-12-14"]').get_attribute("aria-label"))
+        expect(seite.locator(".legende")).to_contain_text("Noch nicht bestellbar")
+        expect(seite.locator("#auswahlsumme")).to_have_text("Noch nicht bestellbar")  # nicht „Kein Angebot“, nicht „unbekannt“
+        expect(seite.locator("#aktion")).to_be_disabled()
+
+    def test_scheitert_das_lesen_wird_nichts_gesendet(self):
+        seite = self.ungelesene_woche()
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#lesen-status")).to_contain_text("Es wurde nichts gesendet.")
+        expect(seite.locator("#bestaetigen")).to_be_disabled()
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertTrue(seite.evaluate("zustand.auswahl.has('anna|2026-12-14')"))  # die Auswahl bleibt
+
+    def test_wird_das_fenster_waehrend_des_lesens_geschlossen_wird_nichts_gesendet(self):
+        seite = self.ungelesene_woche()
+        gehalten, anfragen = [], []
+        def abruf_halten(route):
+            if route.request.method == "GET":
+                gehalten.append(route)
+            else:
+                route.continue_()
+        seite.route("**/api/abruf", abruf_halten)
+        seite.on("request", lambda r: anfragen.append(r.url) if r.url.endswith("/api/bestellen") else None)
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        seite.wait_for_function("() => zustand.abrufLokal === true")
+        self.warten_auf(seite, gehalten)  # die erste Statusabfrage des Lesens hängt
+        seite.evaluate("document.getElementById('fenster').close()")
+        for route in gehalten:
+            route.continue_()
+        seite.wait_for_function("() => zustand.abrufLokal === false")
+        seite.wait_for_timeout(1500)  # es gibt kein Ereignis für „es wird nichts gesendet“: ohne die Prüfung ginge Vorschau und Auftrag in dieser Zeit raus
+        seite.unroute("**/api/abruf")
+        self.assertEqual(anfragen, [])
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_wird_das_fenster_waehrend_der_neuen_vorschau_nach_dem_lesen_geschlossen_wird_nichts_gesendet(self):
+        seite = self.ungelesene_woche()
+        gehalten, anfragen = [], []
+        def vorschau_halten(route):
+            gehalten.append(route)  # die Vorschau nach dem Lesen hängt
+        seite.route("**/api/vorschau", vorschau_halten)
+        seite.on("request", lambda r: anfragen.append(r.url) if r.url.endswith("/api/bestellen") else None)
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        self.warten_auf(seite, gehalten)
+        seite.evaluate("document.getElementById('fenster').close()")  # Abbrechen, Kreuz und Escape schließen nur das Fenster
+        gehalten[0].continue_()
+        seite.wait_for_timeout(1500)  # es gibt kein Ereignis für „es wird nichts gesendet“: ohne die Prüfung ginge der Auftrag in dieser Zeit raus
+        seite.unroute("**/api/vorschau")
+        self.assertEqual(anfragen, [])
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # und es erscheint kein neues Fenster
+
+    def test_weicht_der_stand_der_sicheren_tage_nach_dem_lesen_ab_kommt_zuerst_eine_neue_vorschau(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-anna|2026-12-14"]').wait_for()
+        vorschauen = []
+        def vorschau_ändern(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            vorschauen.append(1)
+            if len(vorschauen) > 1:  # die zweite Vorschau (nach dem Lesen): der Preis des sicheren Tages ist anders
+                for k in daten["kinder"]:
+                    for t in k["tage"]:
+                        if t["datum"] == "2026-12-08":
+                            t["preis_cent"] += 20
+            route.fulfill(response=antwort, json=daten)
+        seite.route("**/api/vorschau", vorschau_ändern)
+        seite.locator('[id="w-anna|2026-12-08"]').check()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        seite.locator("#lesen-geaendert").wait_for()
+        expect(seite.locator("#lesen-geaendert")).to_contain_text("Es wurde noch nichts gesendet")
+        self.assertEqual(self.anbieter.gesendet, [])
+        expect(seite.locator("#bestaetigen")).to_contain_text("2 Essen bestellen")  # die neue Vorschau mit Preisen will bestätigt werden
+
+    def test_kommt_nach_dem_lesen_ein_bereits_gelesener_tag_neu_hinzu_kommt_zuerst_eine_neue_vorschau(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-anna|2026-12-14"]').wait_for()
+        vorschauen = []
+        def vorschau_aendern(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            vorschauen.append(1)
+            if len(vorschauen) == 1:  # die erste Vorschau nimmt den gelesenen Tag nicht auf (etwa wegen eines fehlenden Preises), die zweite schon
+                for k in daten["kinder"]:
+                    for t in k["tage"]:
+                        if t["datum"] == "2026-12-08":
+                            t["art"] = "pruefen"
+            route.fulfill(response=antwort, json=daten)
+        seite.route("**/api/vorschau", vorschau_aendern)
+        seite.locator('[id="w-anna|2026-12-08"]').check()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        seite.locator("#lesen-geaendert").wait_for()  # der zuvor ausgeschlossene Tag wird nie ohne neue Bestätigung mitbestellt
+        self.assertEqual(self.anbieter.gesendet, [])
+        expect(seite.locator("#bestaetigen")).to_contain_text("2 Essen bestellen")
 
     def test_eigener_zeitraum_blendet_tage_ausserhalb_aus_und_blaettern_beendet_ihn(self):
         self.kinder_anlegen()

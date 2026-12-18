@@ -57,7 +57,9 @@ Daraus folgen diese Grenzen:
   eigener Zeitraum im Kalender) und Wochentage wählen, Vorschau mit Kind, Tagen und Summe, dann ausführen.
   Danach liest die App neu und bestätigt jeden Tag einzeln. Abruf und Automatik lesen bis zu
   zwölf Wochen nach der laufenden Woche; Tage, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“
-  und nicht bestellbar, nie werden sie geraten oder bestellt.
+  und nicht bestellbar, nie werden sie geraten oder bestellt. Tage, die MensaMax zeigt, die LunchLoop aber noch nicht gelesen hat,
+  lassen sich direkt bestellen: Beim Bestätigen liest die App zuerst genau diese Wochen und bestellt nur, was MensaMax dann als offen
+  zeigt; weicht etwas von der Vorschau ab, kommt zuerst eine neue Vorschau mit den Preisen.
 - **Automatik:** Einmal pro Woche die Woche in X Wochen bestellen (1 bis 12), je Kind feste
   Wochentage, Preisgrenze je Essen, Ausnahmetage wie Urlaub. Standardmäßig aus.
 - **Meldungen:** Windows-Benachrichtigung nach jeder Automatik, bei Fehlern, bei geänderter
