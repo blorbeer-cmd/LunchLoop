@@ -181,7 +181,7 @@ function fensterOeffnen(titel, ...inhalt) {
 /* Oben eine Woche als Tafel (Tage als Zeilen, Kinder als Spalten), darunter die Übersicht der nächsten Wochen und der Weg zum Bestellen
    im Voraus. Die Leiste unten bestellt oder bestellt ab und führt immer zuerst zur Vorschau. */
 const SYMBOLE = {
-  schloss: "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3", schliessen: "M6 6l12 12M18 6L6 18",
+  schloss: "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3", schliessen: "M6 6l12 12M18 6L6 18", ausserhalb: "M14 4h6v6M20 4l-8 8M10 6H5v13h13v-5",
   zurueck: "M15 6l-6 6 6 6", weiter: "M9 6l6 6-6 6", abrufen: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
   kalender: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", haken: "M5 12.5l4.5 4.5L19 7.5", frage: "M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01",
   kreis: "M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14", strich: "M7 12h10", essen: "M4 3v7a3 3 0 0 0 6 0V3M7 3v18M17 3c-2 2-3 4-3 7s1 3 3 3v8",
@@ -283,7 +283,7 @@ function zeitraumLaedt() {
   zustand.laedt = true;
   abrufSperreAnwenden();  // auch die Abrufknöpfe warten: sie würden sonst eine andere Woche lesen, als noch angezeigt wird
   for (const id of ["bestellen", "abbestellen"]) { const k = document.getElementById(id); if (k) k.disabled = true; }
-  sammelnSperren(true);  // auch „Alle offenen/bestellten“ und die Gruppenkästchen warten auf den neuen Zeitraum
+  sammelnSperren(true);  // auch die Gruppenkästchen warten auf den neuen Zeitraum
 }
 function wocheSetzen(montag) {
   zeitraumLaedt();
@@ -393,21 +393,6 @@ function gruppeAnzeigen(kasten) {
   kasten.checked = zellen.length > 0 && gewaehlt === zellen.length;
   kasten.indeterminate = gewaehlt > 0 && gewaehlt < zellen.length;
 }
-/* „Alle offenen“ / „Alle bestellten“: zählt die angezeigten, wählbaren Tage der gewählten Kinder mit diesem Status zur Auswahl. */
-function statusWaehlen(status) {
-  if (zustand.unbekannt || zustand.laedt) return;  // „Alle offenen/bestellten“ nie aus altem Stand: erst nach erfolgreichem Abgleich
-  for (const z of zellenImBereich(() => true)) {
-    if (z.dataset.status !== status) continue;
-    const schluessel = z.dataset.zeile;
-    const [id, datum] = schluessel.split("|");
-    const kind = zustand.kinder.find((k) => k.id === id), t = kind && kind.tage.find((x) => x.datum === datum);
-    if (!t) continue;
-    zustand.auswahl.add(schluessel);
-    auswahlMerken(kind);
-    menueHinweisLoeschen(schluessel);
-  }
-  auswahlAktualisieren();
-}
 function kindUmschalten(kind, aktiv) {
   if (aktiv) zustand.kinderAus.delete(kind.id);
   else {
@@ -507,9 +492,6 @@ function wochenKarte(kinder, montag) {
     WOCHENTAGE_ALLE.filter(([kz]) => WOCHENTAGE.some(([w]) => w === kz) || kinder.some((k) => k.tage.some((t) => tagSichtbar(t) && KUERZEL_TAG[new Date(t.datum + "T12:00:00").getDay()] === kz)))
       .map(([kz, text]) => el("label", {klasse: "chip"}, el("input", {type: "checkbox", checked: !zustand.wochentageAus.has(kz), "data-wochentag": kz,
         onchange: (e) => { if (e.target.checked) zustand.wochentageAus.delete(kz); else zustand.wochentageAus.add(kz); wocheNeuZeichnen(); document.querySelector(`[data-wochentag="${kz}"]`)?.focus(); }}), text)));
-  const werkzeuge = el("div", {klasse: "werkzeuge", role: "group", "aria-label": "Tage wählen"}, el("span", {klasse: "muted small"}, "Wählen:"),
-    el("button", {klasse: "knopf", type: "button", id: "alle-offenen", onclick: () => statusWaehlen("nicht_bestellt")}, "Alle offenen"),
-    el("button", {klasse: "knopf", type: "button", id: "alle-bestellten", onclick: () => statusWaehlen("bestellt")}, "Alle bestellten"));
   return el("section", {klasse: "woche karte", id: "wochenkarte", "aria-label": `${name}, ${datumKurz(montag)} bis ${datumKurz(bis)}`},
     el("div", {klasse: "woche-kopf"},
       el("div", {klasse: "wochenwahl", role: "group", "aria-label": "Angezeigter Zeitraum"},
@@ -519,7 +501,7 @@ function wochenKarte(kinder, montag) {
       el("button", {klasse: "knopf leise", type: "button", title: "Zur aktuellen Woche", onclick: () => { zeitraumLaedt(); zustand.eigen = null; zustand.von = null; zustand.fensterVon = null; zustand.wochen = fensterWochen(); neuLaden(); }}, "Heute"),
       kinderWahl),
     el("div", {klasse: "filterzeile"}, spannenWahl, tageWahl),
-    el("div", {klasse: "aktionen"}, werkzeuge, auswahlLeiste(kinder)),
+    el("div", {klasse: "aktionen"}, auswahlLeiste(kinder)),
     Object.entries(zustand.menueVerfallen).filter(([k]) => k.split("|")[1] >= montag && k.split("|")[1] <= bereichBis(montag))
       .map(([k, text]) => el("p", {klasse: "meldung schlecht", role: "status", "data-menue-verfallen": k}, text)),
     zeilen.length ? el("div", {klasse: "tafel-rahmen" + (mehrere ? " lang" : "")}, el("table", {klasse: "tafel"}, el("thead", {}, kopf), el("tbody", {}, koerper)))
@@ -681,21 +663,22 @@ function uebersichtLeiste(u, aktiv) {
   for (let w = 0; w < u.wochen; w += 1) {
     const m = isoPlus(u.von, 7 * w);
     // Zeilen: ein Kürzel nur zur Orientierung, dahinter die Quadrate (Knöpfe: Tag dieses Kindes an- oder abwählen).
-    const zeilen = u.kinder.map((k, i) => el("div", {klasse: "quadrate"}, el("span", {klasse: "kuerzel klein farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase()),
+    const wochenwahl = [];
+    const zeilen = u.kinder.map((k, i) => el("div", {klasse: "quadrate"}, (() => {
+      // Der Buchstabe vor den Kästchen wählt oder löscht die ganze Woche dieses Kindes.
+      const w = el("button", {klasse: "wochenwahl", type: "button", "data-kind": k.id, "data-woche": m, "aria-label": `${k.name}: Tage der KW ${kalenderwoche(m)} wählen oder abwählen`, title: `${k.name}: ganze Woche wählen`,
+        onclick: () => kindWocheUmschalten(k.id, m)}, el("span", {klasse: "kuerzel klein farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase()));
+      wochenwahl.push(w); return w; })(),
       [0, 1, 2, 3, 4].map((d) => { const datum = isoPlus(m, d); const q = el("button", {type: "button", "data-quadrat": k.id + "|" + datum, onclick: () => quadratUmschalten(k.id, datum)});
         quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; })));
-    // Im Kopf wählt der Buchstabe eines Kindes die ganze Woche für dieses Kind (eigene Knöpfe, mindestens 44 px am Handy und Tablet).
-    const wochenwahl = u.kinder.map((k, i) => el("button", {klasse: "wochenwahl", type: "button", "data-kind": k.id, "data-woche": m, "aria-label": `${k.name}: Tage der KW ${kalenderwoche(m)} wählen oder abwählen`, title: `${k.name}: ganze Woche wählen`,
-      onclick: () => kindWocheUmschalten(k.id, m)}, el("span", {klasse: "kuerzel klein farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase())));
     for (const knopf of wochenwahl) wochenwahlSetzen(knopf, u.kinder);
     const imZeitraum = m >= aktiv && m <= bereichBis(aktiv);  // alle Wochen des angezeigten Zeitraums sind hervorgehoben
-    // Der Kopf (KW und Datum) wechselt zur Woche, die Quadrate wählen Tage an oder ab, die Buchstaben im Kopf die ganze Woche eines Kindes.
+    // Der Kopf (KW und Datum) wechselt zur Woche, die Quadrate wählen Tage an oder ab, der Buchstabe vor den Quadraten die ganze Woche eines Kindes.
     bloecke.push(el("div", {klasse: "wochenblock" + (imZeitraum ? " zeigt" : ""), role: "group", "aria-label": `${wochenName(m)}, ${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}`},
       el("div", {klasse: "block-kopfzeile"},
         el("button", {klasse: "block-kopf" + (imZeitraum ? " zeigt" : ""), type: "button", "data-montag": m, "aria-current": imZeitraum ? "true" : null,
           "aria-label": wochenblockName(m, zustand.unbekannt ? null : u.kinder), onclick: () => wocheSetzen(m)},
-          el("strong", {}, "KW " + kalenderwoche(m)), el("span", {klasse: "muted small"}, `${datumKnapp(m)}–${datumKnapp(isoPlus(m, 4))}`)),
-        el("div", {klasse: "wochenwahlen"}, wochenwahl)),
+          el("strong", {}, "KW " + kalenderwoche(m)), el("span", {klasse: "muted small"}, `${datumKnapp(m)}–${datumKnapp(isoPlus(m, 4))}`))),
       el("div", {klasse: "block-zeilen"}, zeilen)));
   }
   const menues = uebersichtMenues(u);
@@ -754,10 +737,22 @@ function auswahlLeiste(kinder) {
   const knopfText = () => [el("span", {klasse: "lang"}), el("span", {klasse: "kurz"})];
   return el("section", {klasse: "auswahlleiste", "aria-label": "Bestellen und abbestellen"},
     el("div", {klasse: "auswahl-text"}, el("strong", {id: "auswahlzahl", role: "status"}, ""), el("span", {klasse: "muted small", id: "auswahlsumme"}, ""), el("span", {id: "auswahlliste-platz"})),
-    el("button", {klasse: "knopf aufheben", type: "button", id: "auswahl-leeren", onclick: () => { zustand.auswahl.clear(); neuLaden(); }}, symbol("schliessen"), "Auswahl aufheben"),
+    el("button", {klasse: "knopf symbolknopf kreuz", type: "button", id: "auswahl-leeren", "aria-label": "Auswahl aufheben", title: "Auswahl aufheben", "aria-haspopup": "dialog", onclick: auswahlAufhebenFragen}, symbol("schliessen")),
     el("div", {klasse: "auswahl-knoepfe"},
       el("button", {klasse: "knopf abbestellen", type: "button", id: "abbestellen", onclick: () => aktionStarten("abbestellen")}, ...knopfText()),
       el("button", {klasse: "knopf haupt", type: "button", id: "bestellen", onclick: () => aktionStarten("bestellen")}, ...knopfText())));
+}
+
+/* Das rote Kreuz hebt die Auswahl erst nach einer Rückfrage auf (versehentliches Antippen verwirft sonst eine lange Auswahl). */
+function auswahlAufhebenFragen() {
+  const n = zustand.auswahl.size;
+  if (!n) return;
+  const abbrechen = el("button", {klasse: "knopf", type: "button", id: "aufheben-abbrechen", onclick: () => $("#fenster").close()}, "Abbrechen");
+  const f = fensterOeffnen("Auswahl aufheben?",
+    el("p", {}, `${n} gewählte ${n === 1 ? "Tag wird" : "Tage werden"} abgewählt. Es wird nichts bestellt oder abbestellt.`),
+    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf gefahr", type: "button", id: "aufheben-bestaetigen", onclick: () => { $("#fenster").close(); zustand.auswahl.clear(); neuLaden(); }}, "Aufheben"), abbrechen));
+  abbrechen.focus();  // die sichere Wahl liegt unter dem Finger, nicht die zerstörende
+  return f;
 }
 
 /* Wählbare Tage des angezeigten Zeitraums mit dem gewünschten Status, nur für die gewählten Kinder und Wochentage: [{kind, schluessel}]. */
@@ -860,9 +855,9 @@ async function statusZeilenAktualisieren() {
   return !abweichung;
 }
 
-/* „Alle offenen“, „Alle bestellten“ und die Gruppenkästchen sind ohne gültigen Stand gesperrt (sichtbar und im Handler). */
+/* Die Gruppenkästchen sind ohne gültigen Stand gesperrt (sichtbar und im Handler). */
 function sammelnSperren(sperren) {
-  for (const k of document.querySelectorAll("#alle-offenen, #alle-bestellten, #wochenkarte input.gruppenkasten")) k.disabled = sperren;
+  for (const k of document.querySelectorAll("#wochenkarte input.gruppenkasten")) k.disabled = sperren;
 }
 function auswahlAktualisieren() {
   const z = $("#auswahlzahl");
@@ -891,7 +886,7 @@ function auswahlAktualisieren() {
     const jeKind = {};
     for (const s of gewaehlt) { const id = s.split("|")[0]; jeKind[id] = (jeKind[id] || 0) + 1; }
     z.textContent = `${zahl} gewählt`;
-    $("#auswahlsumme").textContent = Object.entries(jeKind).map(([id, n]) => `${namen[id] || id} ${n}`).join(", ");
+    $("#auswahlsumme").textContent = Object.entries(jeKind).map(([id, n]) => `${namen[id] || id} ${n}`).join(" · ");
   } else {
     const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)).map((t) => statusEff(k.id, t)));
     const je = (status) => tage.filter((st) => st === status).length;
@@ -927,7 +922,10 @@ function auswahlAktualisieren() {
   const platz = $("#auswahlliste-platz");
   const neu = auswahlHinweis(zustand.kinder || []);
   const alt = $("#auswahlliste");
-  if (neu && alt) alt.replaceChildren(...neu.childNodes);  // derselbe Knopf bleibt stehen (Fokus, Rückkehr nach dem Schließen), nur der Text ändert sich
+  if (neu && alt) {  // derselbe Knopf bleibt stehen (Fokus, Rückkehr nach dem Schließen), nur Text und zugänglicher Name ändern sich
+    alt.replaceChildren(...neu.childNodes);
+    alt.setAttribute("aria-label", neu.getAttribute("aria-label"));
+  }
   else platz.replaceChildren(...(neu ? [neu] : []));
   const fenster = $("#fenster");
   if (fenster.open && fenster.dataset.art === "ausserhalb") {  // das Fenster „außerhalb der Ansicht“ folgt der Auswahl; ohne Rest schließt es
@@ -944,8 +942,8 @@ function ausserhalbEintraege() {
 function auswahlHinweis(kinder) {
   const n = ausserhalbEintraege().length;
   if (!n) return null;
-  return el("button", {klasse: "textknopf", type: "button", id: "auswahlliste", "aria-haspopup": "dialog", onclick: ausserhalbZeigen},
-    `${n} gewählte ${n === 1 ? "Tag" : "Tage"} nicht in der Ansicht`, " · ", el("span", {klasse: "unterstrichen"}, "Ansehen"));
+  return el("button", {klasse: "chip-knopf", type: "button", id: "auswahlliste", "aria-haspopup": "dialog", title: "Gewählte Tage außerhalb der Ansicht anzeigen",
+    "aria-label": `${n} gewählte ${n === 1 ? "Tag" : "Tage"} nicht in der Ansicht, anzeigen`, onclick: ausserhalbZeigen}, symbol("ausserhalb"), `${n} außerhalb`);
 }
 /* Inhalt des Fensters „Gewählt, nicht in der Ansicht“: Titel, Liste nach Wochen und die Knöpfe unten. */
 function ausserhalbInhalt() {
@@ -976,7 +974,7 @@ function ausserhalbZeigen() {
   f.addEventListener("close", () => {
     delete f.dataset.art;
     // Der Fokus kehrt zum Hinweis in der Leiste zurück (er bleibt beim Abwählen bestehen); ist er weg, zum nächsten sinnvollen Knopf.
-    const ziel = $("#auswahlliste") || $("#alle-offenen");
+    const ziel = $("#auswahlliste") || $("#wochenkarte input.gruppenkasten");
     if (ziel && (!document.activeElement || document.activeElement === document.body)) ziel.focus();
   }, {once: true});
 }
