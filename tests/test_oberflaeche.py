@@ -77,6 +77,31 @@ class Oberflaeche(unittest.TestCase):
     def kein_seitwaerts_scrollen(self, seite):
         self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
 
+    def test_fristen_auf_infoseite_speichern_und_loeschen(self):
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite, woche=None)
+                seite.get_by_role("link", name="MensaMax & Fristen").click()
+                self.assertEqual(seite.get_by_role("link", name="MensaMax öffnen").get_attribute("href"),
+                                 "https://mensahaus.de/mensamax/index.aspx")
+                tage = seite.get_by_label("Kalendertage vor dem Essen (0 bis 14)")
+                uhr = seite.get_by_label("Bis Uhrzeit")
+                tage.nth(0).fill("2")
+                uhr.nth(0).fill("09:30")
+                tage.nth(1).fill("1")
+                uhr.nth(1).fill("08:00")
+                seite.get_by_role("button", name="Fristen speichern").click()
+                seite.get_by_text("Fristen gespeichert.").wait_for()
+                seite.reload()
+                self.assertEqual(tage.nth(0).input_value(), "2")
+                self.assertEqual(uhr.nth(1).input_value(), "08:00")
+                self.kein_seitwaerts_scrollen(seite)
+                for feld in (tage.nth(0), tage.nth(1), uhr.nth(0), uhr.nth(1)):
+                    feld.fill("")
+                seite.get_by_role("button", name="Fristen speichern").click()
+                seite.get_by_text("Fristen gespeichert.").wait_for()
+                self.assertIsNone(self.dienst.einstellungen.bestellen_tage_vorher)
+
     def test_einrichtung_legt_kind_an_und_zeigt_kein_kennwort(self):
         for breite in BREITEN:
             with self.subTest(breite=breite):
@@ -142,6 +167,7 @@ class Oberflaeche(unittest.TestCase):
                 seite.locator("#auto-speichern").wait_for()
                 seite.get_by_role("button", name="LunchLoop beenden").click()
                 seite.get_by_role("button", name="Abbrechen").click()
+
                 self.assertFalse(self.app.beenden.is_set())
                 seite.get_by_role("button", name="LunchLoop beenden").click()
                 expect(seite.get_by_role("dialog")).to_contain_text("Aufgabenplanung")
@@ -326,6 +352,45 @@ class Oberflaeche(unittest.TestCase):
         # 7 Tage × 3,80 € übersteigen das Guthaben von 23,50 €: die Warnung folgt der Auswahl, nicht erst der nächsten Aktualisierung
         seite.evaluate("""() => { for (const d of ['2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11']) zustand.auswahl.add('anna|' + d); auswahlAktualisieren(); }""")
         expect(seite.get_by_text("Guthaben von Anna reicht nicht")).to_be_visible()
+
+    def test_bestellvorschau_warnt_je_kind_mit_bezahlbarem_zeitraum(self):
+        self.kinder_anlegen()
+        konten = self.dienst.speicher.mensamax_kennzeichen()
+        with self.dienst.speicher._verbindung() as db:
+            for kind, betrag in (("anna", 760), ("ben", 0)):
+                db.execute("INSERT INTO abruf_guthaben VALUES (?, ?, ?, ?)",
+                           (kind, (JETZT + timedelta(seconds=1)).isoformat(), betrag, konten[kind]))
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                seite.emulate_media(color_scheme="dark" if breite == "handy" else "light")
+                for kind, datum in (("anna", "2026-12-07"), ("anna", "2026-12-08"),
+                                    ("anna", "2026-12-09"), ("ben", "2026-12-07")):
+                    seite.locator(f'[id="w-{kind}|{datum}"]').check()
+                seite.locator("#aktion").click()
+                anna = seite.locator('dialog [data-guthaben-warnung="anna"]')
+                ben = seite.locator('dialog [data-guthaben-warnung="ben"]')
+                expect(anna).to_contain_text("08.12.")
+                expect(anna).to_contain_text("zuletzt abgerufene Guthaben")
+                expect(ben).to_contain_text("kein ausgewähltes Essen")
+                self.assertEqual(self.anbieter.gesendet, [])
+                self.kein_seitwaerts_scrollen(seite)
+                seite.get_by_role("button", name="Abbrechen").click()
+
+    def test_guthabenhinweis_bei_unbekanntem_stand_und_genau_passendem_betrag(self):
+        seite = self.seite("pc", woche=None)
+        texte = seite.evaluate("""() => {
+          const v = {kinder: [{kind: 'anna', name: 'Anna', tage: [
+            {datum: '2026-12-07', art: 'bestellen', preis_cent: 420},
+            {datum: '2026-12-08', art: 'bestellen', preis_cent: 380}]}]};
+          const k = {id: 'anna', guthaben_cent: 800, guthaben_abgerufen: '2026-12-03T07:00'};
+          return [guthabenHinweise(v, [k]).length,
+                  guthabenHinweise(v, [{...k, guthaben_cent: null}])[0].textContent,
+                  guthabenHinweise(v, [{...k, guthaben_cent: 420}])[0].textContent];
+        }""")
+        self.assertEqual(texte[0], 0)
+        self.assertIn("Guthaben ist unbekannt", texte[1])
+        self.assertIn("07.12.", texte[2])
 
     def test_wochenblock_nennt_den_status_je_kind_als_text(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
@@ -970,15 +1035,17 @@ class Oberflaeche(unittest.TestCase):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
         self.kinder_anlegen()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7)])
-        # Zweite Runde mit breiterer Schrift: Die Prüfung gilt nicht nur für die Schrift dieses Rechners (in der CI sind die Texte breiter).
-        for breite, spur in [(b, s_) for s_ in (0, 0.06) for b in (641, 700, 900, 1100, 1500)]:
+        # Weitere Runden mit breiterer Schrift: Die Prüfung gilt nicht nur für die Schrift dieses Rechners (in der CI sind die Texte breiter).
+        for breite, spur in [(b, s_) for s_ in (0, 0.06, "dejavu") for b in (641, 700, 900, 1100, 1500)]:
             with self.subTest(breite=breite, buchstabenabstand=spur):
                 kontext = self.browser.new_context(viewport={"width": breite, "height": 900})
                 self.addCleanup(kontext.close)
                 seite = kontext.new_page(); seite.set_default_timeout(8000)
                 seite.goto(self.app.startadresse())
                 self.zur_woche(seite)
-                if spur:
+                if spur == "dejavu":  # eine breite Schrift wie auf dem CI-Rechner (dort fehlt „Segoe UI“)
+                    seite.evaluate("document.documentElement.style.setProperty('--font', \"'DejaVu Sans', sans-serif\")")
+                elif spur:
                     seite.evaluate(f"document.body.style.letterSpacing = '{spur}em'")  # über das CSSOM, die Inhaltsrichtlinie erlaubt kein eingefügtes <style>
                 seite.locator('[id="w-anna|2026-12-07"]').check()  # bestellt
                 seite.locator('[id="w-ben|2026-12-07"]').check()  # offen
