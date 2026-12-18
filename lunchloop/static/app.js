@@ -255,7 +255,7 @@ function preiseMerken(kinder) {
       delete zustand.menueTag[s];
       zustand.auswahl.delete(s);
     }
-    zustand.preise[s] = {preis: tagAnzeige(k.id, t).preis_cent, status: statusEff(k.id, t), lesbar: ungelesenBestellbar(t)};
+    zustand.preise[s] = {preis: tagAnzeige(k.id, t).preis_cent, status: statusEff(k.id, t), lesbar: ungelesenBestellbar(t), frist: !!t.frist_bestellen_vorbei, keine_ausgabe: t.keine_ausgabe || null};
   }
 }
 
@@ -1362,11 +1362,17 @@ function vorschauMitLesen(geladen) {
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", id: "lesen-abbrechen", onclick: () => $("#fenster").close()}, "Abbrechen")));
 }
 
+/* Der nachgeladene Stand eines Tages außerhalb des geladenen Fensters (zustand.preise) in der Form eines Tages der Übersicht. */
+function tagAusMerkung(schluessel) {
+  const p = (zustand.preise || {})[schluessel];
+  return p && p.status !== "unbekannt" ? {status: p.status, frist_bestellen_vorbei: p.frist, keine_ausgabe: p.keine_ausgabe} : null;
+}
+
 /* Warum ein gelesener Tag nicht bestellt wurde: der Grund aus der Vorschau des Dienstes, sonst der Stand nach dem Lesen. */
 function lesenGrund(t, neu) {
   const zeile = neu && neu.v ? neu.v.kinder.find((k) => k.kind === t.kind)?.tage.find((d) => d.datum === t.datum) : null;
   if (zeile && zeile.text) return zeile.text;
-  const tag = tagZu(t.kind + "|" + t.datum);
+  const tag = tagZu(t.kind + "|" + t.datum) || tagAusMerkung(t.kind + "|" + t.datum);  // außerhalb des geladenen Fensters gilt der nachgeladene Stand
   if (!tag) return "MensaMax zeigt den Tag nicht";
   if (tag.status === "bestellt") return "schon bestellt";
   if (tag.status === "kein_angebot") return tag.keine_ausgabe || "kein Angebot";
