@@ -269,6 +269,8 @@ button.sq.starr { cursor: default; }
   .auswahl-text > #auswahlliste-platz { grid-column: 2; grid-row: 1; justify-self: start; white-space: nowrap; }
   .auswahl-text > #auswahlsumme { grid-column: 1 / -1; grid-row: 2; }
 }
+/* Grundregel zuerst: Die Medienabfragen darunter schalten die kurze Fassung ein und müssen später stehen, sonst bleibt der Hauptknopf leer. */
+.auswahl-knoepfe .kurz { display: none; }
 /* Der Hauptknopf mit Preis („… bestellen · 38,00 € …“, bei beidem noch länger) ist breiter als der Platz neben dem Text, und wie breit er wird, hängt von der Schrift ab. Unter 100 rem steht
    darum immer die kurze Beschriftung („3 bestellen …“, „3 + 2 …“; der zugängliche Name und die Vorschau nennen alles). So bleibt die Leiste einzeilig, und der Hinweis „n außerhalb“ wird nicht überdeckt. */
 @media (max-width: 99.99rem) {
@@ -288,7 +290,6 @@ button.sq.starr { cursor: default; }
 .knopf.kreuz { color: var(--berry); border-color: var(--berry); }
 .knopf.kreuz .symbol { width: 18px; height: 18px; stroke-width: 2.4; }
 .knopf.kreuz:hover { background: var(--rose); }
-.auswahl-knoepfe .kurz { display: none; }
 .auswahl-knoepfe { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .auswahlleiste > .kreuz { margin-left: auto; margin-right: calc(var(--space-4) * -1 + var(--space-2)); }  /* Kreuz und Aktionen sitzen rechts, enger Abstand */
 /* Ohne Auswahl bleibt der Platz des Kreuzes frei: die Aktionen bleiben rechts und springen nicht, wenn eine Auswahl entsteht. */
