@@ -163,7 +163,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("tr.wochenzeile").nth(1).wait_for()
         self.assertEqual(seite.get_by_role("radio", name=re.compile("Nur offene|Nur bestellte|Anderes Menü|Alle Tage")).count(), 0)
         for knopf in ("Alle offenen", "Alle bestellten"):
-            self.assertEqual(seite.get_by_role("button", name=knopf).count(), 1)  # die Auswahlhilfen bleiben
+            self.assertEqual(seite.get_by_role("button", name=knopf).count(), 0)  # die Knöpfe gibt es nicht mehr (Bastian, 18.12.)
         ben = seite.get_by_label("Ben: alle Tage wählen")
         self.assertTrue(ben.is_visible())
         seite.locator('[data-kind-chip="ben"]').uncheck()  # Ben ist nicht mehr gewählt: unter seiner Spalte ist nichts wählbar
@@ -295,7 +295,7 @@ class Oberflaeche(unittest.TestCase):
         self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00"})  # Montag 07.12. gesperrt, Dienstag offen
         seite = self.seite("pc")
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("2 gewählt").wait_for()  # nur Dienstag, für beide Kinder
         self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-08", "ben|2026-12-08"])
 
@@ -407,6 +407,15 @@ class Oberflaeche(unittest.TestCase):
         """Menüfenster: Menü ankreuzen und „Übernehmen“ drücken (ein Pfeiltastendruck allein ändert nichts)."""
         seite.get_by_role("radio", name=re.compile(name)).first.check()
         seite.locator("#menue-uebernehmen").click()
+
+    @staticmethod
+    def offene_waehlen(seite):
+        """Wählt alle offenen (nicht bestellten) Tage der Ansicht wie die Kästchen in der Tafel (die Knöpfe „Alle offenen/bestellten“ gibt es nicht mehr)."""
+        seite.evaluate("""() => {
+            const passt = (id, datum) => document.querySelector(`[data-zeile="${id}|${datum}"]`).dataset.status === 'nicht_bestellt';
+            const zellen = zellenImBereich(passt);
+            if (zellen.length && !zellen.every((z) => zustand.auswahl.has(z.dataset.zeile))) gruppeUmschalten(passt);  // nur hinzufügen, nie abwählen
+        }""")
 
     @staticmethod
     def eigener_zeitraum(seite, von, bis):
@@ -568,7 +577,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
         expect(seite.locator("#bestellen")).to_contain_text("4 offene bestellen")  # die Wirkung steht vor jedem Klick in der Leiste
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("4 gewählt").wait_for()
         seite.locator('[data-kind-chip]').nth(1).uncheck()  # Ben abwählen: seine Tage fallen aus der Auswahl
         seite.get_by_text("2 gewählt").wait_for()
@@ -586,7 +595,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
         seite.get_by_role("button", name="Auswahl aufheben").click()
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")  # die Ansicht ist neu aufgebaut
-        seite.get_by_role("button", name="Alle offenen").click()
+        self.offene_waehlen(seite)
         offene = seite.evaluate("[...zustand.auswahl]")
         self.assertNotIn("anna|2026-12-07", offene)  # schon bestellt: nicht dabei
         self.assertIn("ben|2026-12-07", offene)
@@ -657,7 +666,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("4 gewählt").wait_for()
 
     def test_gewaehltes_tagesmenue_bleibt_im_eigenen_zeitraum_sichtbar_und_gilt_in_der_vorschau(self):
@@ -671,7 +680,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.evaluate("zustand.menueTag"), {"anna|2026-12-07": "Allergikeressen"})  # die Wahl bleibt beim Abwählen stehen
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
         self.assertEqual(seite.locator('[data-menue-wahl="anna|2026-12-07"]').text_content(), "Allergikeressen")  # und ist in der Zelle zu sehen
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("4 gewählt").wait_for()
         seite.locator("#bestellen").click()
         seite.locator("#bestaetigen").wait_for()
@@ -686,7 +695,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-menue-wahl="anna|2026-12-07"]').click()
         self.menue_uebernehmen(seite, "Allergikeressen")  # Anna, Montag: 4,20 €, schon angekreuzt
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-07")
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("2 gewählt").wait_for()
         self.assertIn("8,00", seite.locator("#bestellen").text_content())  # 4,20 € Allergikeressen + 3,80 € Standardmenü
         seite.locator("#bestellen").click()
@@ -698,7 +707,7 @@ class Oberflaeche(unittest.TestCase):
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])  # die Wochen bis Ende Dezember sind gelesen
         seite = self.seite("pc")
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-28")
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("32 gewählt").wait_for()
         seite.locator('[data-montag="2026-12-28"]').click()  # die letzte Woche aus der Übersicht öffnen
         seite.locator('[data-montag="2026-12-28"][aria-current="true"]').wait_for()
@@ -812,7 +821,7 @@ class Oberflaeche(unittest.TestCase):
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
         seite = self.seite("pc")
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-28")
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("32 gewählt").wait_for()
         seite.locator('[data-montag="2026-12-28"]').click()
         seite.locator('[data-montag="2026-12-28"][aria-current="true"]').wait_for()
@@ -866,7 +875,7 @@ class Oberflaeche(unittest.TestCase):
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
         seite = self.seite("pc")
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-28")
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("32 gewählt").wait_for()
         seite.locator('[data-montag="2026-12-28"]').click()
         seite.locator('[data-montag="2026-12-28"][aria-current="true"]').wait_for()
@@ -1669,7 +1678,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         self.assertEqual(seite.evaluate("zustand.spanne"), 1)  # voreingestellt: eine Woche
-        self.assertEqual(seite.locator("#filter-wahl").count(), 0)  # es gibt keine Anzeigefilter (Bastian): Auswahlhilfen sind „Alle offenen“ und „Alle bestellten“
+        self.assertEqual(seite.locator("#filter-wahl").count(), 0)  # es gibt keine Anzeigefilter (Bastian)
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
         seite.locator("tr.wochenzeile").first.wait_for()
         self.assertEqual(seite.locator("tr.wochenzeile").count(), 2)
@@ -1693,7 +1702,7 @@ class Oberflaeche(unittest.TestCase):
     def test_kinderwahl_begrenzt_auswahl_und_alle_knoepfe_auf_die_gewaehlten_kinder(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_role("button", name="Alle offenen").click()
+        self.offene_waehlen(seite)
         self.assertIn("ben|2026-12-07", seite.evaluate("[...zustand.auswahl]"))
         seite.locator('[data-kind-chip="ben"]').uncheck()
         auswahl = seite.evaluate("[...zustand.auswahl]")
@@ -1749,7 +1758,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.locator('[data-wochentag="mi"]').uncheck()
         self.assertEqual(seite.locator('[data-zeile="anna|2026-12-09"]').count(), 0)  # Mittwoch ist ausgeblendet
-        seite.get_by_role("button", name="Alle offenen").click()
+        self.offene_waehlen(seite)
         auswahl = seite.evaluate("[...zustand.auswahl]")
         self.assertIn("anna|2026-12-08", auswahl)
         self.assertNotIn("anna|2026-12-09", auswahl)
@@ -1812,9 +1821,9 @@ class Oberflaeche(unittest.TestCase):
         seite.route("**/api/uebersicht*", lambda route: freigeben.append(route))  # die Antwort für den neuen Zeitraum hängt
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
         self.assertTrue(seite.locator("#bestellen").is_disabled())  # nichts aus der alten Beschriftung bestellen
-        self.assertTrue(seite.locator("#alle-offenen").is_disabled())  # auch die Sammelknöpfe und Gruppenkästchen warten
+        self.assertEqual(seite.locator("#alle-offenen").count(), 0)
         self.assertTrue(seite.get_by_label("Alle angezeigten Tage wählen").is_disabled())
-        seite.evaluate("statusWaehlen('nicht_bestellt'); gruppeUmschalten(() => true)")
+        seite.evaluate("gruppeUmschalten(() => true)")
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         seite.evaluate("aktionStarten('bestellen')")  # auch ein direkter Aufruf wählt nichts aus dem alten Stand
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
@@ -1846,14 +1855,12 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
         seite.locator("tr.wochenzeile").first.wait_for()
         seite.evaluate("zeilenUnbekannt()")  # der Abgleich ist fehlgeschlagen (zum Beispiel HTTP 503)
-        self.assertTrue(seite.locator("#alle-offenen").is_disabled())
-        self.assertTrue(seite.locator("#alle-bestellten").is_disabled())
         self.assertTrue(seite.get_by_label("Alle angezeigten Tage wählen").is_disabled())
-        seite.evaluate("statusWaehlen('nicht_bestellt'); gruppeUmschalten(() => true)")  # auch ein direkter Aufruf wählt nichts aus dem alten Stand
+        seite.evaluate("gruppeUmschalten(() => true)")  # auch ein direkter Aufruf wählt nichts aus dem alten Stand
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         seite.evaluate("statusZeilenAktualisieren()")  # ein erfolgreicher Abgleich gibt die Sammelauswahl wieder frei
-        expect(seite.locator("#alle-offenen")).to_be_enabled()
-        seite.locator("#alle-offenen").click()
+        expect(seite.get_by_label("Alle angezeigten Tage wählen")).to_be_enabled()
+        self.offene_waehlen(seite)
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 10)
 
     def test_abgelaufene_frist_nimmt_auch_ausgeblendete_tage_aus_der_auswahl(self):
@@ -1875,8 +1882,8 @@ class Oberflaeche(unittest.TestCase):
         halten = []
         seite.route("**/api/uebersicht*", lambda route: halten.append(route))
         seite.get_by_role("button", name="Eine Woche weiter").click()
-        self.assertTrue(seite.locator("#alle-offenen").is_disabled())
-        seite.evaluate("statusWaehlen('nicht_bestellt')")
+        self.assertTrue(seite.get_by_label("Alle angezeigten Tage wählen").is_disabled())
+        seite.evaluate("gruppeUmschalten(() => true)")
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)  # keine zehn Essen aus der alten Woche in der neuen
         for route in halten:
             route.continue_()
@@ -1941,7 +1948,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#bestaetigen").wait_for()
         ohne_vorschau = seite.locator("dialog[open]").text_content()
         seite.get_by_role("button", name="Abbrechen").click()
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])
         self.assertEqual(zahl_preis(), ohne_auswahl)  # gleiche Zahl und gleicher Preis
         self.assertEqual(ohne_auswahl, ("1", "4,20 €"))
@@ -2034,7 +2041,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc", woche=None)
         seite.get_by_role("radio", name="12 Wochen", exact=True).check()
         seite.locator("tr.wochenzeile").first.wait_for()
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         gewaehlt = seite.evaluate("[...zustand.auswahl]")
         self.assertTrue(gewaehlt)
         self.assertTrue(all(tag <= "2026-12-11" for tag in (g.split("|")[1] for g in gewaehlt)))  # ungelesene Wochen werden nie gewählt
@@ -2100,7 +2107,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator('[data-zeile="anna|2026-12-15"]').count(), 1)
         self.assertEqual(seite.locator('[data-zeile="anna|2026-12-16"]').count(), 0)  # und nach dem Ende
         self.assertEqual(seite.locator('#zeitraum-wahl input[name="spanne"]:checked').count(), 0)  # keine Voreinstellung ist angehakt
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("6 gewählt").wait_for()  # Mi, Do, Fr je zwei Kinder; die Woche ab 14.12. ist nicht gelesen und wird nicht gewählt
         seite.get_by_role("button", name="2 Wochen weiter").click()  # Blättern geht um die Länge (2 Wochen) und verlässt den eigenen Zeitraum
         seite.wait_for_function("() => zustand.eigen === null && zustand.laedt !== true")
@@ -2185,7 +2192,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.locator('[data-kind-chip]').nth(1).uncheck()  # Ben ist unter „Bestellen für“ abgewählt
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("2 gewählt").wait_for()  # nur Anna
         self.assertEqual(seite.evaluate("zustand.kinderAus.has('ben')"), True)  # Ben bleibt abgewählt
         self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-07", "anna|2026-12-08"])
@@ -2284,7 +2291,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-wochentag="mo"]').uncheck()
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-11")
         self.assertEqual(seite.locator('[data-wochentag="mo"]').is_checked(), False)  # der Montag bleibt ausgeblendet
-        seite.locator("#alle-offenen").click()
+        self.offene_waehlen(seite)
         seite.get_by_text("8 gewählt").wait_for()  # vier Tage × zwei Kinder, der ausgeblendete Montag kommt nicht dazu
 
     def test_abbestellergebnis_behauptet_nie_weiterhin_bestellt_ohne_nachweis(self):
