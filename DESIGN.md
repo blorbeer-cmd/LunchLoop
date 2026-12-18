@@ -18,7 +18,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
 **Essen**, **Kinder**, **Automatik**, **Meldungen** (mit Zähler offener Hinweise).
 
 - **Essen** (von oben nach unten):
-  - **Kopf:** „Essen“, Abrufstand und „MensaMax abrufen“ als Symbolknopf mit Tooltip. Zu erledigen steht nur, was eine Entscheidung braucht:
+  - **Kopf:** „Essen“, Abrufstand und „MensaMax abrufen“ als Symbolknopf mit Tooltip (liest nur den angezeigten Zeitraum, bei einer Woche also eine Woche). Zu erledigen steht nur, was eine Entscheidung braucht:
     Tage mit „Stand unbekannt“ („Jetzt nachsehen“) und ein Guthaben, das für die Auswahl nicht reicht. Ohne gültigen Stand ist die Zeile ausgeblendet.
   - **Eine Ansicht für Woche und Zeitraum** (ein Rahmen, von oben nach unten):
     1. *Blättern und Kinder:* Pfeile (Tooltip „Eine Woche zurück/weiter“, bei mehreren Wochen „4 Wochen zurück/weiter“) springen um die Länge des
@@ -27,12 +27,13 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        sind gedämpft ohne Kästchen und alle Sammelknöpfe und Summen lassen es aus; mindestens ein Kind bleibt gewählt.
     2. *Zeitraum, Wochentage, Anzeige:* Chips „1 Woche“ (Standard), 2, 4, 8, 12 Wochen und „Eigener Zeitraum …“ (am meisten 12; LunchLoop liest bis zwölf Wochen im
        Voraus, Tage, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und sind nicht bestellbar). Wochentage lassen sich ausblenden; sie gelten auch für die
-       Sammelknöpfe. Bei mehreren Wochen filtert „Anzeigen“ nach Alle Tage, Nur offene, Nur bestellte, Nur Abweichungen (anderes Menü als der Standard);
-       ein Filter blendet nur aus, die Auswahl bleibt.
+       Sammelknöpfe. Es gibt keine Anzeigefilter (Entscheidung des Nutzers vom 18.12.2026); als Auswahlhilfen dienen „Alle offenen“ und „Alle bestellten“. Ein Sammelkästchen,
+       unter dem nichts wählbar ist, verschwindet (der Platz bleibt).
     3. *Wählen und Aktionen (oben, nicht am Rand klebend):* „Alle offenen“ und „Alle bestellten“ wählen die angezeigten Tage mit diesem Status. Die Leiste
        zeigt ohne Auswahl den Zeitraum („n offene bestellen · € …“, „m abbestellen …“ für die gewählten Kinder und Tage), mit Auswahl nur die gewählten
        Tage („x bestellen · € …“, „y abbestellen …“, Anzahl, Verteilung je Kind) und den sichtbaren Knopf „Auswahl aufheben“. Gewählte, aber gerade
-       nicht angezeigte Tage (anderer Zeitraum, Filter, Wochentag) stehen unter „Gewählt, aber nicht angezeigt (n)“ und lassen sich einzeln abwählen.
+       nicht angezeigte Tage (anderer Zeitraum, Wochentag) meldet nur eine kleine Zeile „n gewählte Tage nicht in der Ansicht · Ansehen“; sie öffnet ein Fenster mit den
+       Tagen nach Wochen, mit „Abwählen“ je Tag, „Woche abwählen“ und „Alle abwählen“. Das Fenster bleibt beim Abwählen offen und schließt, wenn nichts mehr übrig ist.
        Beide Knöpfe öffnen immer zuerst die **Vorschau** (Kind, Tag, Aktion, Preis, Summe); gesendet wird erst nach der Bestätigung. Danach zeigt das
        Ergebnis je Kind und Tag: von MensaMax bestätigt, nicht gebucht oder unklar (mit Grund). Eine gemischte Auswahl bestellt und bestellt ab jeweils
        mit eigener Zahl, die Automatik bestellt nie ab.
@@ -52,15 +53,15 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     vor heute und hinter der zwölften Woche nach dem Beginn sind gesperrt, Pfeiltasten bewegen sich durch die Tage. Erst „Übernehmen“ stellt die Ansicht
     ein (Tage außerhalb von Beginn und Ende bleiben ausgeblendet, der Chip nennt den Zeitraum); der Kalender wählt keine Tage. Danach wählen „Alle offenen“,
     „Alle bestellten“ oder die Kästchen wie in jeder Ansicht. Blättern oder ein Wochenchip beendet den eigenen Zeitraum. Es gibt keinen eigenen Bereich „Im Voraus“ mehr.
-  - **Noch nicht gelesene Wochen:** LunchLoop liest bis zwölf Wochen nach der laufenden Woche bei MensaMax; „MensaMax abrufen“ liest alle angezeigten. Ungelesene
-    Wochen bleiben „Stand unbekannt“ und werden nie gewählt oder bestellt; „Zu erledigen“ nennt sie nur für den angezeigten Zeitraum und nur, wenn MensaMax sie überhaupt zeigt. Meldet das Portal eine Woche beim letzten Lesen am selben Tag als „nicht verfügbar“, bleibt der Stand unbekannt, aber ohne Aufgabe (ein gewöhnlicher Abruffehler bleibt eine Aufgabe).
+  - **Noch nicht gelesene Wochen:** LunchLoop liest bis zwölf Wochen nach der laufenden Woche bei MensaMax; „MensaMax abrufen“ und „Jetzt nachsehen“ lesen nur den angezeigten Zeitraum, der Knopf „12 Wochen lesen“ an der Übersicht das ganze Fenster (dauert länger). Ungelesene
+    Wochen bleiben „Stand unbekannt“ und werden nie gewählt oder bestellt; „Zu erledigen“ nennt sie für den angezeigten Zeitraum. Zeigt MensaMax sie noch nicht (hinter der Grenze von zwölf Wochen oder beim letzten Lesen am selben Tag als „nicht verfügbar“ gemeldet), steht dieselbe Karte „Tage mit Stand unbekannt“ ohne „Jetzt nachsehen“ da (ein Abruf bliebe vergeblich) und nennt, ab wann die Woche lesbar ist. Ein gewöhnlicher Abruffehler behält „Jetzt nachsehen“. Die Aktionsleiste hat immer zwei Zeilen: In einer Woche ohne Kita-Tage steht in der zweiten „Kein Kita-Tag“.
 - **Kinder:** Kind hinzufügen, ändern, entfernen. Je Kind ein **Standardmenü** (Auswahl: Tagesessen Kita, Tagesessen Krippe, Allergikeressen,
   Vegetarische Alternative, Glutenfreies Menü; leer = das Menü aus den Einstellungen). Es gilt beim Abrufen, Bestellen und in der Automatik; die
   Kinderkarte nennt es. Nach einer Änderung gilt der bisherige Stand des Kindes als unbekannt, bis MensaMax neu abgerufen ist. In der Wochenansicht
   nennt der Spaltenkopf das Menü nur, wenn die Kinder verschiedene haben; die Vorschau nennt es immer.
   **Menü je Tag:** Hat ein noch nicht bestellter Tag mehrere Menüs, zeigt die Zelle eine Schaltfläche mit dem Menünamen; sie öffnet ein Fenster mit Menü, Gericht und
   Preis; erst „Übernehmen“ setzt die Wahl (Pfeiltasten wählen nur an, „Abbrechen“ ändert nichts). Fehlt das Standardmenü an einem Tag („Kein Angebot“), MensaMax bietet aber andere an, steht dort „Menü wählen“; die Wahl macht den Tag bestellbar. Die Wahl gilt nur für diesen Tag, kreuzt ihn an und steht in der Vorschau; bestellte Tage nennen ein vom Standard abweichendes Menü („Menü: …“), die Übersicht im Hinweis des Quadrats und im zugänglichen Namen des Wochenblocks (je Kind Wochentag und Menü, z. B. „Bestellt 2 (Montag Allergikeressen, Dienstag Tagesessen Kita)“). Die Bestellvorschau nennt Menü und Gericht je Tag. Die sichtbare Tageswahl bleibt für Vorschau und Preis erhalten, auch wenn der Tag abgewählt und im eigenen Zeitraum über „Alle offenen“ wieder aufgenommen wird; wo es keine Tageswahl gibt (andere Tage des Zeitraums, Automatik), gilt das Standardmenü des Kindes. Wird ein gewähltes Menü nach einem neuen Abruf nicht mehr angeboten, steht über der Tabelle ein Hinweis und der Tag ist abgewählt (nie still mit dem Standardmenü). Das Kennwort wird nur geschrieben; die Oberfläche zeigt nur „Kennwort gespeichert“.
-- **Automatik:** an/aus (standardmäßig aus), Wochen im Voraus, Höchstpreis (Pflicht zum Einschalten), nächster Lauf, Ergebnisse der letzten Wochen. Es wird nur bestellt.
+- **Automatik:** an/aus (standardmäßig aus), Wochen im Voraus, Höchstpreis (Pflicht zum Einschalten), nächster Lauf, Ergebnisse der letzten Wochen. Es wird nur bestellt. Ein aufgeklappter Abschnitt „So läuft die Automatik“ erklärt Zeitpunkt (montags ab 6:30 Uhr, Zielwoche), dass die App dafür nicht laufen muss (Windows-Aufgabe: PC an, angemeldet, online; verpasste Läufe bis Sonntag nachgeholt), was bestellt wird (feste Wochentage, Standardmenü, Höchstpreis), dass nie abbestellt wird und wo das Ergebnis steht.
 - **Meldungen:** offene Hinweise des Bestandsvergleichs (mit „Gelesen“) und die letzten Abrufe.
 - **Beenden** (Seitenleiste unten, am Handy Symbol oben rechts): Das Schließen des Fensters beendet LunchLoop nicht, die Verknüpfung öffnet es wieder.
   Der Knopf fragt vorher (Wirkung, Automatik bleibt über die Aufgabenplanung eingerichtet, Abbrechen) und beendet dann den Prozess; die

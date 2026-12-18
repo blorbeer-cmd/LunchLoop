@@ -230,6 +230,7 @@ tr.gleich .gericht-zelle { display: none; }
 .auswahlleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
 .auswahlleiste.aktiv { border-color: var(--plum); }
 .auswahl-text { display: grid; }
+#auswahlsumme:empty::before { content: "\00a0"; }  /* Sicherung: zwei Zeilen Höhe, auch wenn der Text noch fehlt */
 .auswahl-knoepfe .kurz { display: none; }
 .auswahl-knoepfe { margin-left: auto; display: flex; gap: var(--space-2); flex-wrap: wrap; }
 #auswahlliste-platz:empty { display: none; }
@@ -321,3 +322,32 @@ dialog.kalender[open] { width: min(44rem, calc(100vw - 2 * var(--space-4))); dis
 .ohneverbindung .status { font-style: italic; }  /* volle Deckkraft: der Text braucht 4,5:1 */
 details.karte summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; }
 .knopf.abbestellen { color: var(--berry); border-color: var(--berry); }
+
+.ueberblick-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.gruppenwahl.leer { visibility: hidden; }
+
+/* Vorschau vor dem Bestellen: Spalten oben bündig, Preis rechts, Knöpfe mit Abstand zur Tabelle. */
+.vorschau-tabelle { width: 100%; margin-bottom: var(--space-4); border-collapse: collapse; }
+.vorschau-tabelle th, .vorschau-tabelle td { padding: var(--space-2) var(--space-3) var(--space-2) 0; text-align: left; vertical-align: top; border-top: 1px solid var(--edge); }
+.vorschau-tabelle thead th { border-top: 0; padding-top: 0; font-size: var(--text-s); font-weight: 600; color: var(--muted-ink); }
+.vorschau-tabelle .v-kind span, .vorschau-tabelle .v-aktion span { display: block; }
+.vorschau-tabelle .v-tag { white-space: nowrap; }
+.vorschau-tabelle .v-preis { padding-right: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 30rem) {
+  .vorschau-tabelle thead { display: none; }
+  .vorschau-tabelle tr { display: grid; grid-template-columns: 1fr auto; column-gap: var(--space-3); border-top: 1px solid var(--edge); padding: var(--space-2) 0; }
+  .vorschau-tabelle td { padding: 2px 0; border: 0; }
+  .vorschau-tabelle .v-kind { grid-column: 1; grid-row: 1; }
+  .vorschau-tabelle .v-preis { grid-column: 2; grid-row: 1; }
+  .vorschau-tabelle .v-tag { grid-column: 1 / -1; grid-row: 2; }
+  .vorschau-tabelle .v-aktion { grid-column: 1 / -1; grid-row: 3; }
+}
+.textknopf { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; font: inherit; font-size: var(--text-s); font-weight: 600; color: var(--plum); background: none; border: 0; cursor: pointer; text-align: left; }
+.textknopf .unterstrichen { text-decoration: underline; }
+.ausserhalb { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); max-height: 55vh; overflow: auto; }
+.ausserhalb-woche { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--edge); }
+.tag-chip { min-height: var(--touch); gap: var(--space-2); }
+.tag-chip .symbol { width: 14px; height: 14px; flex: none; }
+.erklaerung { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
+.erklaerung summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; color: var(--plum); }
+.erklaerung ul { margin: 0 0 var(--space-2); padding-left: var(--space-4); display: grid; gap: var(--space-2); font-size: var(--text-s); }
