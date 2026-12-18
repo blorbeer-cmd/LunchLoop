@@ -99,7 +99,7 @@ function abrufstandZeigen(abruf) {
   }
   abrufSperreAnwenden();
 }
-/* Läuft ein Abruf (in diesem oder einem anderen Fenster, auch vom gekoppelten Handy), sind alle Wege zum Abruf gesperrt: der Knopf oben, „12 Wochen lesen“
+/* Läuft ein Abruf (in diesem oder einem anderen Fenster, auch vom gekoppelten Handy), sind alle Wege zum Abruf gesperrt: der Knopf oben, „12 Wochen abrufen“
    und „Jetzt nachsehen“. Der Dienst lehnt einen zweiten Abruf sonst mit HTTP 409 ab. Gilt auch nach dem Neuaufbau der Ansicht. */
 function abrufLaeuft() { return !!zustand.abrufLokal || !!(zustand.status && zustand.status.abruf && zustand.status.abruf.zustand === "laeuft"); }
 /* Gesperrt sind die Abrufknöpfe auch, solange der gewählte Zeitraum noch lädt: Ansicht und Knopf zeigen sonst verschiedene Wochen. */
@@ -690,7 +690,7 @@ function uebersichtLeiste(u, aktiv) {
       el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, status === "kein" ? null : {status, gewaehlt: true}), text))];
   return el("section", {klasse: "ueberblick", "aria-labelledby": "ueberblick-titel"},
     el("div", {klasse: "ueberblick-kopf"}, el("h2", {id: "ueberblick-titel"}, `Nächste ${u.wochen} Wochen`),
-      el("button", {klasse: "knopf", type: "button", id: "abrufen-alle", title: `MensaMax für alle ${u.wochen} Wochen lesen (dauert länger)`, onclick: () => abrufen(true)}, `${u.wochen} Wochen lesen`)),
+      el("button", {klasse: "knopf", type: "button", id: "abrufen-alle", title: `MensaMax für alle ${u.wochen} Wochen abrufen (dauert länger)`, onclick: () => abrufen(true)}, `${u.wochen} Wochen abrufen`)),
     el("div", {klasse: "karte"}, el("div", {klasse: "wochenbloecke", "data-menues": menues.join("|")}, bloecke), el("div", {klasse: "legende small muted"}, legende)));
 }
 
