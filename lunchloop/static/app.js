@@ -744,7 +744,7 @@ function auswahlLeiste(kinder) {
       el("div", {klasse: "teilknopf"},
         el("button", {klasse: "knopf haupt", type: "button", id: "aktion", onclick: () => aktionStarten(zustand.aktionEff || "bestellen")}, ...knopfText()),
         el("button", {klasse: "knopf haupt pfeil", type: "button", id: "aktion-menue", "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "aktionsmenue", "aria-label": "Andere Aktion wählen", title: "Andere Aktion wählen",
-          onclick: () => aktionsMenueUmschalten(), onkeydown: (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); aktionsMenueUmschalten(true); } }}, symbol("runter")),
+          onclick: (e) => aktionsMenueUmschalten(e.detail === 0), onkeydown: (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); aktionsMenueUmschalten(true, true); } }}, symbol("runter")),
         el("div", {klasse: "aktionsmenue", id: "aktionsmenue", role: "menu", "aria-label": "Aktion wählen", hidden: true, onkeydown: aktionsMenueTaste},
           eintrag("bestellen", "Bestellen"), eintrag("abbestellen", "Abbestellen"), eintrag("beides", "Bestellen und abbestellen")))));
 }
@@ -763,9 +763,9 @@ function aktionsMenueSchliessen(fokus = false) {
   pfeil.setAttribute("aria-expanded", "false");
   if (fokus) pfeil.focus();
 }
-function aktionsMenueUmschalten(ausTastatur = false) {
+function aktionsMenueUmschalten(ausTastatur = false, nurOeffnen = false) {  // ein Klick ohne Maus (Enter, Leertaste: detail 0) setzt den Fokus ins Menü
   const menue = $("#aktionsmenue"), pfeil = $("#aktion-menue");
-  if (!menue.hidden && !ausTastatur) { aktionsMenueSchliessen(); return; }
+  if (!menue.hidden && !nurOeffnen) { aktionsMenueSchliessen(); return; }
   menue.hidden = false;
   pfeil.setAttribute("aria-expanded", "true");
   if (ausTastatur) {
@@ -1436,8 +1436,10 @@ async function sendenBeides(ab, be, knopf) {
   const a = await sendenKern(ab.v, "abbestellen", ab.tage, ab.gewaehlt, knopf, ab.trotz, marke);
   if (!a.ok) return;
   auswahlAbziehen(ab.gewaehlt);
-  if ((a.daten.unklar || []).length || (a.daten.stand_unbekannt || []).length) {  // eine Antwort mit unklarem Ausgang ist keine sichere: das Bestellen bleibt ungesendet
-    ergebnisAnzeigen(a.ctx, () => ergebnisZeigen(a.daten, null, "Das Bestellen wurde nicht gesendet, weil der Ausgang des Abbestellens unklar ist. Bitte zuerst in MensaMax prüfen."));
+  // Nur wenn jedes Abbestellen von MensaMax bestätigt ist, geht das Bestellen raus. Eine reguläre Antwort mit Tagen unter „nicht gebucht“ (auch „Nicht gesendet“,
+  // etwa wenn die Frist inzwischen ablief), „unklar“, „Stand unbekannt“ oder „übersprungen“ ist keine sichere Grundlage.
+  if (["nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen"].some((liste) => (a.daten[liste] || []).length)) {
+    ergebnisAnzeigen(a.ctx, () => ergebnisZeigen(a.daten, null, "Das Bestellen wurde nicht gesendet, weil nicht jedes Abbestellen bestätigt ist. Bitte zuerst in MensaMax prüfen."));
     await statusLaden();
     neuLaden();
     return;

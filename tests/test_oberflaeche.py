@@ -991,14 +991,16 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#auswahlliste").click()
         fenster = seite.locator("dialog[open]")
         expect(fenster.locator(".tag-chip").first).to_contain_text("bestellen")
+        seite.route("**/api/uebersicht**", lambda route: route.fulfill(status=500, content_type="application/json", body='{"fehler": "MensaMax nicht erreichbar."}'))  # der Abruf bleibt kaputt, auch beim Schließen
         seite.evaluate("zeilenUnbekannt()")  # der Abruf scheitert: die alten Status gelten nicht mehr, auch nicht im offenen Fenster
         expect(fenster.locator(".tag-chip .chip-aktion").first).to_have_text("Stand unbekannt")
         self.assertEqual(fenster.locator(".tag-chip .chip-aktion", has_text="bestellen").count(), 0)
         expect(fenster.locator(".ausserhalb-summe")).to_have_text("Stand unbekannt")
         self.assertIn("Stand unbekannt", fenster.locator(".tag-chip").first.get_attribute("aria-label"))
-        seite.get_by_role("button", name="Schließen", exact=True).click()
-        seite.locator("#auswahlliste").click()  # auch neu geöffnet bleibt es unbekannt
-        expect(seite.locator("dialog[open] .ausserhalb-summe")).to_have_text("Stand unbekannt")
+        with seite.expect_response("**/api/uebersicht**"):  # das Schließen fragt den Stand neu ab; die Antwort ist wieder ein Fehler
+            seite.get_by_role("button", name="Schließen", exact=True).click()
+        expect(seite.get_by_role("button", name="Erneut laden")).to_be_visible()  # die Ansicht zeigt den Fehler statt eines alten Stands
+        self.assertEqual(seite.locator("#auswahlliste").count(), 0)  # und bietet keine Tage mit alten Aktionen mehr an
 
     def test_auswahlleiste_nennt_je_kind_tage_zum_bestellen_und_zum_abbestellen(self):
         self.kinder_anlegen()
@@ -1195,6 +1197,47 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name="Ansehen").click()
         seite.get_by_role("heading", name="Ergebnis").wait_for()
         self.assertIn("Abbestellen", seite.locator("#fenster").inner_text())
+
+    def test_beides_bestellt_nicht_wenn_das_abbestellen_regulaer_als_nicht_gesendet_antwortet(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        anfragen = []
+        def abfangen(route):  # HTTP 201, aber der Abbestellklick wurde ausgelassen (etwa weil die Frist nach der Planung ablief)
+            anfragen.append(route.request.post_data_json["aktion"])
+            route.fulfill(status=201, content_type="application/json", body=json.dumps({"aktion": "abbestellen", "simulation": False, "gebucht": [],
+                "nicht_gebucht": [{"kind": "anna", "name": "Anna", "datum": "2026-12-07", "grund": "Nicht gesendet."}], "unklar": [], "uebersprungen": [], "summe_cent": 0}))
+        seite.route("**/api/bestellen", abfangen)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        seite.locator("#ergebnis-stopp").wait_for()
+        seite.wait_for_timeout(300)  # kein zweiter Auftrag folgt (es gibt kein Ereignis, auf das zu warten wäre)
+        self.assertEqual(anfragen, ["abbestellen"])
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_menue_des_pfeils_oeffnet_mit_enter_und_leertaste_im_menue(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        for taste in ("Enter", "Space"):
+            with self.subTest(taste=taste):
+                seite.locator("#aktion-menue").focus()
+                seite.keyboard.press(taste)
+                expect(seite.locator("#aktionsmenue")).to_be_visible()
+                self.assertEqual(seite.evaluate("document.activeElement.id"), "modus-bestellen")  # der Fokus liegt im Menü
+                seite.keyboard.press("Escape")  # und Escape erreicht es
+                expect(seite.locator("#aktionsmenue")).to_be_hidden()
+                self.assertEqual(seite.evaluate("document.activeElement.id"), "aktion-menue")
+        seite.locator("#aktion-menue").focus()
+        seite.keyboard.press("Enter")
+        seite.keyboard.press("Escape")
+        seite.keyboard.press("Enter")
+        seite.keyboard.press("ArrowDown")
+        seite.keyboard.press("Enter")
+        self.assertIn("bestellte abbestellen", seite.locator("#aktion").get_attribute("aria-label"))
 
     def test_beides_zeigt_das_abbestellen_weiter_an_wenn_das_bestellen_scheitert(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
