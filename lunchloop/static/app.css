@@ -154,7 +154,7 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .knopf.aufheben { gap: var(--space-1); }
 .knopf.aufheben .symbol { width: 16px; height: 16px; }
 .gruppenkasten, .tagzeile input { width: 1.25rem; height: 1.25rem; flex: none; margin: 0; accent-color: var(--plum); }
-.gruppenwahl { position: relative; display: inline-flex; flex: none; width: 1.25rem; height: 1.25rem; cursor: pointer; }
+.gruppenwahl { position: relative; isolation: isolate; display: inline-flex; flex: none; width: 1.25rem; height: 1.25rem; cursor: pointer; }
 .gruppenwahl::before { content: ""; position: absolute; inset: -12px; }
 .gruppenwahl input { position: relative; z-index: 1; }
 .tagzeile { display: flex; align-items: center; gap: var(--space-2); }
@@ -162,8 +162,8 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .spaltenkopf, .wochenkopf { min-height: 56px; align-content: center; }  /* 44 px Ziel plus 6 px Luft je Seite für das Tageskästchen der Nachbarzeile */
 .tafel .wochenzeile th { background: var(--paper); border-top: 1px solid var(--field-edge); padding-block: var(--space-1); }
 .wochenkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
-.tafel-rahmen.lang { max-height: 70vh; overflow: auto; }
-.tafel-rahmen.lang thead th { position: sticky; top: 0; z-index: 1; }
+.tafel-rahmen.lang { max-height: min(70vh, 30rem); overflow: auto; }  /* gut eine Woche; die Übersicht darunter rückt nach oben */
+.tafel-rahmen.lang thead th { position: sticky; top: 0; z-index: 3; }  /* über allen Kästchen der Zeilen, die darunter wegscrollen */
 .tafel-rahmen.lang .tafel td, .tafel-rahmen.lang .tafel th { padding-block: var(--space-1); }
 .zelle.aus, .tafel th.aus { opacity: 0.6; }
 .tafel-rahmen { overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
@@ -206,13 +206,22 @@ tr.gleich .gericht-zelle { display: none; }
 
 /* Übersicht der nächsten zwölf Wochen: ein Block je Woche, ein Quadrat je Tag und Kind (bestellte Tage zeigen das Menükürzel). */
 .wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr)); gap: var(--space-2); }
-.wochenblock { display: grid; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; min-height: var(--touch); }
+.wochenblock { display: grid; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); min-width: 0; }
 .wochenblock:hover { border-color: var(--field-edge); }
 .wochenblock.zeigt { border-color: var(--plum); box-shadow: 0 0 0 2px var(--plum); background: var(--lilac); }
-.block-kopf { display: flex; flex-direction: column; gap: 0; white-space: nowrap; }
-.quadrate { display: flex; gap: 3px; align-items: center; }
+/* Der Kopf wechselt zur Woche, die Quadrate wählen Tage an oder ab; beides sind echte Knöpfe (Tastatur, Vorleser). */
+.block-kopf { display: flex; flex-direction: column; gap: 0; white-space: nowrap; align-items: flex-start; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-s); }
+.block-kopf:hover strong { text-decoration: underline; }
+.block-zeilen { display: grid; gap: var(--space-1); min-width: 0; }
+.quadrate { display: flex; gap: 3px; align-items: center; min-width: 0; }
 .kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
+button.kuerzel { padding: 0; border: 0; cursor: pointer; font-family: inherit; }
+button.kuerzel:hover { filter: brightness(0.94); }
 .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
+button.sq { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
+button.sq:hover:not(.starr) { filter: brightness(0.94); }
+button.sq.starr { cursor: default; }
+.block-kopf:focus-visible, button.sq:focus-visible, button.kuerzel:focus-visible { outline: 2px solid var(--plum); outline-offset: 2px; }
 .sq .symbol { width: 13px; height: 13px; stroke-width: 3; }
 .menue-kuerzel { font-size: 0.6875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; }
 .sq.bestellt { background: var(--mint); color: var(--pine); box-shadow: none; }
@@ -262,10 +271,14 @@ tr.gleich .gericht-zelle { display: none; }
   .tafel td.zelle.leer { border-style: dashed; }
   .zellkind { display: inline-grid; width: 22px; height: 22px; font-size: 0.6875rem; }
   .spaltenkopf { flex-wrap: wrap; gap: 0 var(--space-2); }
-  .wochenbloecke { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .wochenblock { padding: 6px; }
-  .quadrate { gap: 2px; }
-  .kuerzel.klein { width: 14px; height: 14px; font-size: 0.5625rem; margin-right: 0; }
+  /* Handy: ein Block je Woche, Kopf in einer Zeile oben, darunter die Quadrate in Fingergröße (44 px hoch, rund 50 px breit). */
+  .wochenbloecke { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .wochenblock { padding: 6px var(--space-2); gap: 2px; }
+  .block-kopf { flex-direction: row; align-items: center; gap: var(--space-2); min-height: 40px; }
+  .block-zeilen { gap: 4px; }
+  .quadrate { gap: 4px; }
+  .kuerzel.klein { width: 28px; height: 28px; font-size: 0.75rem; margin-right: 0; }
+  .sq { height: var(--touch); }
   .gericht-zelle, .menue-wahl, .menue-bestellt { padding-left: 0; }
   .tafel td { min-width: 0; }
   .menue-option { padding-left: 0; padding-right: 0; }
