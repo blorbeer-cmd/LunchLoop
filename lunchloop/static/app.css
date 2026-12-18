@@ -262,8 +262,14 @@ button.sq.starr { cursor: default; }
 .auswahl-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
 .auswahl-text strong { font-size: var(--text-l); }
 /* Schmale Fenster: zwei Zeilen für den Text (Anzahl und Kinder, darunter der Hinweis auf Tage außerhalb), am Handy drei; erst ab 100 rem passt alles in eine Zeile. */
-@media (max-width: 99.99rem) { .auswahl-text { min-height: 4.5rem; align-content: center; } }
-@media (max-width: 40rem) { .auswahl-text { min-height: 6.5rem; } }
+@media (min-width: 40.01rem) and (max-width: 99.99rem) {
+  /* Fest zwei Zeilen, unabhängig von der Schrift: oben Anzahl und Hinweis, darunter die Zahlen je Kind. */
+  .auswahl-text { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; min-height: 4.5rem; }
+  .auswahl-text > strong { grid-column: 1; grid-row: 1; }
+  .auswahl-text > #auswahlliste-platz { grid-column: 2; grid-row: 1; justify-self: start; white-space: nowrap; }
+  .auswahl-text > #auswahlsumme { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (max-width: 40rem) { .auswahl-text { min-height: 6.5rem; align-content: center; } }
 /* „Anna 25 / 12“: erst die Tage zum Bestellen, dann die zum Abbestellen; Vorleser und Tooltip nennen es ausgeschrieben, die Farbe ist nur Zusatz. */
 .zahl-bestellen { color: var(--plum); font-weight: 650; }
 .zahl-abbestellen { color: var(--berry); font-weight: 650; }
