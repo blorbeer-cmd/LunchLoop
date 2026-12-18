@@ -1015,7 +1015,6 @@ function auswahlAktualisieren() {
     beides: [`${nb} bestellen · ${na} abbestellen${preisText} …`, `${nb} + ${na} …`, nb && na],
   }[modus];
   haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
-  haupt.dataset.modus = modus;  // die Beschriftung für „beides“ wird in mittleren Fensterbreiten gekürzt (app.css)
   haupt.disabled = !anzahl;
   const lesenText = nl ? (nb ? `${nb} bestellen und ${nl} nach dem Lesen bestellen` : `${nl} nach dem Lesen bestellen`) : "";  // für den Vorleser: die Zahlen „9 + 10“ allein sagen das nicht
   haupt.setAttribute("aria-label", modus === "bestellen" && nl ? `${lesenText} …` : lang);
@@ -1309,7 +1308,7 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
   // Ungelesene Tage (nur beim Bestellen): Der Dienst kennt ihren Stand nicht, sie gehen nie in die Vorschau des Dienstes, sondern werden erst gelesen.
   const lesen = lesenOk && aktion === "bestellen" ? auswahlTage(fest).filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === "unbekannt" && ungelesenLesbar(t.kind + "|" + t.datum)) : [];
   if (tage.length + lesen.length > MAX_TAGE_AUFTRAG) { zuVieleTage(tage.length + lesen.length); return null; }
-  if (!tage.length && lesen.length) return {v: null, tage, gewaehlt: [], trotz: [], lesen};
+  if (!tage.length && lesen.length) return {v: null, tage, gewaehlt: [], trotz: [], lesen, kinder: aktuell.daten.kinder};
   if (!tage.length) {
     if (leerOk) return {leer: true};
     fensterOeffnen("Nichts gewählt", el("p", {}, aktion === "bestellen" ? "Unter den gewählten Tagen ist keiner noch nicht bestellt." : "Unter den gewählten Tagen ist keiner bestellt."));
@@ -1328,7 +1327,7 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
   if (!r.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)); return null; }
   const v = r.daten;
   const gewaehlt = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === aktion).map((t) => ({kind: k.kind, datum: t.datum, preis_cent: t.preis_cent, ...(t.menue ? {menue: t.menue} : {})})));  // menue: das Menü, das die Vorschau gezeigt hat
-  return {v, tage, gewaehlt, trotz: fristTrotz(v), lesen};
+  return {v, tage, gewaehlt, trotz: fristTrotz(v), lesen, kinder: aktuell.daten.kinder};  // kinder: der eben gelesene Stand, für die Guthabenwarnung der Vorschau
 }
 
 /* --- Ungelesene Tage direkt bestellen ------------------------------------------------------------------------------ */
@@ -1357,7 +1356,7 @@ function vorschauMitLesen(geladen) {
     title: "Zuerst liest LunchLoop MensaMax für die ungelesenen Tage. Gesendet wird danach nur, was als offen dasteht; ist etwas anders als hier gezeigt, kommt zuerst eine neue Vorschau.",
     onclick: () => lesenDannBestellen(geladen, ok, status)}, text);
   const hatSicher = v && v.kinder.some((k) => k.tage.length);
-  fensterOeffnen("Vorschau: bestellen", hinweis, ...(v ? vorschauHinweise(v, []) : []),
+  fensterOeffnen("Vorschau: bestellen", hinweis, ...(v ? vorschauHinweise(v, [], "bestellen", geladen.kinder) : []),
     hatSicher ? el("h3", {klasse: "vorschau-teil", id: "vorschau-sicher"}, `Sicher (${tage(sicher)})`) : null, hatSicher ? vorschauTabelle(v, "bestellen", []) : null,
     hatSicher ? el("h3", {klasse: "vorschau-teil", id: "vorschau-lesen"}, `Erst lesen, dann bestellen (${tage(n)})`) : null, lesenTabelle(lesen), status,
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", id: "lesen-abbrechen", onclick: () => $("#fenster").close()}, "Abbrechen")));
@@ -1462,8 +1461,9 @@ function vorschauTabelle(v, aktion, trotz) {
   return el("table", {klasse: "vorschau-tabelle"}, el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Kind"), el("th", {scope: "col"}, "Tag"), el("th", {scope: "col"}, "Aktion"), el("th", {scope: "col", klasse: "v-preis"}, "Preis"))), el("tbody", {}, zeilen));
 }
 
-function vorschauHinweise(v, trotz) {
+function vorschauHinweise(v, trotz, aktion, kinder) {
   const hinweise = [];
+  if (aktion === "bestellen") hinweise.push(...guthabenHinweise(v, kinder));
   if (v.pause) hinweise.push(el("p", {klasse: "meldung schlecht"}, v.pause));  // der Seitencheck stoppt alle Klicks, auch Abbestellungen
   if (v.ohne_preis) hinweise.push(el("p", {klasse: "meldung"}, `${v.ohne_preis} Essen ohne erkennbaren Preis.`));
   if (trotz.length) hinweise.push(fristWarnung(v, trotz));
@@ -1483,7 +1483,7 @@ function vorschauZeigen(aktion, geladen, hinweis = null) {
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: v.anzahl === 0 || Boolean(v.pause),
     title: "Gesendet wird nur, was hier mit „" + (aktion === "bestellen" ? "Bestellen" : "Abbestellen") + "“ steht. Danach liest LunchLoop MensaMax erneut.",
     onclick: () => senden(v, aktion, tage, gewaehlt, ok, trotz)}, `${v.anzahl} Essen ${trotz.length ? "trotzdem abbestellen" : verb} (${euro(v.summe_cent)})`);
-  fensterOeffnen(`Vorschau: ${verb}`, hinweis, ...vorschauHinweise(v, trotz), vorschauTabelle(v, aktion, trotz),
+  fensterOeffnen(`Vorschau: ${verb}`, hinweis, ...vorschauHinweise(v, trotz, aktion, geladen.kinder), vorschauTabelle(v, aktion, trotz),
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
 }
 
@@ -1509,10 +1509,33 @@ async function vorschauBeides() {
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: ab.v.anzahl === 0 || be.v.anzahl === 0 || Boolean(ab.v.pause || be.v.pause),
     title: "Gesendet wird nur, was hier mit „Abbestellen“ oder „Bestellen“ steht: zuerst das Abbestellen, dann das Bestellen. Danach liest LunchLoop MensaMax erneut.",
     onclick: () => sendenBeides(ab, be, ok)}, `${be.v.anzahl} Essen bestellen und ${ab.v.anzahl} ${ab.trotz.length ? "trotzdem " : ""}abbestellen (${euro(be.v.summe_cent)})`);
-  fensterOeffnen("Vorschau: abbestellen und bestellen", ...vorschauHinweise(ab.v, ab.trotz), ...vorschauHinweise(be.v, []),
+  fensterOeffnen("Vorschau: abbestellen und bestellen", ...vorschauHinweise(ab.v, ab.trotz, "abbestellen", ab.kinder), ...vorschauHinweise(be.v, [], "bestellen", be.kinder),
     el("h3", {klasse: "vorschau-teil abbestellen", id: "vorschau-abbestellen"}, `Abbestellen (${ab.v.anzahl} ${ab.v.anzahl === 1 ? "Tag" : "Tage"})`), vorschauTabelle(ab.v, "abbestellen", ab.trotz),
     el("h3", {klasse: "vorschau-teil", id: "vorschau-bestellen"}, `Bestellen (${be.v.anzahl} ${be.v.anzahl === 1 ? "Tag" : "Tage"})`), vorschauTabelle(be.v, "bestellen", []),
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+}
+
+/* Die Vorschau ist eine Schätzung aus dem zuletzt abgerufenen Guthaben, keine Zusage von MensaMax. */
+function guthabenHinweise(v, kinder) {
+  return v.kinder.flatMap((k) => {
+    const tage = k.tage.filter((t) => t.art === "bestellen").sort((a, b) => a.datum.localeCompare(b.datum));
+    if (!tage.length) return [];
+    const konto = kinder.find((x) => x.id === k.kind);
+    if (!konto || konto.guthaben_cent == null || !konto.guthaben_abgerufen) {
+      return [el("p", {klasse: "meldung", "data-guthaben-warnung": k.kind}, `${k.name}: Das Guthaben ist unbekannt. Bitte vor der Bestellung erneut abrufen.`)];
+    }
+    const summe = tage.reduce((s, t) => s + t.preis_cent, 0);
+    if (summe <= konto.guthaben_cent) return [];
+    let rest = konto.guthaben_cent, letzter = null;
+    for (const tag of tage) {
+      if (tag.preis_cent > rest) break;
+      rest -= tag.preis_cent;
+      letzter = tag.datum;
+    }
+    const reichweite = letzter ? `Voraussichtlich reicht es bis einschließlich ${datumKurz(letzter)}.` : "Voraussichtlich reicht es für kein ausgewähltes Essen.";
+    return [el("p", {klasse: "meldung schlecht", "data-guthaben-warnung": k.kind},
+      `${k.name}: Das zuletzt abgerufene Guthaben (${euro(konto.guthaben_cent)}, Stand ${zeit(konto.guthaben_abgerufen)}) reicht nicht für alle ausgewählten Essen (${euro(summe)}). ${reichweite} MensaMax entscheidet bei jeder Bestellung; der Kontostand kann sich geändert haben.`)];
+  });
 }
 
 /* Abbestellen nach Ablauf der Bestellfrist (aus homebase, Entscheidung des Nutzers vom 14.12.2026): MensaMax löscht dann nur nach
@@ -1936,8 +1959,55 @@ async function ansichtMeldungen(ziel) {
       : [eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe.")]));
 }
 
+/* --- MensaMax und Fristen ---------------------------------------------------------------------------------------- */
+async function ansichtInfo(ziel) {
+  const r = await api("GET", "einstellungen");
+  if (!r.ok) {
+    ziel.replaceChildren(el("h1", {}, "MensaMax & Fristen"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
+      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtInfo(ziel)}, "Erneut laden"));
+    return;
+  }
+  const felder = {};
+  const zeilen = [["bestellen", "Bestellen"], ["abbestellen", "Abbestellen"]].map(([key, titel]) => {
+    const tage = el("input", {type: "number", min: 0, max: 14, step: 1, value: r.daten[key + "_tage_vorher"] ?? ""});
+    const uhr = el("input", {type: "time", value: r.daten[key + "_bis"] ?? ""});
+    felder[key] = {tage, uhr};
+    return el("div", {}, el("h3", {}, titel), el("label", {klasse: "feld"}, "Kalendertage vor dem Essen (0 bis 14)", tage),
+      el("label", {klasse: "feld"}, "Bis Uhrzeit", uhr));
+  });
+  const meldung = el("p", {klasse: "meldung", role: "status", hidden: true});
+  const speichern = el("button", {klasse: "knopf", type: "submit"}, "Fristen speichern");
+  const formular = el("form", {klasse: "karte", onsubmit: async (event) => {
+    event.preventDefault();
+    const eingabe = {};
+    for (const [key, f] of Object.entries(felder)) {
+      eingabe[key + "_tage_vorher"] = f.tage.value === "" ? null : Number(f.tage.value);
+      eingabe[key + "_bis"] = f.uhr.value || null;
+    }
+    speichern.disabled = true;
+    const antwort = await api("PUT", "einstellungen", eingabe);
+    speichern.disabled = false;
+    meldung.hidden = false;
+    meldung.className = antwort.ok ? "meldung gut" : "meldung schlecht";
+    meldung.textContent = antwort.ok ? "Fristen gespeichert." : antwort.daten.fehler;
+  }}, el("h2", {}, "Bestellfristen"),
+    el("p", {}, "Trage die Fristen deiner Einrichtung ein. Sie gelten für alle Kinder und auch für die Automatik. Tage und Uhrzeit jeweils gemeinsam angeben; leer lassen, wenn keine Frist bekannt ist. Maßgeblich sind die Regeln in MensaMax."),
+    ...zeilen, meldung, speichern);
+  ziel.replaceChildren(el("h1", {}, "MensaMax & Fristen"), formular,
+    el("section", {klasse: "karte"}, el("h2", {}, "Bestellen in MensaMax"),
+      el("p", {}, el("a", {href: "https://mensahaus.de/mensamax/index.aspx", target: "_blank", rel: "noopener noreferrer"}, "MensaMax öffnen")),
+      el("p", {}, "Nach der Anmeldung kannst du eine Dauerbestellung in MensaMax unter Meine Daten → Meine Benutzerdaten → Dauerbestellung aufgeben. Dort sind auch Bestellungen mehr als 12 Wochen im Voraus möglich; LunchLoop kann derzeit höchstens 12 Wochen im Voraus buchen."),
+      el("p", {}, "Wenn für die Dauerbestellung nicht genug Guthaben vorhanden ist, wird das nächste beziehungsweise früheste Essen automatisch gelöscht. Achte deshalb auf ausreichendes Guthaben.")),
+    el("section", {klasse: "karte"}, el("h2", {}, "Guthaben aufladen"),
+      el("p", {}, "Inhaberin: Daniela Reinhart"), el("p", {}, "IBAN: DE91 2129 0016 0011 2999 61"),
+      el("p", {}, "Verwendungszweck: Benutzername des Kindes")),
+    el("section", {klasse: "karte"}, el("h2", {}, "Kontakt"),
+      el("p", {}, el("a", {href: "mailto:infolirumlarum@gmail.com"}, "infolirumlarum@gmail.com")),
+      el("p", {}, el("a", {href: "tel:01717201831"}, "0171 7201831"))));
+}
+
 /* --- Ansichten ---------------------------------------------------------------------------------------------------- */
-const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, meldungen: ansichtMeldungen};
+const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtInfo, meldungen: ansichtMeldungen};
 
 let ladekette = Promise.resolve();
 function neuLaden() {

@@ -271,11 +271,11 @@ button.sq.starr { cursor: default; }
   .auswahl-text > #auswahlliste-platz { grid-column: 2; grid-row: 1; justify-self: start; white-space: nowrap; }
   .auswahl-text > #auswahlsumme { grid-column: 1 / -1; grid-row: 2; }
 }
-/* Der lange Hauptknopf „… bestellen · … abbestellen · Preis …“ ist breiter als der Platz neben dem Text: unter 100 rem steht für beides die kurze Beschriftung („3 + 2 …“, der
-   zugängliche Name bleibt ausführlich). So bleibt die Leiste einzeilig, der Hinweis „n außerhalb“ wird nicht überdeckt und nichts rutscht in eine zweite Zeile. */
+/* Der Hauptknopf mit Preis („… bestellen · 38,00 € …“, bei beidem noch länger) ist breiter als der Platz neben dem Text, und wie breit er wird, hängt von der Schrift ab. Unter 100 rem steht
+   darum immer die kurze Beschriftung („3 bestellen …“, „3 + 2 …“; der zugängliche Name und die Vorschau nennen alles). So bleibt die Leiste einzeilig, und der Hinweis „n außerhalb“ wird nicht überdeckt. */
 @media (max-width: 99.99rem) {
-  #aktion[data-modus="beides"] .lang { display: none; }
-  #aktion[data-modus="beides"] .kurz { display: inline; }
+  .auswahl-knoepfe .lang { display: none; }
+  .auswahl-knoepfe .kurz { display: inline; }
 }
 @media (max-width: 40rem) { .auswahl-text { min-height: 6.5rem; align-content: center; } }
 /* „Anna 25 / 12“: erst die Tage zum Bestellen, dann die zum Abbestellen; Vorleser und Tooltip nennen es ausgeschrieben, die Farbe ist nur Zusatz. */
