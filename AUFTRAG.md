@@ -1,4 +1,11 @@
-# Aktueller Auftrag: Eigenes Logo statt des einfachen „L“
+# Aktueller Auftrag: Guthaben in der Bestellvorschau
+
+**Auftrag vom 18.12.2026:** Vor der Bestellung je Kind warnen, wenn das zuletzt abgerufene
+Guthaben für die Auswahl nicht ausreicht. Die Vorschau schätzt anhand der ausgewählten Essen in
+zeitlicher Reihenfolge, bis zu welchem Tag das Guthaben reicht, und nennt den Stand des Abrufs.
+Die Auswahl und das Bestellverhalten bleiben unverändert; MensaMax entscheidet über jede Buchung.
+
+## Früherer Auftrag: Eigenes Logo statt des einfachen „L“
 
 **Auftrag vom 18.12.2026** (Nutzer: „Überlege dir nochmal ein cooleres Logo, als das einfache L. Das sollte auch unten in der Taskleiste so angezeigt werden“):
 Neues Logo „L mit Schleife“ (Entwurf G, vom Nutzer gewählt; Hintergrund dunkle Pflaume) in der Seitenleiste, als Symbol des App-Fensters (Taskleiste) und der Verknüpfungen im Startmenü und auf dem Desktop sowie für
