@@ -925,6 +925,24 @@ class Oberflaeche(unittest.TestCase):
                 if breite == "pc":
                     self.assertLess(hoehen[0], 75, hoehen)  # eine Zeile
 
+    def test_zugaenglicher_name_des_aussen_chips_folgt_der_anzahl(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        self.offene_waehlen(seite)
+        seite.locator('[data-montag="2026-12-14"]').first.click()  # andere Woche: die gewählten Tage der ersten Woche stehen jetzt außerhalb
+        chip = seite.locator("#auswahlliste")
+        chip.wait_for()
+        vorher = int(chip.inner_text().split()[0])
+        self.assertGreater(vorher, 1)
+        self.assertIn(f"{vorher} gewählte Tage", chip.get_attribute("aria-label"))
+        chip.click()
+        seite.locator("dialog[open] .tag-chip").first.click()  # ein Tag weniger, der Chip bleibt derselbe Knopf
+        seite.get_by_text(f"{vorher - 1} außerhalb").wait_for()
+        name = chip.get_attribute("aria-label")
+        self.assertIn(f"{vorher - 1} gewählt", name)  # sichtbare und vorgelesene Anzahl stimmen überein
+        self.assertNotIn(f"{vorher} gewählte", name)
+
     def test_rotes_kreuz_hebt_die_auswahl_erst_nach_rueckfrage_auf(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
