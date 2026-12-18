@@ -143,12 +143,18 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .chips-titel { font-size: var(--text-s); font-weight: 650; color: var(--muted-ink); margin-right: var(--space-1); }
 .chips.filter .chip { min-height: 34px; padding: 0 var(--space-3); gap: var(--space-1); font-size: var(--text-s); }
 .zellinhalt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+/* Reihenfolge unabhängig vom Aufbau: Kästchen und Status, dann die Menüwahl, dann (nur bei abweichendem Gericht) Gericht mit Preis, zuletzt das bestellte Menü.
+   Das Gericht rückt neben die Menüwahl, wenn der Platz reicht, statt eine eigene Zeile zu belegen: Die Zeile wird nach einer Menüänderung nicht höher als die übrigen. */
+.zellinhalt > .tag-wahl { order: 1; }
+.zellinhalt > .menue-wahl { order: 2; min-width: 0; }
+.zellinhalt > .gericht-zelle { order: 3; flex: 0 1 auto; min-width: 0; padding-left: 0; }
+.zellinhalt > .menue-bestellt { order: 4; flex-basis: 100%; }
 .aktionen { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .werkzeuge { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .knopf.aufheben { gap: var(--space-1); }
 .knopf.aufheben .symbol { width: 16px; height: 16px; }
 .gruppenkasten, .tagzeile input { width: 1.25rem; height: 1.25rem; flex: none; margin: 0; accent-color: var(--plum); }
-.gruppenwahl { position: relative; display: inline-flex; flex: none; width: 1.25rem; height: 1.25rem; cursor: pointer; }
+.gruppenwahl { position: relative; isolation: isolate; display: inline-flex; flex: none; width: 1.25rem; height: 1.25rem; cursor: pointer; }
 .gruppenwahl::before { content: ""; position: absolute; inset: -12px; }
 .gruppenwahl input { position: relative; z-index: 1; }
 .tagzeile { display: flex; align-items: center; gap: var(--space-2); }
@@ -156,8 +162,8 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .spaltenkopf, .wochenkopf { min-height: 56px; align-content: center; }  /* 44 px Ziel plus 6 px Luft je Seite für das Tageskästchen der Nachbarzeile */
 .tafel .wochenzeile th { background: var(--paper); border-top: 1px solid var(--field-edge); padding-block: var(--space-1); }
 .wochenkopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
-.tafel-rahmen.lang { max-height: 70vh; overflow: auto; }
-.tafel-rahmen.lang thead th { position: sticky; top: 0; z-index: 1; }
+.tafel-rahmen.lang { max-height: min(70vh, 30rem); overflow: auto; }  /* gut eine Woche; die Übersicht darunter rückt nach oben */
+.tafel-rahmen.lang thead th { position: sticky; top: 0; z-index: 3; }  /* über allen Kästchen der Zeilen, die darunter wegscrollen */
 .tafel-rahmen.lang .tafel td, .tafel-rahmen.lang .tafel th { padding-block: var(--space-1); }
 .zelle.aus, .tafel th.aus { opacity: 0.6; }
 .tafel-rahmen { overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
@@ -200,13 +206,38 @@ tr.gleich .gericht-zelle { display: none; }
 
 /* Übersicht der nächsten zwölf Wochen: ein Block je Woche, ein Quadrat je Tag und Kind (bestellte Tage zeigen das Menükürzel). */
 .wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr)); gap: var(--space-2); }
-.wochenblock { display: grid; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); cursor: pointer; min-height: var(--touch); }
+.wochenblock { display: grid; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); min-width: 0; }
 .wochenblock:hover { border-color: var(--field-edge); }
 .wochenblock.zeigt { border-color: var(--plum); box-shadow: 0 0 0 2px var(--plum); background: var(--lilac); }
-.block-kopf { display: flex; flex-direction: column; gap: 0; white-space: nowrap; }
-.quadrate { display: flex; gap: 3px; align-items: center; }
+/* Der Kopf wechselt zur Woche, die Quadrate wählen Tage an oder ab; beides sind echte Knöpfe (Tastatur, Vorleser). */
+.block-kopf { display: flex; flex-direction: column; gap: 0; white-space: nowrap; align-items: flex-start; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-s); }
+.block-kopf:hover strong { text-decoration: underline; }
+.block-zeilen { display: grid; gap: var(--space-1); min-width: 0; }
+.quadrate { display: flex; gap: 3px; align-items: center; min-width: 0; }
 .kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
+.block-kopfzeile { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 2px var(--space-1); }
+.wochenwahlen { display: flex; flex-wrap: wrap; gap: 2px; }
+button.wochenwahl { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; font: inherit; color: inherit; }
+button.wochenwahl:hover { background: var(--lilac); }
+button.wochenwahl.starr { cursor: default; opacity: 0.45; }
 .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
+button.sq { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
+button.sq:hover:not(.starr) { filter: brightness(0.94); }
+button.sq.starr { cursor: default; }
+.block-kopf:focus-visible, button.sq:focus-visible, button.wochenwahl:focus-visible { outline: 2px solid var(--plum); outline-offset: 2px; }
+/* Tablet und Handy (und Geräte mit Touch): Wochenblöcke in Fingergröße. Tagesquadrate und Wochenwahl sind mindestens 44 × 44 px, auch bei 320 px Breite
+   (Kürzel 16 px + fünf Quadrate à 44 px + Abstände passen in einen Block); breiter als zwei Blöcke je Zeile braucht es dafür nicht. */
+@media (max-width: 52rem), (pointer: coarse) {
+  .wochenbloecke { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 6px; }
+  .wochenblock { padding: 4px 6px; gap: 2px; }
+  .block-kopfzeile { flex-wrap: wrap; align-items: center; }
+  .block-kopf { flex-direction: row; align-items: center; gap: var(--space-2); min-height: var(--touch); }
+  button.wochenwahl { width: var(--touch); height: var(--touch); }
+  .block-zeilen { gap: 4px; }
+  .quadrate { gap: 3px; }
+  .quadrate > .kuerzel.klein { width: 16px; height: 16px; font-size: 0.625rem; margin-right: 0; }
+  .sq { flex: 1 0 44px; min-width: 44px; height: var(--touch); }
+}
 .sq .symbol { width: 13px; height: 13px; stroke-width: 3; }
 .menue-kuerzel { font-size: 0.6875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; }
 .sq.bestellt { background: var(--mint); color: var(--pine); box-shadow: none; }
@@ -224,6 +255,7 @@ tr.gleich .gericht-zelle { display: none; }
 .auswahlleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
 .auswahlleiste.aktiv { border-color: var(--plum); }
 .auswahl-text { display: grid; }
+#auswahlsumme:empty::before { content: "\00a0"; }  /* Sicherung: zwei Zeilen Höhe, auch wenn der Text noch fehlt */
 .auswahl-knoepfe .kurz { display: none; }
 .auswahl-knoepfe { margin-left: auto; display: flex; gap: var(--space-2); flex-wrap: wrap; }
 #auswahlliste-platz:empty { display: none; }
@@ -255,10 +287,9 @@ tr.gleich .gericht-zelle { display: none; }
   .tafel td.zelle.leer { border-style: dashed; }
   .zellkind { display: inline-grid; width: 22px; height: 22px; font-size: 0.6875rem; }
   .spaltenkopf { flex-wrap: wrap; gap: 0 var(--space-2); }
-  .wochenbloecke { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .wochenblock { padding: 6px; }
-  .quadrate { gap: 2px; }
-  .kuerzel.klein { width: 14px; height: 14px; font-size: 0.5625rem; margin-right: 0; }
+  /* Handy: ein Block je Zeile, die Übersicht rückt näher an den Rand, damit fünf Quadrate à 44 px auch bei 320 px passen. */
+  .wochenbloecke { grid-template-columns: minmax(0, 1fr); }
+  .ueberblick .karte { padding: var(--space-2); }
   .gericht-zelle, .menue-wahl, .menue-bestellt { padding-left: 0; }
   .tafel td { min-width: 0; }
   .menue-option { padding-left: 0; padding-right: 0; }
@@ -315,3 +346,32 @@ dialog.kalender[open] { width: min(44rem, calc(100vw - 2 * var(--space-4))); dis
 .ohneverbindung .status { font-style: italic; }  /* volle Deckkraft: der Text braucht 4,5:1 */
 details.karte summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; }
 .knopf.abbestellen { color: var(--berry); border-color: var(--berry); }
+
+.ueberblick-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.gruppenwahl.leer { visibility: hidden; }
+
+/* Vorschau vor dem Bestellen: Spalten oben bündig, Preis rechts, Knöpfe mit Abstand zur Tabelle. */
+.vorschau-tabelle { width: 100%; margin-bottom: var(--space-4); border-collapse: collapse; }
+.vorschau-tabelle th, .vorschau-tabelle td { padding: var(--space-2) var(--space-3) var(--space-2) 0; text-align: left; vertical-align: top; border-top: 1px solid var(--edge); }
+.vorschau-tabelle thead th { border-top: 0; padding-top: 0; font-size: var(--text-s); font-weight: 600; color: var(--muted-ink); }
+.vorschau-tabelle .v-kind span, .vorschau-tabelle .v-aktion span { display: block; }
+.vorschau-tabelle .v-tag { white-space: nowrap; }
+.vorschau-tabelle .v-preis { padding-right: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 30rem) {
+  .vorschau-tabelle thead { display: none; }
+  .vorschau-tabelle tr { display: grid; grid-template-columns: 1fr auto; column-gap: var(--space-3); border-top: 1px solid var(--edge); padding: var(--space-2) 0; }
+  .vorschau-tabelle td { padding: 2px 0; border: 0; }
+  .vorschau-tabelle .v-kind { grid-column: 1; grid-row: 1; }
+  .vorschau-tabelle .v-preis { grid-column: 2; grid-row: 1; }
+  .vorschau-tabelle .v-tag { grid-column: 1 / -1; grid-row: 2; }
+  .vorschau-tabelle .v-aktion { grid-column: 1 / -1; grid-row: 3; }
+}
+.textknopf { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; font: inherit; font-size: var(--text-s); font-weight: 600; color: var(--plum); background: none; border: 0; cursor: pointer; text-align: left; }
+.textknopf .unterstrichen { text-decoration: underline; }
+.ausserhalb { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); max-height: 55vh; overflow: auto; }
+.ausserhalb-woche { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--edge); }
+.tag-chip { min-height: var(--touch); gap: var(--space-2); }
+.tag-chip .symbol { width: 14px; height: 14px; flex: none; }
+.erklaerung { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
+.erklaerung summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; color: var(--plum); }
+.erklaerung ul { margin: 0 0 var(--space-2); padding-left: var(--space-4); display: grid; gap: var(--space-2); font-size: var(--text-s); }
