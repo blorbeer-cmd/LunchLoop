@@ -896,7 +896,7 @@ function auswahlAktualisieren() {
     $("#auswahlsumme").replaceChildren(...Object.entries(jeKind).flatMap(([id, [b, a]], i) => {
       const name = namen[id] || id;
       const text = `${name}: ${b} zu bestellen, ${a} abzubestellen`;
-      return [i ? " · " : null, el("span", {klasse: "je-kind", title: text},
+      return [i ? " · " : "", el("span", {klasse: "je-kind", title: text},
         el("span", {"aria-hidden": "true"}, `${name} `, el("span", {klasse: "zahl-bestellen"}, String(b)), " / ", el("span", {klasse: "zahl-abbestellen"}, String(a))),
         el("span", {klasse: "nur-vorleser"}, text))];
     }));
@@ -965,17 +965,24 @@ function ausserhalbInhalt() {
   const je = new Map();
   for (const schluessel of eintraege) { const m = montagVon(schluessel.split("|")[1]); je.set(m, [...(je.get(m) || []), schluessel]); }
   const abwaehlen = (liste) => { for (const x of liste) zustand.auswahl.delete(x); auswahlAktualisieren(); };
+  // Was mit dem Tag geschieht: bestellt wird ein Tag ohne Bestellung, abbestellt ein bestellter; ohne gültigen Stand bleibt es offen.
+  const aktion = (schluessel) => ({nicht_bestellt: "bestellen", bestellt: "abbestellen"})[(zustand.preise[schluessel] || {}).status] || "Stand unbekannt";
+  const zaehlen = (liste) => {
+    const b = liste.filter((x) => aktion(x) === "bestellen").length, a = liste.filter((x) => aktion(x) === "abbestellen").length;
+    return [b ? `${b} bestellen` : null, a ? `${a} abbestellen` : null].filter(Boolean).join(" · ");
+  };
   const wochen = [...je].map(([m, liste]) => el("section", {klasse: "ausserhalb-woche"},
-    el("div", {klasse: "zeile getrennt"}, el("strong", {}, `KW ${kalenderwoche(m)} · ${datumKnapp(m)}–${datumKnapp(isoPlus(m, 4))}`),
+    el("div", {klasse: "zeile getrennt"}, el("div", {klasse: "woche-titel"}, el("strong", {}, `KW ${kalenderwoche(m)} · ${datumKnapp(m)}–${datumKnapp(isoPlus(m, 4))}`), el("span", {klasse: "muted small"}, zaehlen(liste))),
       el("button", {klasse: "knopf", type: "button", "aria-label": `KW ${kalenderwoche(m)}: ${liste.length} Tage abwählen`, onclick: () => abwaehlen(liste)}, `Woche abwählen (${liste.length})`)),
     el("div", {klasse: "chips"}, liste.map((schluessel) => {
       const [kind, datum] = schluessel.split("|");
-      return el("button", {klasse: "chip tag-chip", type: "button", "aria-label": `${namen[kind] || kind} ${datumKurz(datum)} abwählen`, onclick: () => abwaehlen([schluessel])},
-        `${namen[kind] || kind} ${datumKurz(datum)}`, symbol("schliessen"));
+      const was = aktion(schluessel);
+      return el("button", {klasse: `chip tag-chip ${was === "bestellen" ? "zum-bestellen" : was === "abbestellen" ? "zum-abbestellen" : ""}`, type: "button", "aria-label": `${namen[kind] || kind} ${datumKurz(datum)} abwählen (${was})`, onclick: () => abwaehlen([schluessel])},
+        `${namen[kind] || kind} ${datumKurz(datum)}`, el("span", {klasse: "chip-aktion"}, was), symbol("schliessen"));
     }))));
   return {
     titel: `Gewählt, nicht in der Ansicht (${eintraege.length})`,
-    teile: [el("div", {klasse: "ausserhalb"}, wochen),
+    teile: [el("p", {klasse: "muted ausserhalb-summe"}, zaehlen(eintraege) || "Stand unbekannt"), el("div", {klasse: "ausserhalb"}, wochen),
       el("div", {klasse: "zeile"}, el("button", {klasse: "knopf", type: "button", onclick: () => abwaehlen(eintraege)}, `Alle ${eintraege.length} abwählen`),
         el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"))],
   };

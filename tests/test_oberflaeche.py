@@ -949,6 +949,26 @@ class Oberflaeche(unittest.TestCase):
         self.assertIn(f"{vorher - 1} gewählt", name)  # sichtbare und vorgelesene Anzahl stimmen überein
         self.assertNotIn(f"{vorher} gewählte", name)
 
+    def test_fenster_ausserhalb_nennt_je_tag_bestellen_oder_abbestellen(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        self.offene_waehlen(seite)
+        seite.locator('[data-montag="2026-12-14"]').first.click()  # die Tage der ersten Woche stehen jetzt außerhalb
+        seite.locator("#auswahlliste").wait_for()
+        seite.evaluate("zustand.preise['anna|2026-12-07'].status = 'bestellt'")  # ein bereits bestellter Tag in der Auswahl: er würde abbestellt
+        seite.locator("#auswahlliste").click()
+        fenster = seite.locator("dialog[open]")
+        anna = fenster.locator(".tag-chip", has_text="Anna Mo., 07.12.")
+        expect(anna).to_contain_text("abbestellen")
+        self.assertIn("abbestellen", anna.get_attribute("class") + anna.get_attribute("aria-label"))
+        dienstag = fenster.locator(".tag-chip", has_text="Anna Di., 08.12.")
+        expect(dienstag).to_contain_text("bestellen")
+        self.assertNotIn("abbestellen", dienstag.inner_text())
+        self.assertIn("(bestellen)", dienstag.get_attribute("aria-label"))
+        expect(fenster.locator(".ausserhalb-summe")).to_contain_text("abbestellen")  # Summe oben im Fenster
+        expect(fenster.locator(".woche-titel").first).to_contain_text("1 abbestellen")  # und je Woche
+
     def test_auswahlleiste_nennt_je_kind_tage_zum_bestellen_und_zum_abbestellen(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
@@ -959,6 +979,8 @@ class Oberflaeche(unittest.TestCase):
         summe = seite.locator("#auswahlsumme")
         expect(summe.locator(".je-kind").first).to_have_attribute("title", "Anna: 2 zu bestellen, 0 abzubestellen")
         self.assertEqual(summe.locator('.je-kind [aria-hidden="true"]').first.inner_text().replace("\n", " "), "Anna 2 / 0")
+        self.assertNotIn("null", summe.text_content())  # kein „null“ aus dem Trennzeichen vor dem ersten Kind
+        self.assertTrue(summe.text_content().startswith("Anna"), summe.text_content())
         self.assertEqual(summe.locator(".je-kind").nth(1).get_attribute("title"), "Ben: 1 zu bestellen, 0 abzubestellen")
         self.assertEqual(summe.locator(".je-kind .nur-vorleser").first.inner_text(), "Anna: 2 zu bestellen, 0 abzubestellen")
 
