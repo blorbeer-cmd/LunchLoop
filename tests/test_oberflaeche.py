@@ -625,6 +625,10 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.locator('[data-zeile="anna|2026-12-07"] .status').wait_for()
         self.assertGreater(seite.locator("[data-quadrat].nicht_bestellt").count(), 0)
+        offen = seite.locator("[data-quadrat].nicht_bestellt:not(.starr)").first
+        schluessel = offen.get_attribute("data-quadrat")
+        self.assertIn("nicht bestellt", offen.get_attribute("aria-label").lower())
+        self.assertEqual(offen.get_attribute("aria-disabled"), "false")
         seite.route("**/api/status", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
         seite.evaluate("statusLaden().then((ok) => ok || zeilenUnbekannt())")
         seite.locator(".zelle .status", has_text="Stand unbekannt").first.wait_for()
@@ -635,6 +639,10 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#abbestellen")).to_be_disabled()
         self.assertNotIn("nicht bestellt", seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label").lower())
         self.assertIn("Stand unbekannt", seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label"))
+        quadrat = seite.locator(f'[data-quadrat="{schluessel}"]')  # auch der Knopf im Vorleser: kein alter Status, nicht bedienbar
+        self.assertNotIn("nicht bestellt", quadrat.get_attribute("aria-label").lower())
+        self.assertIn("Stand unbekannt", quadrat.get_attribute("aria-label"))
+        self.assertEqual(quadrat.get_attribute("aria-disabled"), "true")
         seite.unroute_all(behavior="ignoreErrors")
         seite.evaluate("statusZeilenAktualisieren()")  # wieder ein gültiger Stand: die Leiste rechnet wieder
         expect(seite.locator("#bestellen")).to_be_enabled()

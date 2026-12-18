@@ -765,7 +765,10 @@ function zeilenUnbekannt() {
   for (const z of document.querySelectorAll("[data-zaehlung]")) z.textContent = "· Stand unbekannt";  // keine Zahlen ohne gültigen Stand
   for (const q of document.querySelectorAll("[data-quadrat]")) {
     if (q.classList.contains("kein")) continue;
-    q.className = "sq unbekannt"; q.title = "Stand unbekannt"; q.replaceChildren(symbol("frage"));
+    q.className = "sq unbekannt starr"; q.title = "Stand unbekannt"; q.replaceChildren(symbol("frage"));
+    if (q.tagName === "BUTTON") {  // der Knopf sagt es auch dem Vorleser: kein alter Status, nicht bedienbar
+      q.setAttribute("aria-disabled", "true"); q.setAttribute("aria-label", "Stand unbekannt (nicht wählbar)");
+    }
   }
   const aufgaben = document.querySelector(".aufgaben");
   if (aufgaben) aufgaben.hidden = true;  // ohne gültigen Stand keine Aussage wie „noch nicht bestellt“
