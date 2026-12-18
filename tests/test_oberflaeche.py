@@ -1034,7 +1034,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7)])
         # Weitere Runden mit breiterer Schrift: Die Prüfung gilt nicht nur für die Schrift dieses Rechners (in der CI sind die Texte breiter).
-        for breite, spur in [(b, s_) for s_ in (0, 0.06, "dejavu") for b in (641, 700, 900, 1100, 1500)]:
+        for breite, spur in [(b, s_) for s_ in (0, 0.06, "dejavu") for b in (641, 700, 900, 1100, 1280, 1500, 1599, 1700)]:
             with self.subTest(breite=breite, buchstabenabstand=spur):
                 kontext = self.browser.new_context(viewport={"width": breite, "height": 900})
                 self.addCleanup(kontext.close)
@@ -1056,6 +1056,9 @@ class Oberflaeche(unittest.TestCase):
                 for modus in ("bestellen", "abbestellen", "beides"):
                     self.aktion_waehlen(seite, modus)
                     hoehen[modus] = hoehe()
+                    sichtbar = seite.locator("#aktion").inner_text().strip()  # innerText zählt nur, was wirklich angezeigt wird: der Hauptknopf ist nie leer
+                    self.assertRegex(sichtbar, r"\d", (modus, breite, spur, sichtbar))
+                    self.assertTrue(sichtbar.endswith("…") or "bestellen" in sichtbar, (modus, breite, spur, sichtbar))
                     kreuz, hinweis = seite.locator(".auswahlleiste > .kreuz").bounding_box(), chip.bounding_box()
                     self.assertTrue(hinweis["x"] + hinweis["width"] <= kreuz["x"] + 1 or hinweis["y"] + hinweis["height"] <= kreuz["y"] + 1 or kreuz["y"] + kreuz["height"] <= hinweis["y"] + 1,
                                     (modus, hinweis, kreuz))  # der Hinweis liegt nie unter dem roten Kreuz
