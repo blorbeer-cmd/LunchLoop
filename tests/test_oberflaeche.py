@@ -1851,8 +1851,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("kann den Stand gerade nicht laden").wait_for()
         seite.get_by_role("link", name="Meldungen").click()
         seite.get_by_role("link", name="Essen").click()
-        seite.locator('[data-zeile="anna|2026-12-07"] .status').wait_for()
-        self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
+        expect(seite.locator('[data-zeile="anna|2026-12-07"] .status')).to_have_text("Stand unbekannt")  # wartet, bis die Ansicht neu gezeichnet ist (die alte Zeile kann kurz noch stehen)
 
     def test_kalender_behaelt_beginn_und_ende_beim_blaettern_und_uebernimmt_nichts_ohne_ende(self):
         self.kinder_anlegen()
@@ -2893,6 +2892,31 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#lesen-geaendert")).to_contain_text("Es wurde noch nichts gesendet")
         self.assertEqual(self.anbieter.gesendet, [])
         expect(seite.locator("#bestaetigen")).to_contain_text("2 Essen bestellen")  # die neue Vorschau mit Preisen will bestätigt werden
+
+    def test_kommt_nach_dem_lesen_ein_bereits_gelesener_tag_neu_hinzu_kommt_zuerst_eine_neue_vorschau(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-anna|2026-12-14"]').wait_for()
+        vorschauen = []
+        def vorschau_aendern(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            vorschauen.append(1)
+            if len(vorschauen) == 1:  # die erste Vorschau nimmt den gelesenen Tag nicht auf (etwa wegen eines fehlenden Preises), die zweite schon
+                for k in daten["kinder"]:
+                    for t in k["tage"]:
+                        if t["datum"] == "2026-12-08":
+                            t["art"] = "pruefen"
+            route.fulfill(response=antwort, json=daten)
+        seite.route("**/api/vorschau", vorschau_aendern)
+        seite.locator('[id="w-anna|2026-12-08"]').check()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        seite.locator("#lesen-geaendert").wait_for()  # der zuvor ausgeschlossene Tag wird nie ohne neue Bestätigung mitbestellt
+        self.assertEqual(self.anbieter.gesendet, [])
+        expect(seite.locator("#bestaetigen")).to_contain_text("2 Essen bestellen")
 
     def test_eigener_zeitraum_blendet_tage_ausserhalb_aus_und_blaettern_beendet_ihn(self):
         self.kinder_anlegen()

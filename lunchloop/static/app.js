@@ -1422,7 +1422,8 @@ async function lesenDannBestellen(erst, knopf, status) {
     return;
   }
   const gleich = erst.gewaehlt.every((g) => neu.gewaehlt.some((n) => n.kind === g.kind && n.datum === g.datum && n.preis_cent === g.preis_cent && (n.menue || null) === (g.menue || null)));
-  const sicher = !neu.v.pause && gleich && !neu.v.ohne_preis && neu.v.anzahl === neu.gewaehlt.length && neu.gewaehlt.every((g) => g.preis_cent != null);
+  const nurGelesene = neu.gewaehlt.every((n) => erst.gewaehlt.some((g) => g.kind === n.kind && g.datum === n.datum) || erst.lesen.some((t) => t.kind === n.kind && t.datum === n.datum));  // hinzukommen dürfen nur die gelesenen Tage; jeder andere neue Tag braucht erst die Bestätigung seiner Vorschau
+  const sicher = !neu.v.pause && gleich && nurGelesene && !neu.v.ohne_preis && neu.v.anzahl === neu.gewaehlt.length && neu.gewaehlt.every((g) => g.preis_cent != null);
   if (!sicher) {
     // Etwas weicht von der ersten Vorschau ab (Preis, Tag, fehlender Preis, Seitenpause): erst die neue Vorschau mit den Preisen bestätigen lassen.
     vorschauZeigen("bestellen", neu, el("p", {klasse: "meldung", id: "lesen-geaendert"}, "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen."));
