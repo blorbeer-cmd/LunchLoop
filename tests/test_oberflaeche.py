@@ -785,15 +785,76 @@ class Oberflaeche(unittest.TestCase):
                 break
             seite.wait_for_timeout(50)
 
-    def test_quadrate_der_uebersicht_sind_am_handy_gross_genug(self):
+    def test_tagesquadrate_und_wochenwahl_der_uebersicht_sind_auf_schmalen_geraeten_44_px_gross(self):
         self.kinder_anlegen()
-        seite = self.seite("handy")
-        quadrat = seite.locator('[data-quadrat="anna|2026-12-08"]').bounding_box()
-        self.assertGreaterEqual(quadrat["height"], 44)
-        self.assertGreaterEqual(quadrat["width"], 44)
-        kopf = seite.locator('[data-montag="2026-12-07"]').bounding_box()
-        self.assertGreaterEqual(kopf["height"], 40)
-        self.kein_seitwaerts_scrollen(seite)
+        for breite in (320, 375, 640, 768):  # Handy, kleines Tablet; bei 640 und 768 darf es nicht auf die Mausgröße zurückfallen
+            with self.subTest(breite=breite):
+                kontext = self.browser.new_context(viewport={"width": breite, "height": 900})
+                self.addCleanup(kontext.close)
+                seite = kontext.new_page()
+                seite.set_default_timeout(8000)
+                seite.goto(self.app.startadresse())
+                seite.locator('[data-quadrat="anna|2026-12-08"]').wait_for()
+                kleine = seite.evaluate("""() => {
+                    const zu_klein = [];
+                    for (const k of document.querySelectorAll(".wochenbloecke [data-quadrat], .wochenbloecke .wochenwahl, .wochenbloecke .block-kopf")) {
+                        const r = k.getBoundingClientRect();
+                        if (r.height < 43.9 || (!k.classList.contains("block-kopf") && r.width < 43.9)) zu_klein.push([k.className, k.dataset.quadrat || "", Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]);
+                    }
+                    return zu_klein;
+                }""")
+                self.assertEqual(kleine, [])
+                self.kein_seitwaerts_scrollen(seite)
+                self.assertEqual(seite.evaluate("[...document.querySelectorAll('.wochenblock')].filter((b) => b.scrollWidth > b.clientWidth + 1).length"), 0)  # nichts ragt aus dem Block
+
+    def test_auswahlfenster_behaelt_beim_abwaehlen_fokus_und_scrollposition(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-28")
+        seite.locator("#alle-offenen").click()
+        seite.get_by_text("32 gewählt").wait_for()
+        seite.locator('[data-montag="2026-12-28"]').click()
+        seite.locator('[data-montag="2026-12-28"][aria-current="true"]').wait_for()
+        seite.set_viewport_size({"width": 1280, "height": 200})  # niedriges Fenster: die Liste muss im Dialog scrollen
+        trigger = seite.locator("#auswahlliste")
+        trigger.click()
+        fenster = seite.locator("dialog[open]")
+        fenster.wait_for()
+        self.assertTrue(fenster.evaluate("(f) => f.scrollHeight > f.clientHeight + 60"))
+        fenster.evaluate("(f) => { f.scrollTop = 60; }")
+        letzter = fenster.locator(".tag-chip").last
+        letzter.focus()
+        seite.keyboard.press("Enter")  # abwählen per Tastatur
+        seite.get_by_text("31 gewählt").wait_for()
+        zustand = fenster.evaluate("""(f) => ({oben: f.scrollTop, fokus: f.contains(document.activeElement) && document.activeElement.tagName,
+            inChip: document.activeElement.classList.contains("tag-chip") || document.activeElement.classList.contains("knopf")})""")
+        self.assertGreaterEqual(zustand["oben"], 30)  # die Liste springt nicht nach oben
+        self.assertEqual(zustand["fokus"], "BUTTON")  # der Fokus bleibt im Fenster, nie auf der Seite
+        self.assertTrue(zustand["inChip"])
+        seite.keyboard.press("Escape")
+        expect(seite.locator("dialog[open]")).to_have_count(0)
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "auswahlliste")  # zurück zum Hinweis in der Leiste
+
+    def test_uebersichtsabruf_und_nachsehen_sind_bei_laufendem_abruf_gesperrt(self):
+        self.kinder_anlegen()
+
+        def laeuft(route):  # ein anderes Fenster oder das gekoppelte Handy liest gerade
+            antwort = route.fetch()
+            daten = antwort.json()
+            daten["abruf"] = {"zustand": "laeuft"}
+            route.fulfill(response=antwort, json=daten)
+        seite = self.seite("pc")
+        seite.route("**/api/status", laeuft)
+        seite.evaluate("statusLaden().then(() => neuLaden())")
+        seite.wait_for_function("() => zustand.status && zustand.status.abruf && zustand.status.abruf.zustand === 'laeuft' && zustand.laedt !== true")
+        expect(seite.locator("#abrufen")).to_be_disabled()
+        expect(seite.locator("#abrufen-alle")).to_be_disabled()  # auch nach dem Neuaufbau der Ansicht
+        seite.evaluate("zustand.uebersicht.kinder[0].tage.find((t) => t.status === 'nicht_bestellt').status = 'unbekannt'; auswahlAktualisieren()")
+        seite.unroute_all(behavior="ignoreErrors")
+        seite.evaluate("zustand.status.abruf = {zustand: 'fertig'}; abrufstandZeigen(zustand.status.abruf)")
+        expect(seite.locator("#abrufen")).to_be_enabled()
+        expect(seite.locator("#abrufen-alle")).to_be_enabled()
 
     def test_lange_tafel_zeigt_nur_gut_eine_woche_und_scrollt_fuer_sich(self):
         self.kinder_anlegen()

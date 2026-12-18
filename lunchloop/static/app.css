@@ -215,13 +215,28 @@ tr.gleich .gericht-zelle { display: none; }
 .block-zeilen { display: grid; gap: var(--space-1); min-width: 0; }
 .quadrate { display: flex; gap: 3px; align-items: center; min-width: 0; }
 .kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
-button.kuerzel { padding: 0; border: 0; cursor: pointer; font-family: inherit; }
-button.kuerzel:hover { filter: brightness(0.94); }
+.block-kopfzeile { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 2px var(--space-1); }
+.wochenwahlen { display: flex; flex-wrap: wrap; gap: 2px; }
+button.wochenwahl { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; font: inherit; color: inherit; }
+button.wochenwahl:hover { background: var(--lilac); }
 .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
 button.sq { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
 button.sq:hover:not(.starr) { filter: brightness(0.94); }
 button.sq.starr { cursor: default; }
-.block-kopf:focus-visible, button.sq:focus-visible, button.kuerzel:focus-visible { outline: 2px solid var(--plum); outline-offset: 2px; }
+.block-kopf:focus-visible, button.sq:focus-visible, button.wochenwahl:focus-visible { outline: 2px solid var(--plum); outline-offset: 2px; }
+/* Tablet und Handy (und Geräte mit Touch): Wochenblöcke in Fingergröße. Tagesquadrate und Wochenwahl sind mindestens 44 × 44 px, auch bei 320 px Breite
+   (Kürzel 16 px + fünf Quadrate à 44 px + Abstände passen in einen Block); breiter als zwei Blöcke je Zeile braucht es dafür nicht. */
+@media (max-width: 52rem), (pointer: coarse) {
+  .wochenbloecke { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 6px; }
+  .wochenblock { padding: 4px 6px; gap: 2px; }
+  .block-kopfzeile { flex-wrap: wrap; align-items: center; }
+  .block-kopf { flex-direction: row; align-items: center; gap: var(--space-2); min-height: var(--touch); }
+  button.wochenwahl { width: var(--touch); height: var(--touch); }
+  .block-zeilen { gap: 4px; }
+  .quadrate { gap: 3px; }
+  .quadrate > .kuerzel.klein { width: 16px; height: 16px; font-size: 0.625rem; margin-right: 0; }
+  .sq { flex: 1 0 44px; min-width: 44px; height: var(--touch); }
+}
 .sq .symbol { width: 13px; height: 13px; stroke-width: 3; }
 .menue-kuerzel { font-size: 0.6875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; }
 .sq.bestellt { background: var(--mint); color: var(--pine); box-shadow: none; }
@@ -271,14 +286,9 @@ button.sq.starr { cursor: default; }
   .tafel td.zelle.leer { border-style: dashed; }
   .zellkind { display: inline-grid; width: 22px; height: 22px; font-size: 0.6875rem; }
   .spaltenkopf { flex-wrap: wrap; gap: 0 var(--space-2); }
-  /* Handy: ein Block je Woche, Kopf in einer Zeile oben, darunter die Quadrate in Fingergröße (44 px hoch, rund 50 px breit). */
-  .wochenbloecke { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .wochenblock { padding: 6px var(--space-2); gap: 2px; }
-  .block-kopf { flex-direction: row; align-items: center; gap: var(--space-2); min-height: 40px; }
-  .block-zeilen { gap: 4px; }
-  .quadrate { gap: 4px; }
-  .kuerzel.klein { width: 28px; height: 28px; font-size: 0.75rem; margin-right: 0; }
-  .sq { height: var(--touch); }
+  /* Handy: ein Block je Zeile, die Übersicht rückt näher an den Rand, damit fünf Quadrate à 44 px auch bei 320 px passen. */
+  .wochenbloecke { grid-template-columns: minmax(0, 1fr); }
+  .ueberblick .karte { padding: var(--space-2); }
   .gericht-zelle, .menue-wahl, .menue-bestellt { padding-left: 0; }
   .tafel td { min-width: 0; }
   .menue-option { padding-left: 0; padding-right: 0; }
