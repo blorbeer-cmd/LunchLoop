@@ -1007,6 +1007,7 @@ function auswahlAktualisieren() {
     beides: [`${nb} bestellen · ${na} abbestellen${preisText} …`, `${nb} + ${na} …`, nb && na],
   }[modus];
   haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
+  haupt.dataset.modus = modus;  // die Beschriftung für „beides“ wird in mittleren Fensterbreiten gekürzt (app.css)
   haupt.disabled = !anzahl;
   const lesenText = nl ? (nb ? `${nb} bestellen und ${nl} nach dem Lesen bestellen` : `${nl} nach dem Lesen bestellen`) : "";  // für den Vorleser: die Zahlen „9 + 10“ allein sagen das nicht
   haupt.setAttribute("aria-label", modus === "bestellen" && nl ? `${lesenText} …` : lang);

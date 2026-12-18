@@ -4,6 +4,7 @@
 import json
 import re
 import tempfile
+import time
 import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -424,6 +425,15 @@ class Oberflaeche(unittest.TestCase):
         """Menüfenster: Menü ankreuzen und „Übernehmen“ drücken (ein Pfeiltastendruck allein ändert nichts)."""
         seite.get_by_role("radio", name=re.compile(name)).first.check()
         seite.locator("#menue-uebernehmen").click()
+
+    @staticmethod
+    def warten_auf(seite, liste, anzahl=1, sekunden=10):
+        """Wartet begrenzt, bis `liste` (zurückgehaltene Anfragen) `anzahl` Einträge hat; fehlt eine Anfrage, scheitert der Test sofort statt den Lauf zu blockieren."""
+        ende = time.monotonic() + sekunden
+        while len(liste) < anzahl:
+            if time.monotonic() > ende:
+                raise AssertionError(f"Es kamen nur {len(liste)} von {anzahl} erwarteten Anfragen an.")
+            seite.wait_for_timeout(50)
 
     @staticmethod
     def aktion_waehlen(seite, modus):
@@ -956,24 +966,37 @@ class Oberflaeche(unittest.TestCase):
         breit.get_by_text("1 gewählt").wait_for()
         self.assertLess(breit.locator(".auswahlleiste").evaluate("(l) => l.getBoundingClientRect().height"), 75)
 
-    def test_auswahlleiste_haelt_ihre_hoehe_beim_wechsel_der_aktion_in_mittleren_fensterbreiten(self):
+    def test_auswahlleiste_haelt_hoehe_und_hinweis_beim_wechsel_der_aktion_in_mittleren_fensterbreiten(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
         self.kinder_anlegen()
-        for breite in (641, 700, 900, 1100, 1500):
-            with self.subTest(breite=breite):
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7)])
+        # Zweite Runde mit breiterer Schrift: Die Prüfung gilt nicht nur für die Schrift dieses Rechners (in der CI sind die Texte breiter).
+        for breite, spur in [(b, s_) for s_ in (0, 0.06) for b in (641, 700, 900, 1100, 1500)]:
+            with self.subTest(breite=breite, buchstabenabstand=spur):
                 kontext = self.browser.new_context(viewport={"width": breite, "height": 900})
                 self.addCleanup(kontext.close)
                 seite = kontext.new_page(); seite.set_default_timeout(8000)
                 seite.goto(self.app.startadresse())
                 self.zur_woche(seite)
-                seite.locator('[id="w-anna|2026-12-07"]').check()
-                seite.locator('[id="w-ben|2026-12-07"]').check()
+                if spur:
+                    seite.evaluate(f"document.body.style.letterSpacing = '{spur}em'")  # über das CSSOM, die Inhaltsrichtlinie erlaubt kein eingefügtes <style>
+                seite.locator('[id="w-anna|2026-12-07"]').check()  # bestellt
+                seite.locator('[id="w-ben|2026-12-07"]').check()  # offen
                 seite.get_by_text("2 gewählt").wait_for()
+                seite.locator('[data-montag="2026-12-14"]').first.click()  # die gewählten Tage stehen jetzt „außerhalb“ der Ansicht
+                chip = seite.locator("#auswahlliste")
+                chip.wait_for()
                 hoehe = lambda: seite.locator(".auswahlleiste").evaluate("(l) => Math.round(l.getBoundingClientRect().height)")
                 hoehen = {}
                 for modus in ("bestellen", "abbestellen", "beides"):
                     self.aktion_waehlen(seite, modus)
                     hoehen[modus] = hoehe()
+                    kreuz, hinweis = seite.locator(".auswahlleiste > .kreuz").bounding_box(), chip.bounding_box()
+                    self.assertTrue(hinweis["x"] + hinweis["width"] <= kreuz["x"] + 1 or hinweis["y"] + hinweis["height"] <= kreuz["y"] + 1 or kreuz["y"] + kreuz["height"] <= hinweis["y"] + 1,
+                                    (modus, hinweis, kreuz))  # der Hinweis liegt nie unter dem roten Kreuz
+                    chip.click()  # ein Klick in die Mitte öffnet die Liste, nie „Auswahl aufheben?“
+                    seite.locator('dialog[open][data-art="ausserhalb"]').wait_for()
+                    seite.evaluate("document.getElementById('fenster').close()")
                 self.assertLessEqual(max(hoehen.values()) - min(hoehen.values()), 1, hoehen)  # der längere Hauptknopf schiebt die Tabelle nicht nach unten
 
     def test_zugaenglicher_name_des_aussen_chips_folgt_der_anzahl(self):
@@ -1332,8 +1355,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[id="w-ben|2026-12-08"]').check()  # offen: wird bestellt
         self.aktion_waehlen(seite, "beides")
         seite.locator("#aktion").click()
-        while not gehalten:
-            seite.wait_for_timeout(50)  # die Anfrage ist unterwegs
+        self.warten_auf(seite, gehalten)  # die Anfrage ist unterwegs
         seite.locator('[id="w-anna|2026-12-07"]').uncheck()  # während des Ladens: anderer Tag
         seite.locator('[id="w-anna|2026-12-08"]').check()
         gehalten[0].continue_()
@@ -1356,13 +1378,11 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[id="w-ben|2026-12-07"]').check()  # offen: wird bestellt
         self.aktion_waehlen(seite, "beides")
         seite.locator("#aktion").click()
-        while len(gehalten) < 1:
-            seite.wait_for_timeout(50)
+        self.warten_auf(seite, gehalten, 1)
         seite.locator('[id="w-ben|2026-12-07"]').uncheck()  # während des ersten Teils: anderer Tag
         seite.locator('[id="w-ben|2026-12-08"]').check()
         gehalten[0].continue_()
-        while len(gehalten) < 2:
-            seite.wait_for_timeout(50)  # der zweite Teil ist unterwegs
+        self.warten_auf(seite, gehalten, 2)  # der zweite Teil ist unterwegs
         seite.locator('[id="w-ben|2026-12-08"]').uncheck()  # und wieder zurück zur ursprünglichen Auswahl
         seite.locator('[id="w-ben|2026-12-07"]').check()
         gehalten[1].continue_()
