@@ -31,9 +31,9 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        sind gedämpft ohne Kästchen und alle Sammelknöpfe und Summen lassen es aus; mindestens ein Kind bleibt gewählt.
     2. *Zeitraum, Wochentage, Anzeige:* Chips „1 Woche“ (Standard), 2, 4, 8, 12 Wochen und „Eigener Zeitraum …“ (am meisten 12; LunchLoop liest bis zwölf Wochen im
        Voraus, Tage, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und sind nicht bestellbar). Wochentage lassen sich ausblenden; sie gelten auch für die
-       Sammelknöpfe. Es gibt keine Anzeigefilter (Entscheidung des Nutzers vom 18.12.2026); als Auswahlhilfen dienen „Alle offenen“ und „Alle bestellten“. Ein Sammelkästchen,
+       Sammelknöpfe. Es gibt keine Anzeigefilter und keine Knöpfe „Alle offenen/Alle bestellten“ (Entscheidung des Nutzers vom 18.12.2026); gewählt wird mit den Kästchen. Ein Sammelkästchen,
        unter dem nichts wählbar ist, verschwindet (der Platz bleibt).
-    3. *Wählen und Aktionen (oben, nicht am Rand klebend):* „Alle offenen“ und „Alle bestellten“ wählen die angezeigten Tage mit diesem Status. Die Leiste
+    3. *Wählen und Aktionen (oben, nicht am Rand klebend):* Die Kästchen in der Tafel wählen Tage, Wochen, Kinder oder alles. Die Leiste
        zeigt ohne Auswahl den Zeitraum („n offene bestellen · € …“, „m abbestellen …“ für die gewählten Kinder und Tage), mit Auswahl nur die gewählten
        Tage („x bestellen · € …“, „y abbestellen …“, Anzahl, Verteilung je Kind) und den sichtbaren Knopf „Auswahl aufheben“. Gewählte, aber gerade
        nicht angezeigte Tage (anderer Zeitraum, Wochentag) meldet nur eine kleine Zeile „n gewählte Tage nicht in der Ansicht · Ansehen“; sie öffnet ein Fenster mit den
@@ -57,8 +57,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
   - **Eigener Zeitraum:** Der Chip „Eigener Zeitraum …“ (neben 1–12 Wochen) öffnet einen Kalender mit zwei Monaten (am Handy untereinander,
     Zeitraum und Knöpfe bleiben unten sichtbar). Erster Klick = Beginn, zweiter = Ende; ein früherer Tag wird zum neuen Beginn, das Ende liegt nie davor, Tage
     vor heute und hinter der zwölften Woche nach dem Beginn sind gesperrt, Pfeiltasten bewegen sich durch die Tage. Erst „Übernehmen“ stellt die Ansicht
-    ein (Tage außerhalb von Beginn und Ende bleiben ausgeblendet, der Chip nennt den Zeitraum); der Kalender wählt keine Tage. Danach wählen „Alle offenen“,
-    „Alle bestellten“ oder die Kästchen wie in jeder Ansicht. Blättern oder ein Wochenchip beendet den eigenen Zeitraum. Es gibt keinen eigenen Bereich „Im Voraus“ mehr.
+    ein (Tage außerhalb von Beginn und Ende bleiben ausgeblendet, der Chip nennt den Zeitraum); der Kalender wählt keine Tage. Danach wählen die Kästchen wie in jeder Ansicht. Blättern oder ein Wochenchip beendet den eigenen Zeitraum. Es gibt keinen eigenen Bereich „Im Voraus“ mehr.
   - **Noch nicht gelesene Wochen:** LunchLoop liest bis zwölf Wochen nach der laufenden Woche bei MensaMax; „MensaMax abrufen“ und „Jetzt nachsehen“ lesen nur den angezeigten Zeitraum, der Knopf „12 Wochen lesen“ an der Übersicht das ganze Fenster ab der laufenden Woche, auch wenn die angezeigte Woche schon vorbei ist (dauert länger). Läuft ein Abruf (auch in einem anderen Fenster oder am Handy, und schon ab dem Klick bis zur Antwort auf den Start; ebenso solange ein gewechselter Zeitraum noch lädt), sind der Knopf oben, „12 Wochen lesen“ und „Jetzt nachsehen“ gesperrt, auch nach dem Neuaufbau der Ansicht. Ungelesene
     Wochen bleiben „Stand unbekannt“ und werden nie gewählt oder bestellt; „Zu erledigen“ nennt sie für den angezeigten Zeitraum. Zeigt MensaMax sie noch nicht (hinter der Grenze von zwölf Wochen oder beim letzten Lesen am selben Tag als „nicht verfügbar“ gemeldet), steht dieselbe Karte „Tage mit Stand unbekannt“ ohne „Jetzt nachsehen“ da (ein Abruf bliebe vergeblich) und nennt, ab wann die Woche lesbar ist. Ein gewöhnlicher Abruffehler behält „Jetzt nachsehen“. Die Aktionsleiste hat immer zwei Zeilen: In einer Woche ohne Kita-Tage steht in der zweiten „Kein Kita-Tag“.
 - **Kinder:** Kind hinzufügen, ändern, entfernen. Je Kind ein **Standardmenü** (Auswahl: Tagesessen Kita, Tagesessen Krippe, Allergikeressen,

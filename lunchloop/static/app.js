@@ -283,7 +283,7 @@ function zeitraumLaedt() {
   zustand.laedt = true;
   abrufSperreAnwenden();  // auch die Abrufknöpfe warten: sie würden sonst eine andere Woche lesen, als noch angezeigt wird
   for (const id of ["bestellen", "abbestellen"]) { const k = document.getElementById(id); if (k) k.disabled = true; }
-  sammelnSperren(true);  // auch „Alle offenen/bestellten“ und die Gruppenkästchen warten auf den neuen Zeitraum
+  sammelnSperren(true);  // auch die Gruppenkästchen warten auf den neuen Zeitraum
 }
 function wocheSetzen(montag) {
   zeitraumLaedt();
@@ -393,21 +393,6 @@ function gruppeAnzeigen(kasten) {
   kasten.checked = zellen.length > 0 && gewaehlt === zellen.length;
   kasten.indeterminate = gewaehlt > 0 && gewaehlt < zellen.length;
 }
-/* „Alle offenen“ / „Alle bestellten“: zählt die angezeigten, wählbaren Tage der gewählten Kinder mit diesem Status zur Auswahl. */
-function statusWaehlen(status) {
-  if (zustand.unbekannt || zustand.laedt) return;  // „Alle offenen/bestellten“ nie aus altem Stand: erst nach erfolgreichem Abgleich
-  for (const z of zellenImBereich(() => true)) {
-    if (z.dataset.status !== status) continue;
-    const schluessel = z.dataset.zeile;
-    const [id, datum] = schluessel.split("|");
-    const kind = zustand.kinder.find((k) => k.id === id), t = kind && kind.tage.find((x) => x.datum === datum);
-    if (!t) continue;
-    zustand.auswahl.add(schluessel);
-    auswahlMerken(kind);
-    menueHinweisLoeschen(schluessel);
-  }
-  auswahlAktualisieren();
-}
 function kindUmschalten(kind, aktiv) {
   if (aktiv) zustand.kinderAus.delete(kind.id);
   else {
@@ -507,9 +492,6 @@ function wochenKarte(kinder, montag) {
     WOCHENTAGE_ALLE.filter(([kz]) => WOCHENTAGE.some(([w]) => w === kz) || kinder.some((k) => k.tage.some((t) => tagSichtbar(t) && KUERZEL_TAG[new Date(t.datum + "T12:00:00").getDay()] === kz)))
       .map(([kz, text]) => el("label", {klasse: "chip"}, el("input", {type: "checkbox", checked: !zustand.wochentageAus.has(kz), "data-wochentag": kz,
         onchange: (e) => { if (e.target.checked) zustand.wochentageAus.delete(kz); else zustand.wochentageAus.add(kz); wocheNeuZeichnen(); document.querySelector(`[data-wochentag="${kz}"]`)?.focus(); }}), text)));
-  const werkzeuge = el("div", {klasse: "werkzeuge", role: "group", "aria-label": "Tage wählen"}, el("span", {klasse: "muted small"}, "Wählen:"),
-    el("button", {klasse: "knopf", type: "button", id: "alle-offenen", onclick: () => statusWaehlen("nicht_bestellt")}, "Alle offenen"),
-    el("button", {klasse: "knopf", type: "button", id: "alle-bestellten", onclick: () => statusWaehlen("bestellt")}, "Alle bestellten"));
   return el("section", {klasse: "woche karte", id: "wochenkarte", "aria-label": `${name}, ${datumKurz(montag)} bis ${datumKurz(bis)}`},
     el("div", {klasse: "woche-kopf"},
       el("div", {klasse: "wochenwahl", role: "group", "aria-label": "Angezeigter Zeitraum"},
@@ -519,7 +501,7 @@ function wochenKarte(kinder, montag) {
       el("button", {klasse: "knopf leise", type: "button", title: "Zur aktuellen Woche", onclick: () => { zeitraumLaedt(); zustand.eigen = null; zustand.von = null; zustand.fensterVon = null; zustand.wochen = fensterWochen(); neuLaden(); }}, "Heute"),
       kinderWahl),
     el("div", {klasse: "filterzeile"}, spannenWahl, tageWahl),
-    el("div", {klasse: "aktionen"}, werkzeuge, auswahlLeiste(kinder)),
+    el("div", {klasse: "aktionen"}, auswahlLeiste(kinder)),
     Object.entries(zustand.menueVerfallen).filter(([k]) => k.split("|")[1] >= montag && k.split("|")[1] <= bereichBis(montag))
       .map(([k, text]) => el("p", {klasse: "meldung schlecht", role: "status", "data-menue-verfallen": k}, text)),
     zeilen.length ? el("div", {klasse: "tafel-rahmen" + (mehrere ? " lang" : "")}, el("table", {klasse: "tafel"}, el("thead", {}, kopf), el("tbody", {}, koerper)))
@@ -860,9 +842,9 @@ async function statusZeilenAktualisieren() {
   return !abweichung;
 }
 
-/* „Alle offenen“, „Alle bestellten“ und die Gruppenkästchen sind ohne gültigen Stand gesperrt (sichtbar und im Handler). */
+/* Die Gruppenkästchen sind ohne gültigen Stand gesperrt (sichtbar und im Handler). */
 function sammelnSperren(sperren) {
-  for (const k of document.querySelectorAll("#alle-offenen, #alle-bestellten, #wochenkarte input.gruppenkasten")) k.disabled = sperren;
+  for (const k of document.querySelectorAll("#wochenkarte input.gruppenkasten")) k.disabled = sperren;
 }
 function auswahlAktualisieren() {
   const z = $("#auswahlzahl");
@@ -976,7 +958,7 @@ function ausserhalbZeigen() {
   f.addEventListener("close", () => {
     delete f.dataset.art;
     // Der Fokus kehrt zum Hinweis in der Leiste zurück (er bleibt beim Abwählen bestehen); ist er weg, zum nächsten sinnvollen Knopf.
-    const ziel = $("#auswahlliste") || $("#alle-offenen");
+    const ziel = $("#auswahlliste") || $("#wochenkarte input.gruppenkasten");
     if (ziel && (!document.activeElement || document.activeElement === document.body)) ziel.focus();
   }, {once: true});
 }

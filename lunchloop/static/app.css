@@ -150,7 +150,6 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .zellinhalt > .gericht-zelle { order: 3; flex: 0 1 auto; min-width: 0; padding-left: 0; }
 .zellinhalt > .menue-bestellt { order: 4; flex-basis: 100%; }
 .aktionen { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-.werkzeuge { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .knopf.aufheben { gap: var(--space-1); }
 .knopf.aufheben .symbol { width: 16px; height: 16px; }
 .gruppenkasten, .tagzeile input { width: 1.25rem; height: 1.25rem; flex: none; margin: 0; accent-color: var(--plum); }
