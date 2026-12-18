@@ -1384,11 +1384,11 @@ function auswahlAbziehen(gewaehlt) {
 
 /* Sendet einen Auftrag. Rückgabe {ok: true, daten, ctx} nur bei einer Antwort des Dienstes; in allen anderen Fällen (nichts gesendet, Ausgang unklar)
    wurde der Grund schon gezeigt und die Ansicht aufgefrischt: {ok: false}. Das Ergebnis zeigt der Aufrufer. */
-async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = []) {
+async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = zustand.dialogNr) {
   knopf.disabled = true;
   knopf.textContent = "Wird gesendet …";
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
-  const ctx = {marke: zustand.dialogNr, id};
+  const ctx = {marke, id};  // das Fenster, aus dem bestätigt wurde: nur dort darf das Ergebnis sofort erscheinen, sonst als Hinweis
   const r = await api("POST", "bestellen", {anfrage_id: id, aktion, tage,
     bestaetigt: {aktion: v.aktion, tage: gewaehlt.map(({kind, datum, menue}) => ({kind, datum, ...(menue ? {menue} : {})})), summe_cent: v.summe_cent,
       preise: gewaehlt.map(({kind, datum, preis_cent}) => ({kind, datum, preis_cent})), konto_stand: v.konto_stand},
@@ -1432,7 +1432,8 @@ async function senden(v, aktion, tage, gewaehlt, knopf, trotz = []) {
 /* Zuerst abbestellen, dann bestellen. Der zweite Auftrag geht nur raus, wenn der erste eine Antwort des Dienstes bekam. Ein Ausgang „unklar“ oder
    „nichts gesendet“ beim Abbestellen stoppt alles. Scheitert das Bestellen danach, bleibt das Ergebnis des Abbestellens als Hinweis stehen. */
 async function sendenBeides(ab, be, knopf) {
-  const a = await sendenKern(ab.v, "abbestellen", ab.tage, ab.gewaehlt, knopf, ab.trotz);
+  const marke = zustand.dialogNr;  // beide Aufträge gehören zum Fenster der Bestätigung, auch wenn dort inzwischen ein anderes Fenster steht
+  const a = await sendenKern(ab.v, "abbestellen", ab.tage, ab.gewaehlt, knopf, ab.trotz, marke);
   if (!a.ok) return;
   auswahlAbziehen(ab.gewaehlt);
   if ((a.daten.unklar || []).length || (a.daten.stand_unbekannt || []).length) {  // eine Antwort mit unklarem Ausgang ist keine sichere: das Bestellen bleibt ungesendet
@@ -1441,7 +1442,7 @@ async function sendenBeides(ab, be, knopf) {
     neuLaden();
     return;
   }
-  const b = await sendenKern(be.v, "bestellen", be.tage, be.gewaehlt, knopf, []);
+  const b = await sendenKern(be.v, "bestellen", be.tage, be.gewaehlt, knopf, [], marke);
   if (!b.ok) {
     ergebnisAnzeigen({marke: -1, id: a.ctx.id}, () => ergebnisZeigen(a.daten), "Das Abbestellen ist fertig. ");  // nie über das Fenster des gescheiterten Bestellens legen
     await statusLaden();
