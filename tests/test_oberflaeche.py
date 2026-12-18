@@ -1647,6 +1647,20 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
 
+    def test_geaendertes_gericht_macht_die_zelle_nicht_hoeher(self):
+        """Wechselt ein Kind das Menü eines Tages, zeigt die Zelle sein abweichendes Gericht mit Preis: Gericht und Preis belegen keine zusätzliche Zeile (die Menüwahl rutscht nicht in eine dritte Zeile)."""
+        self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        zelle = seite.locator('[data-zeile="anna|2026-12-08"]')
+        seite.locator('[data-menue-wahl="anna|2026-12-08"]').click()
+        self.menue_uebernehmen(seite, "Allergikeressen")
+        zelle.locator(".gericht", has_text="Seelachs").wait_for(state="visible")
+        hoehe = lambda sel: seite.locator(sel).bounding_box()["height"]
+        self.assertLess(hoehe('[data-zeile="anna|2026-12-08"]') - hoehe('[data-zeile="anna|2026-12-09"]'), 8, "das abweichende Gericht belegt keine zusätzliche Zeile in der Zelle")
+        zeilen = seite.evaluate("""() => [...document.querySelectorAll('.tafel tbody tr:not(.wochenzeile)')].map((tr) => tr.getBoundingClientRect().height)""")
+        self.assertLess(max(zeilen) - min(zeilen), 32, "die geänderte Zeile ist nicht deutlich höher als die übrigen")
+
     def test_uebersicht_zeigt_zwoelf_wochen_mit_menuekuerzeln_und_legende(self):
         self.menues_bestellen()
         for breite in BREITEN:
