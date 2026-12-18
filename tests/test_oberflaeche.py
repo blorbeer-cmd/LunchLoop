@@ -954,6 +954,26 @@ class Oberflaeche(unittest.TestCase):
         breit.get_by_text("1 gewählt").wait_for()
         self.assertLess(breit.locator(".auswahlleiste").evaluate("(l) => l.getBoundingClientRect().height"), 75)
 
+    def test_auswahlleiste_haelt_ihre_hoehe_beim_wechsel_der_aktion_in_mittleren_fensterbreiten(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
+        self.kinder_anlegen()
+        for breite in (641, 700, 900, 1100, 1500):
+            with self.subTest(breite=breite):
+                kontext = self.browser.new_context(viewport={"width": breite, "height": 900})
+                self.addCleanup(kontext.close)
+                seite = kontext.new_page(); seite.set_default_timeout(8000)
+                seite.goto(self.app.startadresse())
+                self.zur_woche(seite)
+                seite.locator('[id="w-anna|2026-12-07"]').check()
+                seite.locator('[id="w-ben|2026-12-07"]').check()
+                seite.get_by_text("2 gewählt").wait_for()
+                hoehe = lambda: seite.locator(".auswahlleiste").evaluate("(l) => Math.round(l.getBoundingClientRect().height)")
+                hoehen = {}
+                for modus in ("bestellen", "abbestellen", "beides"):
+                    self.aktion_waehlen(seite, modus)
+                    hoehen[modus] = hoehe()
+                self.assertLessEqual(max(hoehen.values()) - min(hoehen.values()), 1, hoehen)  # der längere Hauptknopf schiebt die Tabelle nicht nach unten
+
     def test_zugaenglicher_name_des_aussen_chips_folgt_der_anzahl(self):
         self.kinder_anlegen()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
@@ -1352,6 +1372,27 @@ class Oberflaeche(unittest.TestCase):
         self.assertNotIn(("ben", MONTAG + timedelta(days=1)), self.anbieter.bestellt)
         self.assertIn(("ben", MONTAG), self.anbieter.bestellt)
         self.assertNotIn(("anna", MONTAG), self.anbieter.bestellt)
+
+    def test_beides_nennt_nach_verlorener_antwort_des_abbestellens_dass_das_bestellen_ungesendet_blieb(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        aktionen = []
+        def antwort_geht_verloren(route):
+            aktionen.append(route.request.post_data_json["aktion"])
+            route.fetch()  # der Server führt das Abbestellen aus ...
+            route.fulfill(status=500, body="{}", content_type="application/json")  # ... die Antwort kommt nie an
+        seite.route("**/api/bestellen", antwort_geht_verloren)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        seite.locator("#ergebnis-stopp").wait_for(timeout=15000)  # nachgelesenes Ergebnis des Abbestellens samt Stopp
+        expect(seite.locator("#ergebnis-stopp")).to_contain_text("Das Bestellen wurde nicht gesendet")
+        expect(seite.locator("#fenster")).to_contain_text("Abbestellung von MensaMax bestätigt")
+        self.assertEqual(aktionen, ["abbestellen"])  # die Bestellung ging nie raus
+        self.assertNotIn(("ben", MONTAG), self.anbieter.bestellt)
 
     def test_beides_zeigt_das_abbestellen_weiter_an_wenn_das_bestellen_scheitert(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
