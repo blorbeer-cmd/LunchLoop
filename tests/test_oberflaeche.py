@@ -2807,6 +2807,26 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(anfragen, [])
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_wird_das_fenster_waehrend_der_neuen_vorschau_nach_dem_lesen_geschlossen_wird_nichts_gesendet(self):
+        seite = self.ungelesene_woche()
+        gehalten, anfragen = [], []
+        def vorschau_halten(route):
+            gehalten.append(route)  # die Vorschau nach dem Lesen hängt
+        seite.route("**/api/vorschau", vorschau_halten)
+        seite.on("request", lambda r: anfragen.append(r.url) if r.url.endswith("/api/bestellen") else None)
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        while not gehalten:
+            seite.wait_for_timeout(50)
+        seite.evaluate("document.getElementById('fenster').close()")  # Abbrechen, Kreuz und Escape schließen nur das Fenster
+        gehalten[0].continue_()
+        seite.wait_for_timeout(1500)  # es gibt kein Ereignis für „es wird nichts gesendet“: ohne die Prüfung ginge der Auftrag in dieser Zeit raus
+        seite.unroute("**/api/vorschau")
+        self.assertEqual(anfragen, [])
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # und es erscheint kein neues Fenster
+
     def test_weicht_der_stand_der_sicheren_tage_nach_dem_lesen_ab_kommt_zuerst_eine_neue_vorschau(self):
         self.kinder_anlegen()
         seite = self.seite("pc")

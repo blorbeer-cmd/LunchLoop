@@ -1410,6 +1410,7 @@ async function lesenDannBestellen(erst, knopf, status) {
   const nur = new Set([...erst.tage, ...erst.lesen].map((t) => t.kind + "|" + t.datum));
   const neu = await vorschauLaden("bestellen", {leerOk: true, nur});
   if (!neu) return;  // der Grund steht in einem eigenen Fenster; es wurde nichts gesendet
+  if (verfallen()) return;  // „Abbrechen“, Kreuz oder Escape während der Vorschau: das Fenster ist zu, nichts wird gesendet oder gezeigt
   const bestellt = new Set(neu.leer ? [] : neu.gewaehlt.map((g) => g.kind + "|" + g.datum));
   const nicht = erst.lesen.filter((t) => !bestellt.has(t.kind + "|" + t.datum)).map((t) => ({name: namen[t.kind] || t.kind, datum: t.datum, grund: lesenGrund(t, neu)}));
   const liste = () => ergebnisListe("Nicht bestellt", nicht, "");
