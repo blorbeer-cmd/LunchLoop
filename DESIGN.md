@@ -11,6 +11,10 @@ Für alle gilt der Design-Mindeststandard aus `GEMEINSAME_REGELN.md`, Abschnitt 
 - **Abstände:** `--space-1` bis `--space-6` (4, 8, 12, 16, 24, 32 px); Breite der Seitenleiste `--seitenleiste` 216 px, Höhe der Leiste unten am Handy `--tabbar` 64 px; Radien `--radius-s` 8 px, `--radius-m` 14 px.
 - **Knöpfe:** sichtbare Höhe `--knopf` 40 px, Berührungsfläche `--touch` 44 px (per `::before`). Hauptaktion in `--plum`, Gefahr (Entfernen) in Rosa.
   Eingabefelder 44 px hoch, Rand mit mindestens 3:1 Kontrast.
+- **Logo „L mit Schleife“:** ein kräftiges L, dessen Fuß in eine Schleife ausläuft (Loop: jede Woche wieder), mit Farbverlauf Lila, Pink, Orange auf
+  einer abgerundeten Kachel in dunkler Pflaume (#2d2266 bis #17123a); dieselbe Kachel in hell und dunkel. Quelle `lunchloop/static/logo.svg` (Seitenleiste, 26 px);
+  daraus gerechnet `logo-32.png` und `logo-192.png` (Symbol des Edge-App-Fensters und damit der Taskleiste) und `lunchloop.ico` mit 16 bis 256 px
+  (Startmenü, Desktop, Installer, „Apps & Features“). Ändert sich das SVG, alle drei Bilddateien neu rechnen.
 
 ## Ansichten
 
