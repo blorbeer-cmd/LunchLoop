@@ -102,8 +102,10 @@ function abrufstandZeigen(abruf) {
 /* Läuft ein Abruf (in diesem oder einem anderen Fenster, auch vom gekoppelten Handy), sind alle Wege zum Abruf gesperrt: der Knopf oben, „12 Wochen lesen“
    und „Jetzt nachsehen“. Der Dienst lehnt einen zweiten Abruf sonst mit HTTP 409 ab. Gilt auch nach dem Neuaufbau der Ansicht. */
 function abrufLaeuft() { return !!zustand.abrufLokal || !!(zustand.status && zustand.status.abruf && zustand.status.abruf.zustand === "laeuft"); }
+/* Gesperrt sind die Abrufknöpfe auch, solange der gewählte Zeitraum noch lädt: Ansicht und Knopf zeigen sonst verschiedene Wochen. */
+function abrufGesperrt() { return abrufLaeuft() || !!zustand.laedt; }
 function abrufSperreAnwenden() {
-  const an = abrufLaeuft();
+  const an = abrufGesperrt();
   for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an;
 }
 
@@ -279,6 +281,7 @@ function uebersichtPfad() { return `uebersicht?wochen=${zustand.wochen}&von=${fe
 /* Zwischen dem Wechsel von Zeitraum oder Woche und dem Neuaufbau der Tafel zeigen Beschriftung und Zellen noch den alten Stand: Aktionen warten, bis der neue Zeitraum geladen ist. */
 function zeitraumLaedt() {
   zustand.laedt = true;
+  abrufSperreAnwenden();  // auch die Abrufknöpfe warten: sie würden sonst eine andere Woche lesen, als noch angezeigt wird
   for (const id of ["bestellen", "abbestellen"]) { const k = document.getElementById(id); if (k) k.disabled = true; }
   sammelnSperren(true);  // auch „Alle offenen/bestellten“ und die Gruppenkästchen warten auf den neuen Zeitraum
 }
@@ -638,6 +641,7 @@ function wochenwahlSetzen(knopf, kinder) {
   const gewaehlt = tage.filter((d) => zustand.auswahl.has(kind.id + "|" + d)).length;
   knopf.setAttribute("aria-pressed", !tage.length || !gewaehlt ? "false" : gewaehlt === tage.length ? "true" : "mixed");
   knopf.setAttribute("aria-disabled", tage.length ? "false" : "true");
+  knopf.tabIndex = tage.length ? 0 : -1;  // gesperrte Knöpfe bleiben aus der Tab-Reihenfolge (Name und Zustand bleiben für den Vorleser)
   knopf.classList.toggle("starr", !tage.length);
 }
 function quadratSetzen(knoten, kind, t, datum) {
@@ -649,6 +653,7 @@ function quadratSetzen(knoten, kind, t, datum) {
     const waehlbarJetzt = quadratWaehlbar(kind, t);
     knoten.classList.toggle("starr", !waehlbarJetzt);
     knoten.setAttribute("aria-disabled", waehlbarJetzt ? "false" : "true");
+    knoten.tabIndex = waehlbarJetzt ? 0 : -1;  // nicht wählbare Quadrate verlängern die Tastaturnavigation nicht
     knoten.setAttribute("aria-pressed", zustand.auswahl.has(kind.id + "|" + datum) ? "true" : "false");
     knoten.setAttribute("aria-label", knoten.title + (waehlbarJetzt ? "" : " (nicht wählbar)"));
   }
@@ -722,7 +727,7 @@ function aufgabenListe(u) {
   if (unbekannt.length) {
     zeilen.push(zeile("frage", `${unbekannt.length} ${unbekannt.length === 1 ? "Tag" : "Tage"} mit Stand unbekannt`,
       unbekannt.slice(0, 3).map((o) => `${o.kind.name} ${datumKurz(o.t.datum)}`).join(", ") + (unbekannt.length > 3 ? " …" : ""),
-      el("button", {klasse: "knopf", type: "button", "data-abrufen": "1", disabled: abrufLaeuft(), onclick: () => abrufen()}, "Jetzt nachsehen")));
+      el("button", {klasse: "knopf", type: "button", "data-abrufen": "1", disabled: abrufGesperrt(), onclick: () => abrufen()}, "Jetzt nachsehen")));
   }
   if (nichtLesbar.length) {
     // Ab wann MensaMax die früheste dieser Wochen zeigt: Die Grenze rückt mit jeder Woche um eine Woche vor.
@@ -794,7 +799,7 @@ function zeilenUnbekannt() {
     if (q.classList.contains("kein")) continue;
     q.className = "sq unbekannt starr"; q.title = "Stand unbekannt"; q.replaceChildren(symbol("frage"));
     if (q.tagName === "BUTTON") {  // der Knopf sagt es auch dem Vorleser: kein alter Status, nicht bedienbar
-      q.setAttribute("aria-disabled", "true"); q.setAttribute("aria-label", "Stand unbekannt (nicht wählbar)");
+      q.setAttribute("aria-disabled", "true"); q.tabIndex = -1; q.setAttribute("aria-label", "Stand unbekannt (nicht wählbar)");
     }
   }
   const aufgaben = document.querySelector(".aufgaben");
@@ -1095,7 +1100,8 @@ function abrufText(a) {
 
 /* alle = false: nur der angezeigte Zeitraum (schnell); alle = true: das ganze Fenster der Übersicht (zwölf Wochen, dauert länger). */
 async function abrufen(alle = false) {
-  const sperren = (an) => { for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an || abrufLaeuft(); };
+  const sperren = (an) => { for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an || abrufGesperrt(); };
+  if (zustand.laedt) return;  // der Zeitraum wechselt gerade: gelesen wird erst, wenn der angezeigte Zeitraum feststeht
   if (zustand.abrufLokal) return;  // dieses Fenster startet oder liest schon: nie ein zweiter Start
   zustand.abrufLokal = true;  // gilt ab hier, auch vor der Antwort auf den Start: eine Statusabfrage dazwischen gibt die Knöpfe nicht frei
   sperren(true);
