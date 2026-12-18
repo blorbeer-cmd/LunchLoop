@@ -14,6 +14,10 @@ Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 3. Kinder und Tage wählen, Vorschau prüfen, bestellen. LunchLoop liest danach bei Mensahaus nach
    und zeigt je Kind und Tag, ob die Bestellung angekommen ist.
 
+Reicht das zuletzt abgerufene Guthaben nicht für die Auswahl, warnt die Bestellvorschau je Kind
+und schätzt, bis zu welchem ausgewählten Tag es reicht. Der tatsächliche Kontostand kann sich
+inzwischen geändert haben; MensaMax entscheidet bei jeder einzelnen Bestellung.
+
 Die Kennwörter bleiben im Windows-Anmeldespeicher des eigenen PCs. LunchLoop sendet nichts an
 Dritte.
 
