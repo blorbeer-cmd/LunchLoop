@@ -850,7 +850,12 @@ class Oberflaeche(unittest.TestCase):
         seite.wait_for_function("() => zustand.status && zustand.status.abruf && zustand.status.abruf.zustand === 'laeuft' && zustand.laedt !== true")
         expect(seite.locator("#abrufen")).to_be_disabled()
         expect(seite.locator("#abrufen-alle")).to_be_disabled()  # auch nach dem Neuaufbau der Ansicht
-        seite.evaluate("zustand.uebersicht.kinder[0].tage.find((t) => t.status === 'nicht_bestellt').status = 'unbekannt'; auswahlAktualisieren()")
+        # Jede neu gebaute Aufgabenliste (auch die der nächsten Aktualisierung) erzeugt „Jetzt nachsehen“ schon gesperrt.
+        self.assertTrue(seite.evaluate("""() => {
+            const u = structuredClone(zustand.uebersicht);
+            u.kinder[0].tage.find((t) => tagSichtbar(t) && t.status === 'nicht_bestellt' && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von)).status = 'unbekannt';
+            return aufgabenListe(u).querySelector('[data-abrufen]').disabled;
+        }"""))
         seite.unroute_all(behavior="ignoreErrors")
         seite.evaluate("zustand.status.abruf = {zustand: 'fertig'}; abrufstandZeigen(zustand.status.abruf)")
         expect(seite.locator("#abrufen")).to_be_enabled()
