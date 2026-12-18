@@ -956,6 +956,13 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(summe.locator(".je-kind").nth(1).get_attribute("title"), "Ben: 1 zu bestellen, 0 abzubestellen")
         self.assertEqual(summe.locator(".je-kind .nur-vorleser").first.inner_text(), "Anna: 2 zu bestellen, 0 abzubestellen")
 
+    def test_knopf_fuer_alle_wochen_heisst_abrufen(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        knopf = seite.locator("#abrufen-alle")
+        expect(knopf).to_have_text("12 Wochen abrufen")  # wie „MensaMax abrufen“ oben, nicht „lesen“
+        self.assertIn("abrufen", knopf.get_attribute("title"))
+
     def test_rotes_kreuz_hebt_die_auswahl_erst_nach_rueckfrage_auf(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
@@ -1175,7 +1182,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertAlmostEqual(seite.locator(".auswahlleiste").bounding_box()["height"], hoehe, delta=1)
 
     def test_abruf_liest_standardmaessig_nur_den_angezeigten_zeitraum(self):
-        # Bastian: MensaMax auch für kleine Zeiträume abrufen; alle zwölf Wochen weiter über „12 Wochen lesen“.
+        # Bastian: MensaMax auch für kleine Zeiträume abrufen; alle zwölf Wochen weiter über „12 Wochen abrufen“.
         self.kinder_anlegen()
         seite = self.seite("pc")
         anfragen = []
