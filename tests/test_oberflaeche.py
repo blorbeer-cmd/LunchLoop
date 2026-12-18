@@ -2856,8 +2856,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").click()
         seite.wait_for_function("() => zustand.abrufLokal === true")
-        while not gehalten:
-            seite.wait_for_timeout(50)  # die erste Statusabfrage des Lesens hängt
+        self.warten_auf(seite, gehalten)  # die erste Statusabfrage des Lesens hängt
         seite.evaluate("document.getElementById('fenster').close()")
         for route in gehalten:
             route.continue_()
@@ -2877,8 +2876,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").click()
-        while not gehalten:
-            seite.wait_for_timeout(50)
+        self.warten_auf(seite, gehalten)
         seite.evaluate("document.getElementById('fenster').close()")  # Abbrechen, Kreuz und Escape schließen nur das Fenster
         gehalten[0].continue_()
         seite.wait_for_timeout(1500)  # es gibt kein Ereignis für „es wird nichts gesendet“: ohne die Prüfung ginge der Auftrag in dieser Zeit raus
