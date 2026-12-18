@@ -2829,6 +2829,9 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         seite.locator('#lesen-tabelle [data-lesen="anna|2026-12-14"]').wait_for()  # die Vorschau nennt den Tag zum Lesen und Bestellen
         self.assertEqual(self.anbieter.gesendet, [])
+        seite.locator("#bestaetigen").click()  # und nach dem Lesen wird er auch wirklich bestellt, obwohl er außerhalb des geladenen Fensters liegt
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual([(k, d.isoformat()) for k, d, a_ in self.anbieter.gesendet], [("anna", "2026-12-14")])
 
     def test_abbestellen_und_beides_nehmen_nie_ungelesene_tage(self):
         self.anbieter.bestellt = {("anna", MONTAG)}

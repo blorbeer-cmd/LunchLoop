@@ -1374,6 +1374,14 @@ function lesenGrund(t, neu) {
   return "Stand blieb unbekannt – MensaMax zeigt den Tag nicht oder der Auftrag ist noch offen";
 }
 
+/* Holt den frisch gelesenen Stand einzelner Wochen und merkt ihn für die Auswahl (zustand.preise). Scheitert eine Woche, bleibt ihr Stand „unbekannt“: Die Tage werden dann nie bestellt. */
+async function tageNachladen(montage) {
+  for (const montag of [...new Set(montage)].sort()) {
+    const r = await api("GET", `uebersicht?wochen=1&von=${montag}`);
+    if (r.ok) preiseMerken(r.daten.kinder);
+  }
+}
+
 /* Liest die Wochen der ungelesenen Tage, holt danach eine neue Vorschau und bestellt, was MensaMax als offen zeigt. Nichts wird gesendet, wenn das Lesen
    scheitert, das Fenster inzwischen geschlossen wurde oder der Stand der sicheren Tage anders ist als in der Vorschau (dann kommt die neue Vorschau). */
 async function lesenDannBestellen(erst, knopf, status) {
@@ -1415,6 +1423,9 @@ async function lesenDannBestellen(erst, knopf, status) {
   abrufSperreAnwenden();
   if (verfallen()) return;
   if (!abruf || abruf.zustand !== "fertig") { aufgeben(abruf ? abrufText(abruf) : "Das Lesen ist nicht beendet oder nicht eindeutig."); return; }
+  // Gelesene Tage außerhalb des geladenen Fensters: neuLaden() hat nur das Fenster aufgefrischt, ihren neuen Stand holen wir eigens, sonst blieben sie „unbekannt“.
+  await tageNachladen(erst.lesen.filter((t) => !tagZu(t.kind + "|" + t.datum)).map((t) => montagVon(t.datum)));
+  if (verfallen()) return;
   const nur = new Set([...erst.tage, ...erst.lesen].map((t) => t.kind + "|" + t.datum));
   const neu = await vorschauLaden("bestellen", {leerOk: true, nur});
   if (!neu) return;  // der Grund steht in einem eigenen Fenster; es wurde nichts gesendet
