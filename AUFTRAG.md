@@ -1,13 +1,12 @@
-# Aktueller Auftrag: Übersicht über zwölf Wochen, Kalender und Abruf bis zwölf Wochen (Teil 2 von 2)
+# Aktueller Auftrag: Eigenes Logo statt des einfachen „L“
 
-**Auftrag vom 17.12.2026** (Nutzer: „Bauen“ nach den Entwürfen N1–N5, Teil 1 ist gemergt, „Ja“ zum Start von Teil 2): Die Übersicht „Nächste Wochen“ zeigt zwölf Wochen und
-auf bestellten Tagen das Kürzel des Menüs (K, Kr, V, Al, G) mit Legende; der Chip „Eigener Zeitraum …“ öffnet einen Kalender (Beginn und Ende, das Ende nie vor dem Beginn,
-höchstens 12 Wochen); der alte Bereich „Im Voraus bestellen“ mit Seitenleiste entfällt, bestellt wird mit „Alle offenen“ und den Kästchen in der einen Ansicht. Der
-MensaMax-Abruf auf Knopfdruck (Dienst), die Zielwoche der Automatik und die offenen Wochen steigen von acht auf zwölf Wochen; der geplante Abruf liest weiter nur die laufende und die nächste Woche (`MENSAMAX_WOCHEN`, er läuft regelmäßig und blättert je Woche eine Seite). Das ändert den MensaMax-Kern (`abruf.py`, `automatik.py`, `buchen.py`: Meldung an
-homebase); Wochen, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“ und werden nie bestellt. Nur Simulator und erfundene Daten.
+**Auftrag vom 18.12.2026** (Nutzer: „Überlege dir nochmal ein cooleres Logo, als das einfache L. Das sollte auch unten in der Taskleiste so angezeigt werden“):
+Neues Logo „Teller im Kreislauf“ in der Seitenleiste, als Symbol des App-Fensters (Taskleiste) und der Verknüpfungen im Startmenü und auf dem Desktop sowie für
+Installer und Deinstallation. Nur Oberfläche und Installer, kein Eingriff in den MensaMax-Kern.
 
 ## Frühere Aufträge
 
+- **Übersicht über zwölf Wochen, Kalender und Abruf bis zwölf Wochen, Teil 2 (17.12.2026), erledigt (PR #19):** 12-Wochen-Übersicht mit Menükürzeln, „Eigener Zeitraum“ im Kalender, alter Bereich „Im Voraus“ entfällt, Abruf, Automatik und offene Wochen bis zwölf Wochen (Kern, homebase PR #55).
 - **Eine Essen-Ansicht für Woche und Zeitraum, Teil 1 (17.12.2026), erledigt (PR #18):** Zeitraum-Chips 1/2/4/8/12 Wochen, Pfeile um die Länge des Zeitraums, „Bestellen für“, Wochentage und Filter, eine Aktionsleiste oben mit „Alle offenen“, „Alle bestellten“ und „Auswahl aufheben“, Kästchen je Tag, Woche, Kind und für alle, Limit 12 Wochen.
 - **Menü je einzelnem Tag wählen (17.12.2026), erledigt (PR #17):** Menü je Kind und Tag in der Wochentafel, bestelltes Menü erkennen, Vorschau und Klick je Menü (Kern: `mensamax.py`, `buchen.py`).
 - **Essensansicht modernisieren und Standardmenü je Kind (17.12.2026), erledigt (PR #15, #16):** Woche oben, „Nächste Wochen“, „Im Voraus bestellen“, eine Aktionsleiste;

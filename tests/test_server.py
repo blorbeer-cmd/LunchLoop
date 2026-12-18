@@ -64,6 +64,20 @@ class Server(unittest.TestCase):
             self.assertEqual(self.anfrage("GET", pfad, token=False)[0], 401, pfad)
         self.assertEqual(self.anfrage("PUT", "/api/kinder", KIND, token=False)[0], 401)
 
+    def test_logo_fuer_seitenleiste_und_taskleiste_wird_ausgeliefert(self):
+        status, seite = self.anfrage("GET", "/")
+        self.assertEqual(status, 200)
+        for datei, typ in (("logo.svg", "image/svg+xml"), ("logo-32.png", "image/png"), ("logo-192.png", "image/png")):
+            self.assertIn(f'href="{datei}"'.encode(), seite, datei)  # Symbol des App-Fensters (Taskleiste)
+            verbindung = http.client.HTTPConnection("127.0.0.1", self.app.port, timeout=5)
+            verbindung.request("GET", "/" + datei, headers={"Host": f"127.0.0.1:{self.app.port}", "Cookie": f"{server.COOKIE}={self.app.token}"})
+            antwort = verbindung.getresponse()
+            inhalt = antwort.read()
+            verbindung.close()
+            self.assertEqual((antwort.status, antwort.getheader("Content-Type")), (200, typ), datei)
+            self.assertTrue(inhalt, datei)
+        self.assertIn(b'src="logo.svg"', seite)  # Seitenleiste zeigt das Logo statt des Buchstabens
+
     def test_startadresse_setzt_cookie_und_falsches_token_nicht(self):
         verbindung = http.client.HTTPConnection("127.0.0.1", self.app.port, timeout=5)
         verbindung.request("GET", "/?token=falsch", headers={"Host": f"127.0.0.1:{self.app.port}"})
