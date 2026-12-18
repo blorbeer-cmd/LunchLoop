@@ -1582,8 +1582,55 @@ async function ansichtMeldungen(ziel) {
       : [eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe.")]));
 }
 
+/* --- MensaMax und Fristen ---------------------------------------------------------------------------------------- */
+async function ansichtInfo(ziel) {
+  const r = await api("GET", "einstellungen");
+  if (!r.ok) {
+    ziel.replaceChildren(el("h1", {}, "MensaMax & Fristen"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
+      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtInfo(ziel)}, "Erneut laden"));
+    return;
+  }
+  const felder = {};
+  const zeilen = [["bestellen", "Bestellen"], ["abbestellen", "Abbestellen"]].map(([key, titel]) => {
+    const tage = el("input", {type: "number", min: 0, max: 14, step: 1, value: r.daten[key + "_tage_vorher"] ?? ""});
+    const uhr = el("input", {type: "time", value: r.daten[key + "_bis"] ?? ""});
+    felder[key] = {tage, uhr};
+    return el("div", {}, el("h3", {}, titel), el("label", {klasse: "feld"}, "Kalendertage vor dem Essen (0 bis 14)", tage),
+      el("label", {klasse: "feld"}, "Bis Uhrzeit", uhr));
+  });
+  const meldung = el("p", {klasse: "meldung", role: "status", hidden: true});
+  const speichern = el("button", {klasse: "knopf", type: "submit"}, "Fristen speichern");
+  const formular = el("form", {klasse: "karte", onsubmit: async (event) => {
+    event.preventDefault();
+    const eingabe = {};
+    for (const [key, f] of Object.entries(felder)) {
+      eingabe[key + "_tage_vorher"] = f.tage.value === "" ? null : Number(f.tage.value);
+      eingabe[key + "_bis"] = f.uhr.value || null;
+    }
+    speichern.disabled = true;
+    const antwort = await api("PUT", "einstellungen", eingabe);
+    speichern.disabled = false;
+    meldung.hidden = false;
+    meldung.className = antwort.ok ? "meldung gut" : "meldung schlecht";
+    meldung.textContent = antwort.ok ? "Fristen gespeichert." : antwort.daten.fehler;
+  }}, el("h2", {}, "Bestellfristen"),
+    el("p", {}, "Trage die Fristen deiner Einrichtung ein. Sie gelten für alle Kinder und auch für die Automatik. Tage und Uhrzeit jeweils gemeinsam angeben; leer lassen, wenn keine Frist bekannt ist. Maßgeblich sind die Regeln in MensaMax."),
+    ...zeilen, meldung, speichern);
+  ziel.replaceChildren(el("h1", {}, "MensaMax & Fristen"), formular,
+    el("section", {klasse: "karte"}, el("h2", {}, "Bestellen in MensaMax"),
+      el("p", {}, el("a", {href: "https://mensahaus.de/mensamax/index.aspx", target: "_blank", rel: "noopener noreferrer"}, "MensaMax öffnen")),
+      el("p", {}, "Nach der Anmeldung kannst du eine Dauerbestellung in MensaMax unter Meine Daten → Meine Benutzerdaten → Dauerbestellung aufgeben. Dort sind auch Bestellungen mehr als 12 Wochen im Voraus möglich; LunchLoop kann derzeit höchstens 12 Wochen im Voraus buchen."),
+      el("p", {}, "Wenn für die Dauerbestellung nicht genug Guthaben vorhanden ist, wird das nächste beziehungsweise früheste Essen automatisch gelöscht. Achte deshalb auf ausreichendes Guthaben.")),
+    el("section", {klasse: "karte"}, el("h2", {}, "Guthaben aufladen"),
+      el("p", {}, "Inhaberin: Daniela Reinhart"), el("p", {}, "IBAN: DE91 2129 0016 0011 2999 61"),
+      el("p", {}, "Verwendungszweck: Benutzername des Kindes")),
+    el("section", {klasse: "karte"}, el("h2", {}, "Kontakt"),
+      el("p", {}, el("a", {href: "mailto:infolirumlarum@gmail.com"}, "infolirumlarum@gmail.com")),
+      el("p", {}, el("a", {href: "tel:01717201831"}, "0171 7201831"))));
+}
+
 /* --- Ansichten ---------------------------------------------------------------------------------------------------- */
-const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, meldungen: ansichtMeldungen};
+const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtInfo, meldungen: ansichtMeldungen};
 
 let ladekette = Promise.resolve();
 function neuLaden() {

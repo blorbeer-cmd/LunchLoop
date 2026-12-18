@@ -76,6 +76,31 @@ class Oberflaeche(unittest.TestCase):
     def kein_seitwaerts_scrollen(self, seite):
         self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
 
+    def test_fristen_auf_infoseite_speichern_und_loeschen(self):
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite, woche=None)
+                seite.get_by_role("link", name="MensaMax & Fristen").click()
+                self.assertEqual(seite.get_by_role("link", name="MensaMax öffnen").get_attribute("href"),
+                                 "https://mensahaus.de/mensamax/index.aspx")
+                tage = seite.get_by_label("Kalendertage vor dem Essen (0 bis 14)")
+                uhr = seite.get_by_label("Bis Uhrzeit")
+                tage.nth(0).fill("2")
+                uhr.nth(0).fill("09:30")
+                tage.nth(1).fill("1")
+                uhr.nth(1).fill("08:00")
+                seite.get_by_role("button", name="Fristen speichern").click()
+                seite.get_by_text("Fristen gespeichert.").wait_for()
+                seite.reload()
+                self.assertEqual(tage.nth(0).input_value(), "2")
+                self.assertEqual(uhr.nth(1).input_value(), "08:00")
+                self.kein_seitwaerts_scrollen(seite)
+                for feld in (tage.nth(0), tage.nth(1), uhr.nth(0), uhr.nth(1)):
+                    feld.fill("")
+                seite.get_by_role("button", name="Fristen speichern").click()
+                seite.get_by_text("Fristen gespeichert.").wait_for()
+                self.assertIsNone(self.dienst.einstellungen.bestellen_tage_vorher)
+
     def test_einrichtung_legt_kind_an_und_zeigt_kein_kennwort(self):
         for breite in BREITEN:
             with self.subTest(breite=breite):
