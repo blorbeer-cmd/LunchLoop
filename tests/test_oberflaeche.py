@@ -409,6 +409,12 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#menue-uebernehmen").click()
 
     @staticmethod
+    def auswahl_aufheben(seite):
+        """Rotes Kreuz in der Leiste, danach die Rückfrage bestätigen."""
+        seite.get_by_role("button", name="Auswahl aufheben").click()
+        seite.locator("#aufheben-bestaetigen").click()
+
+    @staticmethod
     def offene_waehlen(seite):
         """Wählt alle offenen (nicht bestellten) Tage der Ansicht wie die Kästchen in der Tafel (die Knöpfe „Alle offenen/bestellten“ gibt es nicht mehr)."""
         seite.evaluate("""() => {
@@ -593,7 +599,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(all(a.startswith("anna|") for a in auswahl))  # Ben bleibt unberührt
         self.assertEqual(seite.locator("#auswahlzahl").text_content(), f"{len(auswahl)} gewählt")
         self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
-        seite.get_by_role("button", name="Auswahl aufheben").click()
+        self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")  # die Ansicht ist neu aufgebaut
         self.offene_waehlen(seite)
         offene = seite.evaluate("[...zustand.auswahl]")
@@ -808,7 +814,8 @@ class Oberflaeche(unittest.TestCase):
                     const zu_klein = [];
                     for (const k of document.querySelectorAll(".wochenbloecke [data-quadrat], .wochenbloecke .wochenwahl, .wochenbloecke .block-kopf")) {
                         const r = k.getBoundingClientRect();
-                        if (r.height < 43.9 || (!k.classList.contains("block-kopf") && r.width < 43.9)) zu_klein.push([k.className, k.dataset.quadrat || "", Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]);
+                        const buchstabe = k.classList.contains("wochenwahl");  // vor den Kästchen: 44 px hoch, mindestens 28 px breit (bei 320 px ist nicht mehr Platz)
+                        if (r.height < 43.9 || (buchstabe && r.width < 27.9) || (!buchstabe && !k.classList.contains("block-kopf") && r.width < 43.9)) zu_klein.push([k.className, k.dataset.quadrat || "", Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]);
                     }
                     return zu_klein;
                 }""")
@@ -894,6 +901,65 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("31 gewählt").wait_for()
         nachher = seite.locator("dialog[open] .ausserhalb").evaluate("(l) => l.scrollTop")
         self.assertLessEqual(abs(nachher - vorher), 12, (vorher, nachher))  # die Liste bleibt stehen (ohne gemerkte Position rückt sie um etwa einen Chip nach)
+
+    def test_auswahlleiste_ist_eine_zeile_und_aendert_ihre_hoehe_nicht(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        for breite in ("pc", "handy"):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                hoehe = lambda: seite.locator(".auswahlleiste").evaluate("(l) => Math.round(l.getBoundingClientRect().height)")
+                hoehen = [hoehe()]  # ohne Auswahl
+                seite.locator('[id="w-anna|2026-12-07"]').check()
+                seite.get_by_text("1 gewählt").wait_for()
+                hoehen.append(hoehe())  # Auswahl in der Ansicht
+                self.assertEqual(seite.locator("#auswahlliste").count(), 0)
+                self.offene_waehlen(seite)
+                seite.evaluate("spanneSetzen(2)")
+                seite.evaluate("spanneSetzen(1)")
+                seite.locator('[data-montag="2026-12-14"]').first.click()  # eine andere Woche: der Hinweis auf gewählte Tage außerhalb erscheint
+                seite.locator("#auswahlliste").wait_for()
+                hoehen.append(hoehe())
+                self.assertRegex(seite.locator("#auswahlliste").inner_text(), r"^\d+ außerhalb$")  # kurz, ohne „Ansehen“
+                self.assertLessEqual(max(hoehen) - min(hoehen), 1, hoehen)  # nichts springt, wenn der Hinweis erscheint oder verschwindet
+                if breite == "pc":
+                    self.assertLess(hoehen[0], 75, hoehen)  # eine Zeile
+
+    def test_rotes_kreuz_hebt_die_auswahl_erst_nach_rueckfrage_auf(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        kreuz = seite.locator("#auswahl-leeren")
+        self.assertTrue(kreuz.is_hidden())  # ohne Auswahl gibt es nichts aufzuheben
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        expect(kreuz).to_be_visible()
+        self.assertEqual(kreuz.get_attribute("aria-label"), "Auswahl aufheben")
+        kreuz.click()
+        expect(seite.locator("#fenster")).to_contain_text("2 gewählte Tage werden abgewählt")
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "aufheben-abbrechen")  # die sichere Wahl hat den Fokus
+        seite.get_by_role("button", name="Abbrechen").click()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 2)  # abgebrochen: nichts verloren
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "auswahl-leeren")  # der Fokus kehrt zum Kreuz zurück
+        kreuz.click()
+        seite.keyboard.press("Escape")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 2)  # Escape bricht auch ab
+        kreuz.click()
+        seite.locator("#aufheben-bestaetigen").click()
+        expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+
+    def test_buchstabe_vor_den_kaestchen_waehlt_die_woche_und_der_kopf_hat_keine_zweiten_knoepfe(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        self.assertEqual(seite.locator(".block-kopfzeile button.wochenwahl").count(), 0)  # kein zweites Symbol je Kind im Kopf
+        zeile = seite.locator('.wochenblock:has([data-montag="2026-12-07"]) .quadrate').first
+        buchstabe = zeile.locator("> button.wochenwahl")
+        self.assertEqual(buchstabe.get_attribute("data-kind"), "anna")
+        self.assertEqual(seite.locator(".wochenblock").first.locator(".quadrate > button.wochenwahl").count(), 2)  # ein Buchstabe je Kind
+        buchstabe.click()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl].filter((s) => /^anna\\|2026-12-(07|08|09|10|11)$/.test(s)).length"), 5)
+        buchstabe.click()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
 
     def test_abruf_bleibt_ab_dem_klick_bis_zur_startantwort_gesperrt(self):
         self.kinder_anlegen()
@@ -1710,7 +1776,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(all(a.startswith("anna|") for a in auswahl))  # ein abgewähltes Kind verliert seine Auswahl
         self.assertEqual(seite.locator('[data-zeile^="ben|"] input').count(), 0)  # und seine Zellen lassen sich nicht ankreuzen
         self.assertTrue(seite.locator('[data-kind-chip="anna"]').is_disabled())  # mindestens ein Kind bleibt gewählt
-        seite.get_by_role("button", name="Auswahl aufheben").click()
+        self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")  # die Ansicht ist neu aufgebaut
         seite.locator("#bestellen").click()  # ohne Auswahl: die offenen Tage der gewählten Kinder
         seite.locator("#bestaetigen").wait_for()
@@ -1743,7 +1809,7 @@ class Oberflaeche(unittest.TestCase):
         woche = seite.evaluate("[...zustand.auswahl]")
         self.assertEqual(len(woche), 10)  # fünf Tage, zwei Kinder, auch der bestellte Tag (zum Abbestellen)
         self.assertTrue(all("2026-12-07" <= a.split("|")[1] <= "2026-12-13" for a in woche))
-        seite.get_by_role("button", name="Auswahl aufheben").click()
+        self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")  # die Ansicht ist neu aufgebaut
         seite.get_by_label("Alle angezeigten Tage wählen").check()
         wählbar = seite.evaluate("[...document.querySelectorAll('#wochenkarte [data-zeile]')].filter(z => z.querySelector('input')).map(z => z.dataset.zeile).sort()")
@@ -1762,7 +1828,7 @@ class Oberflaeche(unittest.TestCase):
         auswahl = seite.evaluate("[...zustand.auswahl]")
         self.assertIn("anna|2026-12-08", auswahl)
         self.assertNotIn("anna|2026-12-09", auswahl)
-        seite.get_by_role("button", name="Auswahl aufheben").click()
+        self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")  # die Ansicht ist neu aufgebaut
         seite.locator("#bestellen").click()  # ohne Auswahl: gilt auch hier nur für die angezeigten Wochentage
         seite.locator("#bestaetigen").wait_for()
@@ -2234,7 +2300,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(anfragen, [])  # der Dienst wird gar nicht erst gefragt
         self.assertEqual(self.anbieter.gesendet, [])
         seite.get_by_role("button", name="Schließen", exact=True).click()
-        seite.get_by_role("button", name="Auswahl aufheben").click()
+        self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")
         seite.evaluate("""() => { wochenTage = (status) => Array.from({length: 201}, (_, i) => ({kind: zustand.kinder[0], schluessel: "anna|" + isoPlus("2027-01-01", i)})); }""")
         seite.locator("#bestellen").click()  # ohne Auswahl: auch der automatische Weg wählt nichts über der Grenze
