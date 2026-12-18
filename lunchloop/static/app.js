@@ -634,7 +634,7 @@ function kindWocheUmschalten(kindId, montag) {
    gesperrt ohne wählbaren Tag (wie die Gruppenkästchen in der Tafel). */
 function wochenwahlSetzen(knopf, kinder) {
   const kind = kinder.find((k) => k.id === knopf.dataset.kind);
-  const tage = kind ? [0, 1, 2, 3, 4].map((d) => isoPlus(knopf.dataset.woche, d)).filter((d) => quadratWaehlbar(kind, kind.tage.find((x) => x.datum === d))) : [];
+  const tage = kind && !zustand.unbekannt ? [0, 1, 2, 3, 4].map((d) => isoPlus(knopf.dataset.woche, d)).filter((d) => quadratWaehlbar(kind, kind.tage.find((x) => x.datum === d))) : [];
   const gewaehlt = tage.filter((d) => zustand.auswahl.has(kind.id + "|" + d)).length;
   knopf.setAttribute("aria-pressed", !tage.length || !gewaehlt ? "false" : gewaehlt === tage.length ? "true" : "mixed");
   knopf.setAttribute("aria-disabled", tage.length ? "false" : "true");
@@ -789,6 +789,7 @@ function zeilenUnbekannt() {
   if ($("#auswahlzahl")) auswahlAktualisieren();
   for (const zeile of document.querySelectorAll("[data-zeile]")) statusSetzen(zeile.querySelector(".status"), "unbekannt");
   for (const z of document.querySelectorAll("[data-zaehlung]")) z.textContent = "· Stand unbekannt";  // keine Zahlen ohne gültigen Stand
+  for (const knopf of document.querySelectorAll("button.wochenwahl")) wochenwahlSetzen(knopf, []);  // ohne gültigen Stand sind auch die Wochenknöpfe der Kinder gesperrt
   for (const q of document.querySelectorAll("[data-quadrat]")) {
     if (q.classList.contains("kein")) continue;
     q.className = "sq unbekannt starr"; q.title = "Stand unbekannt"; q.replaceChildren(symbol("frage"));

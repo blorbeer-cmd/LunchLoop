@@ -925,6 +925,18 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(ungelesen.get_attribute("aria-disabled"), "true")
         self.assertEqual(ungelesen.get_attribute("aria-pressed"), "false")
 
+    def test_wochenwahl_der_kinder_ist_bei_unbekanntem_stand_gesperrt_und_danach_wieder_frei(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        knopf = seite.get_by_role("button", name="Ben: Tage der KW 51 wählen oder abwählen")
+        self.assertEqual(knopf.get_attribute("aria-disabled"), "false")
+        seite.evaluate("zeilenUnbekannt()")  # Abfrage nach dem Laden fehlgeschlagen
+        self.assertEqual(knopf.get_attribute("aria-disabled"), "true")
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "false")
+        seite.evaluate("() => { zustand.unbekannt = false; auswahlAktualisieren(); }")  # gültiger Stand ist wieder da
+        self.assertEqual(knopf.get_attribute("aria-disabled"), "false")
+
     def test_lange_tafel_zeigt_nur_gut_eine_woche_und_scrollt_fuer_sich(self):
         self.kinder_anlegen()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
