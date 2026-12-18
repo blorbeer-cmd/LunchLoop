@@ -976,7 +976,6 @@ function auswahlAktualisieren() {
     beides: [`${nb} bestellen · ${na} abbestellen${preisText} …`, `${nb} + ${na} …`, nb && na],
   }[modus];
   haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
-  haupt.dataset.modus = modus;  // die Beschriftung für „beides“ wird in mittleren Fensterbreiten gekürzt (app.css)
   haupt.disabled = !anzahl;
   haupt.setAttribute("aria-label", lang);
   $("#aktion-menue").disabled = false;
@@ -1283,7 +1282,7 @@ async function vorschauLaden(aktion, {leerOk = false, fest = null} = {}) {
   if (!r.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)); return null; }
   const v = r.daten;
   const gewaehlt = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === aktion).map((t) => ({kind: k.kind, datum: t.datum, preis_cent: t.preis_cent, ...(t.menue ? {menue: t.menue} : {})})));  // menue: das Menü, das die Vorschau gezeigt hat
-  return {v, tage, gewaehlt, trotz: fristTrotz(v)};
+  return {v, tage, gewaehlt, trotz: fristTrotz(v), kinder: aktuell.daten.kinder};  // kinder: der eben gelesene Stand, für die Guthabenwarnung der Vorschau
 }
 
 /* Die Tabelle der Vorschau: je Kind und Tag, was gesendet wird. */
@@ -1302,9 +1301,9 @@ function vorschauTabelle(v, aktion, trotz) {
   return el("table", {klasse: "vorschau-tabelle"}, el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Kind"), el("th", {scope: "col"}, "Tag"), el("th", {scope: "col"}, "Aktion"), el("th", {scope: "col", klasse: "v-preis"}, "Preis"))), el("tbody", {}, zeilen));
 }
 
-function vorschauHinweise(v, trotz) {
+function vorschauHinweise(v, trotz, aktion, kinder) {
   const hinweise = [];
-  if (aktion === "bestellen") hinweise.push(...guthabenHinweise(v, aktuell.daten.kinder));
+  if (aktion === "bestellen") hinweise.push(...guthabenHinweise(v, kinder));
   if (v.pause) hinweise.push(el("p", {klasse: "meldung schlecht"}, v.pause));  // der Seitencheck stoppt alle Klicks, auch Abbestellungen
   if (v.ohne_preis) hinweise.push(el("p", {klasse: "meldung"}, `${v.ohne_preis} Essen ohne erkennbaren Preis.`));
   if (trotz.length) hinweise.push(fristWarnung(v, trotz));
@@ -1319,7 +1318,7 @@ async function vorschau(aktion) {
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: v.anzahl === 0 || Boolean(v.pause),
     title: "Gesendet wird nur, was hier mit „" + (aktion === "bestellen" ? "Bestellen" : "Abbestellen") + "“ steht. Danach liest LunchLoop MensaMax erneut.",
     onclick: () => senden(v, aktion, tage, gewaehlt, ok, trotz)}, `${v.anzahl} Essen ${trotz.length ? "trotzdem abbestellen" : verb} (${euro(v.summe_cent)})`);
-  fensterOeffnen(`Vorschau: ${verb}`, ...vorschauHinweise(v, trotz), vorschauTabelle(v, aktion, trotz),
+  fensterOeffnen(`Vorschau: ${verb}`, ...vorschauHinweise(v, trotz, aktion, geladen.kinder), vorschauTabelle(v, aktion, trotz),
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
 }
 
@@ -1345,7 +1344,7 @@ async function vorschauBeides() {
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: ab.v.anzahl === 0 || be.v.anzahl === 0 || Boolean(ab.v.pause || be.v.pause),
     title: "Gesendet wird nur, was hier mit „Abbestellen“ oder „Bestellen“ steht: zuerst das Abbestellen, dann das Bestellen. Danach liest LunchLoop MensaMax erneut.",
     onclick: () => sendenBeides(ab, be, ok)}, `${be.v.anzahl} Essen bestellen und ${ab.v.anzahl} ${ab.trotz.length ? "trotzdem " : ""}abbestellen (${euro(be.v.summe_cent)})`);
-  fensterOeffnen("Vorschau: abbestellen und bestellen", ...vorschauHinweise(ab.v, ab.trotz), ...vorschauHinweise(be.v, []),
+  fensterOeffnen("Vorschau: abbestellen und bestellen", ...vorschauHinweise(ab.v, ab.trotz, "abbestellen", ab.kinder), ...vorschauHinweise(be.v, [], "bestellen", be.kinder),
     el("h3", {klasse: "vorschau-teil abbestellen", id: "vorschau-abbestellen"}, `Abbestellen (${ab.v.anzahl} ${ab.v.anzahl === 1 ? "Tag" : "Tage"})`), vorschauTabelle(ab.v, "abbestellen", ab.trotz),
     el("h3", {klasse: "vorschau-teil", id: "vorschau-bestellen"}, `Bestellen (${be.v.anzahl} ${be.v.anzahl === 1 ? "Tag" : "Tage"})`), vorschauTabelle(be.v, "bestellen", []),
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));

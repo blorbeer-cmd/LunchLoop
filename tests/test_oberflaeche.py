@@ -367,7 +367,7 @@ class Oberflaeche(unittest.TestCase):
                 for kind, datum in (("anna", "2026-12-07"), ("anna", "2026-12-08"),
                                     ("anna", "2026-12-09"), ("ben", "2026-12-07")):
                     seite.locator(f'[id="w-{kind}|{datum}"]').check()
-                seite.locator("#bestellen").click()
+                seite.locator("#aktion").click()
                 anna = seite.locator('dialog [data-guthaben-warnung="anna"]')
                 ben = seite.locator('dialog [data-guthaben-warnung="ben"]')
                 expect(anna).to_contain_text("08.12.")
@@ -1033,15 +1033,17 @@ class Oberflaeche(unittest.TestCase):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
         self.kinder_anlegen()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7)])
-        # Zweite Runde mit breiterer Schrift: Die Prüfung gilt nicht nur für die Schrift dieses Rechners (in der CI sind die Texte breiter).
-        for breite, spur in [(b, s_) for s_ in (0, 0.06) for b in (641, 700, 900, 1100, 1500)]:
+        # Weitere Runden mit breiterer Schrift: Die Prüfung gilt nicht nur für die Schrift dieses Rechners (in der CI sind die Texte breiter).
+        for breite, spur in [(b, s_) for s_ in (0, 0.06, "dejavu") for b in (641, 700, 900, 1100, 1500)]:
             with self.subTest(breite=breite, buchstabenabstand=spur):
                 kontext = self.browser.new_context(viewport={"width": breite, "height": 900})
                 self.addCleanup(kontext.close)
                 seite = kontext.new_page(); seite.set_default_timeout(8000)
                 seite.goto(self.app.startadresse())
                 self.zur_woche(seite)
-                if spur:
+                if spur == "dejavu":  # eine breite Schrift wie auf dem CI-Rechner (dort fehlt „Segoe UI“)
+                    seite.evaluate("document.documentElement.style.setProperty('--font', \"'DejaVu Sans', sans-serif\")")
+                elif spur:
                     seite.evaluate(f"document.body.style.letterSpacing = '{spur}em'")  # über das CSSOM, die Inhaltsrichtlinie erlaubt kein eingefügtes <style>
                 seite.locator('[id="w-anna|2026-12-07"]').check()  # bestellt
                 seite.locator('[id="w-ben|2026-12-07"]').check()  # offen
