@@ -401,6 +401,14 @@ details.karte summary { cursor: pointer; min-height: var(--touch); display: flex
 .ausserhalb-woche { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--edge); }
 .tag-chip { min-height: var(--touch); gap: var(--space-2); }
 .tag-chip .symbol { width: 14px; height: 14px; flex: none; }
+/* Jeder Tag im Fenster nennt, was mit ihm geschieht: bestellen (Plum) oder abbestellen (Beere); der Text trägt die Aussage, die Farbe ist nur Zusatz. */
+.woche-titel { display: grid; gap: 2px; }
+.ausserhalb-summe { margin: 0 0 var(--space-2); }
+.chip-aktion { font-size: var(--text-s); font-weight: 650; }
+.tag-chip.zum-bestellen { border-color: var(--plum); }
+.tag-chip.zum-bestellen .chip-aktion { color: var(--plum); }
+.tag-chip.zum-abbestellen { border-color: var(--berry); }
+.tag-chip.zum-abbestellen .chip-aktion { color: var(--berry); }
 .erklaerung { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
 .erklaerung summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; color: var(--plum); }
 .erklaerung ul { margin: 0 0 var(--space-2); padding-left: var(--space-4); display: grid; gap: var(--space-2); font-size: var(--text-s); }
