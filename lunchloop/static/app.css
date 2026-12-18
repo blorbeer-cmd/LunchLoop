@@ -219,6 +219,7 @@ tr.gleich .gericht-zelle { display: none; }
 .wochenwahlen { display: flex; flex-wrap: wrap; gap: 2px; }
 button.wochenwahl { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; font: inherit; color: inherit; }
 button.wochenwahl:hover { background: var(--lilac); }
+button.wochenwahl.starr { cursor: default; opacity: 0.45; }
 .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
 button.sq { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
 button.sq:hover:not(.starr) { filter: brightness(0.94); }

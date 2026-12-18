@@ -861,6 +861,70 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#abrufen")).to_be_enabled()
         expect(seite.locator("#abrufen-alle")).to_be_enabled()
 
+    def test_innere_auswahlliste_behaelt_beim_abwaehlen_ihre_scrollposition(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-28")
+        seite.locator("#alle-offenen").click()
+        seite.get_by_text("32 gewählt").wait_for()
+        seite.locator('[data-montag="2026-12-28"]').click()
+        seite.locator('[data-montag="2026-12-28"][aria-current="true"]').wait_for()
+        seite.set_viewport_size({"width": 1280, "height": 260})  # die Liste im Fenster (55 vh) scrollt dann selbst
+        seite.locator("#auswahlliste").click()
+        liste = seite.locator("dialog[open] .ausserhalb")
+        liste.wait_for()
+        self.assertTrue(liste.evaluate("(l) => l.scrollHeight > l.clientHeight + 100"))
+        mitte = seite.locator("dialog[open] .tag-chip").nth(14)
+        mitte.focus()
+        # Der Chip steht oben im sichtbaren Teil der Liste: ein Neuaufbau ohne gemerkte Position würde ihn nach unten schieben.
+        liste.evaluate("(l) => { const c = document.activeElement; l.scrollTop = c.getBoundingClientRect().top - l.getBoundingClientRect().top + l.scrollTop - 4; }")
+        vorher = liste.evaluate("(l) => l.scrollTop")
+        self.assertGreater(vorher, 100)
+        seite.keyboard.press("Enter")
+        seite.get_by_text("31 gewählt").wait_for()
+        nachher = seite.locator("dialog[open] .ausserhalb").evaluate("(l) => l.scrollTop")
+        self.assertLessEqual(abs(nachher - vorher), 12, (vorher, nachher))  # die Liste bleibt stehen (ohne gemerkte Position rückt sie um etwa einen Chip nach)
+
+    def test_abruf_bleibt_ab_dem_klick_bis_zur_startantwort_gesperrt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        gehalten = []
+        seite.route("**/api/abruf", lambda route: gehalten.append(route) if route.request.method == "POST" else route.continue_())
+        seite.locator("#abrufen-alle").click()
+        seite.wait_for_function("() => zustand.abrufLokal === true")
+        while not gehalten:
+            seite.wait_for_timeout(20)  # die Startantwort wird zurückgehalten
+        # Eine Statusabfrage mit dem bisherigen Stand und ein Neuaufbau der Ansicht geben die Knöpfe nicht frei.
+        seite.evaluate("statusLaden().then(() => neuLaden())")
+        seite.wait_for_function("() => zustand.laedt !== true")
+        expect(seite.locator("#abrufen")).to_be_disabled()
+        expect(seite.locator("#abrufen-alle")).to_be_disabled()
+        gehalten[0].fulfill(status=409, content_type="application/json", body=json.dumps({"fehler": "Es läuft schon ein Abruf."}))  # abgelehnt: die Sperre löst sich
+        expect(seite.locator("#abrufstand")).to_contain_text("Es läuft schon ein Abruf.")
+        expect(seite.locator("#abrufen")).to_be_enabled()
+        expect(seite.locator("#abrufen-alle")).to_be_enabled()
+        self.assertFalse(seite.evaluate("zustand.abrufLokal"))
+
+    def test_wochenwahl_der_kinder_gibt_zustand_und_verfuegbarkeit_aus(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        knopf = seite.get_by_role("button", name="Ben: Tage der KW 51 wählen oder abwählen")
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "false")
+        knopf.click()
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "true")  # alle fünf Tage gewählt
+        seite.locator('[data-quadrat="ben|2026-12-16"]').click()  # ein Tag wieder ab: Teilauswahl
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "mixed")
+        seite.locator('[data-quadrat="ben|2026-12-16"]').click()
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "true")  # folgt auch den einzelnen Quadraten
+        knopf.click()
+        self.assertEqual(knopf.get_attribute("aria-pressed"), "false")
+        # Eine Woche ohne wählbaren Tag (MensaMax zeigt sie nicht): gesperrt, nicht nur ohne Wirkung.
+        ungelesen = seite.locator('[data-woche="2027-02-15"][data-kind="ben"]')
+        self.assertEqual(ungelesen.get_attribute("aria-disabled"), "true")
+        self.assertEqual(ungelesen.get_attribute("aria-pressed"), "false")
+
     def test_lange_tafel_zeigt_nur_gut_eine_woche_und_scrollt_fuer_sich(self):
         self.kinder_anlegen()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])

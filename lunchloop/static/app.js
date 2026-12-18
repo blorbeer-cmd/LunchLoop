@@ -630,6 +630,16 @@ function kindWocheUmschalten(kindId, montag) {
   }
   auswahlAktualisieren();
 }
+/* Zustand der Wochenwahl eines Kindes (Buchstabe im Kopf des Blocks): gedrückt, wenn alle wählbaren Tage gewählt sind, „mixed“ bei Teilauswahl,
+   gesperrt ohne wählbaren Tag (wie die Gruppenkästchen in der Tafel). */
+function wochenwahlSetzen(knopf, kinder) {
+  const kind = kinder.find((k) => k.id === knopf.dataset.kind);
+  const tage = kind ? [0, 1, 2, 3, 4].map((d) => isoPlus(knopf.dataset.woche, d)).filter((d) => quadratWaehlbar(kind, kind.tage.find((x) => x.datum === d))) : [];
+  const gewaehlt = tage.filter((d) => zustand.auswahl.has(kind.id + "|" + d)).length;
+  knopf.setAttribute("aria-pressed", !tage.length || !gewaehlt ? "false" : gewaehlt === tage.length ? "true" : "mixed");
+  knopf.setAttribute("aria-disabled", tage.length ? "false" : "true");
+  knopf.classList.toggle("starr", !tage.length);
+}
 function quadratSetzen(knoten, kind, t, datum) {
   const [status, text] = quadratStatus(t);
   const menue = status === "bestellt" ? bestellteMenueName(kind, t) : "";
@@ -670,8 +680,9 @@ function uebersichtLeiste(u, aktiv) {
       [0, 1, 2, 3, 4].map((d) => { const datum = isoPlus(m, d); const q = el("button", {type: "button", "data-quadrat": k.id + "|" + datum, onclick: () => quadratUmschalten(k.id, datum)});
         quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; })));
     // Im Kopf wählt der Buchstabe eines Kindes die ganze Woche für dieses Kind (eigene Knöpfe, mindestens 44 px am Handy und Tablet).
-    const wochenwahl = u.kinder.map((k, i) => el("button", {klasse: "wochenwahl", type: "button", "aria-label": `${k.name}: Tage der KW ${kalenderwoche(m)} wählen oder abwählen`, title: `${k.name}: ganze Woche wählen`,
+    const wochenwahl = u.kinder.map((k, i) => el("button", {klasse: "wochenwahl", type: "button", "data-kind": k.id, "data-woche": m, "aria-label": `${k.name}: Tage der KW ${kalenderwoche(m)} wählen oder abwählen`, title: `${k.name}: ganze Woche wählen`,
       onclick: () => kindWocheUmschalten(k.id, m)}, el("span", {klasse: "kuerzel klein farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase())));
+    for (const knopf of wochenwahl) wochenwahlSetzen(knopf, u.kinder);
     const imZeitraum = m >= aktiv && m <= bereichBis(aktiv);  // alle Wochen des angezeigten Zeitraums sind hervorgehoben
     // Der Kopf (KW und Datum) wechselt zur Woche, die Quadrate wählen Tage an oder ab, die Buchstaben im Kopf die ganze Woche eines Kindes.
     bloecke.push(el("div", {klasse: "wochenblock" + (imZeitraum ? " zeigt" : ""), role: "group", "aria-label": `${wochenName(m)}, ${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}`},
@@ -903,6 +914,7 @@ function auswahlAktualisieren() {
     if (kind) quadratSetzen(q, kind, kind.tage.find((t) => t.datum === datum), datum);  // Auswahl, Wählbarkeit und Beschriftung folgen dem Stand
   }
   for (const kasten of document.querySelectorAll("#wochenkarte input.gruppenkasten")) gruppeAnzeigen(kasten);
+  for (const knopf of document.querySelectorAll("button.wochenwahl")) wochenwahlSetzen(knopf, ((zustand.uebersicht || {}).kinder || []));
   const aufgaben = document.querySelector(".aufgaben");
   if (aufgaben && zustand.uebersicht && !aufgaben.contains(document.activeElement)) aufgaben.replaceWith(aufgabenListe(zustand.uebersicht));
   abrufSperreAnwenden();  // auch nach dem Neuaufbau der Ansicht
@@ -966,12 +978,19 @@ function ausserhalbZeigen() {
    entfernten gerückt ist (sonst fiele er auf die Seite zurück und die Tastaturbedienung finge von vorn an). */
 function ausserhalbAktualisieren(f) {
   const vorher = [...f.querySelectorAll("button")], stelle = vorher.indexOf(document.activeElement), oben = f.scrollTop;
+  const liste = f.querySelector(".ausserhalb"), listeOben = liste ? liste.scrollTop : 0;  // die Liste scrollt bei vielen Tagen selbst
   const inhalt = ausserhalbInhalt();
   f.querySelector("#fenster-titel").textContent = inhalt.titel;
   for (const knoten of [...f.children].filter((k) => !k.classList.contains("kopf"))) knoten.remove();
   f.append(...inhalt.teile);
   f.scrollTop = oben;
-  if (stelle >= 0) { const jetzt = [...f.querySelectorAll("button")]; jetzt[Math.min(stelle, jetzt.length - 1)].focus(); }
+  const neueListe = f.querySelector(".ausserhalb");
+  if (neueListe) neueListe.scrollTop = listeOben;
+  if (stelle >= 0) {  // Fokus auf den nachgerückten Eintrag, ohne die Position zu verschieben, solange er sichtbar bleibt
+    const jetzt = [...f.querySelectorAll("button")], ziel = jetzt[Math.min(stelle, jetzt.length - 1)];
+    ziel.focus({preventScroll: true});
+    ziel.scrollIntoView({block: "nearest"});
+  }
 }
 
 /* „Eigener Zeitraum“: Kalender mit zwei Monaten. Der erste Klick wählt den Beginn, der zweite das Ende. Das Ende liegt nie vor dem Beginn (ein früherer Tag
@@ -1076,6 +1095,8 @@ function abrufText(a) {
 /* alle = false: nur der angezeigte Zeitraum (schnell); alle = true: das ganze Fenster der Übersicht (zwölf Wochen, dauert länger). */
 async function abrufen(alle = false) {
   const sperren = (an) => { for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an || abrufLaeuft(); };
+  if (zustand.abrufLokal) return;  // dieses Fenster startet oder liest schon: nie ein zweiter Start
+  zustand.abrufLokal = true;  // gilt ab hier, auch vor der Antwort auf den Start: eine Statusabfrage dazwischen gibt die Knöpfe nicht frei
   sperren(true);
   const grenze = zustand.status && zustand.status.abrufbar_bis;  // letzter abrufbarer Montag
   const heute = montagVon(heuteIso());
@@ -1091,12 +1112,13 @@ async function abrufen(alle = false) {
   }
   // Der kurze Abruf liest nur den sichtbaren Zeitraum und braucht dort eine abrufbare Woche; der Übersichtsknopf liest das ganze Fenster und hängt nicht an der Tabellenwoche.
   const leer = wochen < 1 || (!alle && (sichtbarBis < heute || (grenze && sichtbarVon > isoPlus(grenze, 6))));
-  if (leer) { sperren(false); $("#abrufstand").textContent = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
+  if (leer) { zustand.abrufLokal = false; sperren(false); $("#abrufstand").textContent = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
   const teil = alle && wochen < zustand.wochen;
   zustand.abrufTeil = teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : "";  // bleibt nach dem Neuaufbau der Ansicht sichtbar
   const r = await api("POST", "abruf", {datum, wochen});
   const zeigen = (text) => { const e = $("#abrufstand"); if (e) e.textContent = text; };  // die Ansicht kann inzwischen gewechselt haben
   if (!r.ok) {
+    zustand.abrufLokal = false;  // abgelehnter Start: die Sperre richtet sich wieder nach dem Stand des Dienstes
     zeigen(r.daten.fehler); sperren(false);
     // Ein abgelehnter Start kann den Abrufstand entwertet haben: Zeilen sofort neu lesen.
     if (!await statusLaden()) { zeilenUnbekannt(); return; }  // ohne gültigen Status keine alten Zeilen stehen lassen
