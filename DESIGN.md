@@ -46,8 +46,10 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
   - **Nächste 12 Wochen** (unter der Woche, auch am Handy): je Woche ein Block mit je Kind einer Zeile aus fünf Quadraten (Bestellt, Nicht bestellt,
     Stand unbekannt, Kein Kita-Tag; Tooltip nennt Kind, Tag, Status und Menü; gewählte Tage mit Rand). Bestellte Tage zeigen das Kürzel des Menüs
     (K Tagesessen Kita, Kr Krippe, V Vegetarische Alternative, Al Allergikeressen, G Glutenfreies Menü; ein anderes Menü zeigt seine ersten zwei Buchstaben),
-    die Legende nennt je vorkommendem Menü Kürzel und Namen. Ein Klick auf einen Block springt dorthin; alle Wochen des angezeigten Zeitraums sind
-    hervorgehoben. Das Fenster umfasst immer 12 Wochen ab der heutigen Woche (bei einem Zeitraum weiter vorn ab dessen Beginn). Am Handy stehen drei Blöcke nebeneinander.
+    die Legende nennt je vorkommendem Menü Kürzel und Namen. Ein Klick auf den Kopf eines Blocks (KW und Datum) springt zu dieser Woche; alle Wochen des angezeigten Zeitraums sind
+    hervorgehoben. Die Quadrate sind Knöpfe: Ein Klick wählt den Tag dieses Kindes an oder ab (nur wo es eine Aktion gibt, wie beim Kästchen in der Tafel; sonst
+    `aria-disabled`), der Buchstabe des Kindes wählt oder löscht alle wählbaren Tage der Woche für dieses Kind; `aria-pressed` zeigt die Wahl. Das Fenster umfasst immer 12 Wochen ab der heutigen Woche (bei einem Zeitraum weiter vorn ab dessen Beginn). Am Handy steht ein Block je Zeile: Kopf in einer Zeile oben, darunter je Kind fünf Quadrate in Fingergröße (mindestens 44 px hoch und breit).
+    Am PC zeigt die Tafel bei mehreren Wochen nur gut eine Woche (höchstens 30 rem) und scrollt für sich, damit die Übersicht darunter früh sichtbar ist. Die Kopfzeile der langen Tafel liegt beim Scrollen über allen Kästchen (z-index 3, die Gruppenkästchen sind je für sich gestapelt).
   - **Eigener Zeitraum:** Der Chip „Eigener Zeitraum …“ (neben 1–12 Wochen) öffnet einen Kalender mit zwei Monaten (am Handy untereinander,
     Zeitraum und Knöpfe bleiben unten sichtbar). Erster Klick = Beginn, zweiter = Ende; ein früherer Tag wird zum neuen Beginn, das Ende liegt nie davor, Tage
     vor heute und hinter der zwölften Woche nach dem Beginn sind gesperrt, Pfeiltasten bewegen sich durch die Tage. Erst „Übernehmen“ stellt die Ansicht

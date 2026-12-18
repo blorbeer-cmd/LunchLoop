@@ -594,11 +594,44 @@ function menueKuerzel(name) { return MENUE_KUERZEL[name] || (name ? name.trim().
 /* Das bestellte Menü eines Tages: was MensaMax als bestellt meldet, sonst das Standardmenü des Kindes. */
 function bestellteMenueName(kind, t) { return (t && t.bestellt_menue) || (kind && kind.menue) || ""; }
 
+function quadratWaehlbar(kind, t) { return !!t && !!kind.id && kindAktiv(kind.id) && waehlbar(t, kind); }
+/* Klick auf ein Quadrat der Übersicht: Tag dieses Kindes an- oder abwählen. Dieselben Regeln wie beim Kästchen in der Tafel: nicht ohne gültigen Stand, nur wählbare Tage. */
+function quadratUmschalten(kindId, datum) {
+  if (zustand.unbekannt || zustand.laedt) return;
+  const kind = ((zustand.uebersicht || {}).kinder || []).find((k) => k.id === kindId), t = kind && kind.tage.find((x) => x.datum === datum);
+  if (!kind || !quadratWaehlbar(kind, t)) return;
+  const schluessel = kindId + "|" + datum;
+  if (zustand.auswahl.has(schluessel)) zustand.auswahl.delete(schluessel);
+  else { zustand.auswahl.add(schluessel); auswahlMerken(kind); menueHinweisLoeschen(schluessel); }
+  auswahlAktualisieren();
+}
+/* Klick auf den Buchstaben eines Kindes in einem Wochenblock: alle wählbaren Tage dieser Woche für das Kind; sind alle schon gewählt, werden sie abgewählt. */
+function kindWocheUmschalten(kindId, montag) {
+  if (zustand.unbekannt || zustand.laedt) return;
+  const kind = ((zustand.uebersicht || {}).kinder || []).find((k) => k.id === kindId);
+  if (!kind) return;
+  const tage = [0, 1, 2, 3, 4].map((d) => isoPlus(montag, d)).filter((d) => quadratWaehlbar(kind, kind.tage.find((x) => x.datum === d)));
+  if (!tage.length) return;
+  const alle = tage.every((d) => zustand.auswahl.has(kindId + "|" + d));
+  for (const d of tage) {
+    const schluessel = kindId + "|" + d;
+    if (alle) { zustand.auswahl.delete(schluessel); continue; }
+    zustand.auswahl.add(schluessel); auswahlMerken(kind); menueHinweisLoeschen(schluessel);
+  }
+  auswahlAktualisieren();
+}
 function quadratSetzen(knoten, kind, t, datum) {
   const [status, text] = quadratStatus(t);
   const menue = status === "bestellt" ? bestellteMenueName(kind, t) : "";
   knoten.className = "sq " + status + (datum < heuteIso() ? " vorbei" : "") + (datum === heuteIso() ? " heute" : "") + (zustand.auswahl.has(kind.id + "|" + datum) ? " gewaehlt" : "");
   knoten.title = `${kind.name}, ${datumKurz(datum)}: ${text}` + (menue ? " – " + menue : "");
+  if (knoten.tagName === "BUTTON") {  // Quadrat der Übersicht: wählt den Tag an oder ab, wenn das möglich ist (wie das Kästchen in der Tafel)
+    const waehlbarJetzt = quadratWaehlbar(kind, t);
+    knoten.classList.toggle("starr", !waehlbarJetzt);
+    knoten.setAttribute("aria-disabled", waehlbarJetzt ? "false" : "true");
+    knoten.setAttribute("aria-pressed", zustand.auswahl.has(kind.id + "|" + datum) ? "true" : "false");
+    knoten.setAttribute("aria-label", knoten.title + (waehlbarJetzt ? "" : " (nicht wählbar)"));
+  }
   knoten.replaceChildren(...(status === "bestellt" ? [menue ? el("span", {klasse: "menue-kuerzel"}, menueKuerzel(menue)) : symbol("haken")] : status === "unbekannt" ? [symbol("frage")] : status === "kein" ? [symbol("strich")] : []));
 }
 
@@ -622,12 +655,17 @@ function uebersichtLeiste(u, aktiv) {
   const bloecke = [];
   for (let w = 0; w < u.wochen; w += 1) {
     const m = isoPlus(u.von, 7 * w);
-    const zeilen = u.kinder.map((k, i) => el("div", {klasse: "quadrate"}, el("span", {klasse: "kuerzel klein farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase()),
-      [0, 1, 2, 3, 4].map((d) => { const datum = isoPlus(m, d); const q = el("span", {"data-quadrat": k.id + "|" + datum}); quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; })));
+    const zeilen = u.kinder.map((k, i) => el("div", {klasse: "quadrate"},
+      el("button", {klasse: "kuerzel klein farbe-" + (i % 4), type: "button", "aria-label": `${k.name}: Tage der KW ${kalenderwoche(m)} wählen oder abwählen`, title: `${k.name}: ganze Woche wählen`,
+        onclick: () => kindWocheUmschalten(k.id, m)}, k.name.slice(0, 1).toUpperCase()),
+      [0, 1, 2, 3, 4].map((d) => { const datum = isoPlus(m, d); const q = el("button", {type: "button", "data-quadrat": k.id + "|" + datum, onclick: () => quadratUmschalten(k.id, datum)});
+        quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; })));
     const imZeitraum = m >= aktiv && m <= bereichBis(aktiv);  // alle Wochen des angezeigten Zeitraums sind hervorgehoben
-    bloecke.push(el("button", {klasse: "wochenblock" + (imZeitraum ? " zeigt" : ""), type: "button", "data-montag": m, "aria-current": imZeitraum ? "true" : null,
-      "aria-label": wochenblockName(m, zustand.unbekannt ? null : u.kinder), onclick: () => wocheSetzen(m)},
-      el("span", {klasse: "block-kopf"}, el("strong", {}, "KW " + kalenderwoche(m)), el("span", {klasse: "muted small"}, `${datumKnapp(m)}–${datumKnapp(isoPlus(m, 4))}`)), zeilen));
+    // Der Kopf (KW und Datum) wechselt zur Woche, die Quadrate wählen Tage an oder ab, der Buchstabe eines Kindes die ganze Woche.
+    bloecke.push(el("div", {klasse: "wochenblock" + (imZeitraum ? " zeigt" : ""), role: "group", "aria-label": `${wochenName(m)}, ${datumKnapp(m)} bis ${datumKnapp(isoPlus(m, 4))}`},
+      el("button", {klasse: "block-kopf" + (imZeitraum ? " zeigt" : ""), type: "button", "data-montag": m, "aria-current": imZeitraum ? "true" : null,
+        "aria-label": wochenblockName(m, zustand.unbekannt ? null : u.kinder), onclick: () => wocheSetzen(m)},
+        el("strong", {}, "KW " + kalenderwoche(m)), el("span", {klasse: "muted small"}, `${datumKnapp(m)}–${datumKnapp(isoPlus(m, 4))}`)), el("div", {klasse: "block-zeilen"}, zeilen)));
   }
   const menues = uebersichtMenues(u);
   const legendenQuadrat = (kind, t) => { const q = el("span", {"aria-hidden": "true"}); quadratSetzen(q, kind, t, "2100-01-01"); q.removeAttribute("title"); return q; };
@@ -841,7 +879,11 @@ function auswahlAktualisieren() {
     const eingabe = box.querySelector("input");
     if (eingabe) eingabe.checked = gewaehlt;  // Kästchen und Auswahl bleiben gleich, auch wenn die Leiste die Woche automatisch wählt
   }
-  for (const q of document.querySelectorAll("[data-quadrat]")) q.classList.toggle("gewaehlt", zustand.auswahl.has(q.dataset.quadrat));
+  for (const q of document.querySelectorAll("[data-quadrat]")) {
+    const [kindId, datum] = q.dataset.quadrat.split("|");
+    const kind = ((zustand.uebersicht || {}).kinder || []).find((k) => k.id === kindId);
+    if (kind) quadratSetzen(q, kind, kind.tage.find((t) => t.datum === datum), datum);  // Auswahl, Wählbarkeit und Beschriftung folgen dem Stand
+  }
   for (const kasten of document.querySelectorAll("#wochenkarte input.gruppenkasten")) gruppeAnzeigen(kasten);
   const aufgaben = document.querySelector(".aufgaben");
   if (aufgaben && zustand.uebersicht && !aufgaben.contains(document.activeElement)) aufgaben.replaceWith(aufgabenListe(zustand.uebersicht));

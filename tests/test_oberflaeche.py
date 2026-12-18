@@ -712,6 +712,77 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 1)  # nur der sichtbare Tag bleibt gewählt
         self.assertEqual(seite.locator("#auswahlliste").count(), 0)
 
+    def test_quadrate_der_uebersicht_waehlen_tage_und_der_kopf_wechselt_die_woche(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        tag = seite.locator('[data-quadrat="anna|2026-12-15"]')  # Dienstag der Folgewoche, noch nicht bestellt
+        self.assertEqual(tag.get_attribute("aria-pressed"), "false")
+        tag.click()
+        self.assertEqual(tag.get_attribute("aria-pressed"), "true")
+        self.assertIn("gewaehlt", tag.get_attribute("class"))
+        self.assertTrue(seite.evaluate("zustand.auswahl.has('anna|2026-12-15')"))
+        seite.locator("#auswahlzahl").get_by_text("1 gewählt").wait_for()
+        tag.click()  # zweiter Klick wählt wieder ab
+        self.assertEqual(tag.get_attribute("aria-pressed"), "false")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        # Der Buchstabe eines Kindes wählt die ganze Woche dieses Kindes, ein zweiter Klick hebt sie auf.
+        seite.get_by_role("button", name="Ben: Tage der KW 51 wählen oder abwählen").click()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl].sort().join()"), ",".join(f"ben|2026-12-{d}" for d in (14, 15, 16, 17, 18)))
+        seite.get_by_role("button", name="Ben: Tage der KW 51 wählen oder abwählen").click()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        # Ein Tag, an dem nichts zu tun ist (hinter dem lesbaren Bereich: Stand unbekannt), lässt sich nicht wählen.
+        starr = seite.locator('[data-quadrat="anna|2027-02-15"]')
+        self.assertEqual(starr.get_attribute("aria-disabled"), "true")
+        starr.dispatch_event("click")  # auch ein erzwungener Klick ändert nichts
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        # Der Kopf des Blocks wechselt weiter zur Woche und wählt nichts.
+        seite.locator('[data-montag="2026-12-14"]').click()
+        seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+
+    def test_quadrate_der_uebersicht_sind_am_handy_gross_genug(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        quadrat = seite.locator('[data-quadrat="anna|2026-12-08"]').bounding_box()
+        self.assertGreaterEqual(quadrat["height"], 44)
+        self.assertGreaterEqual(quadrat["width"], 44)
+        kopf = seite.locator('[data-montag="2026-12-07"]').bounding_box()
+        self.assertGreaterEqual(kopf["height"], 40)
+        self.kein_seitwaerts_scrollen(seite)
+
+    def test_lange_tafel_zeigt_nur_gut_eine_woche_und_scrollt_fuer_sich(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-28")
+        hoehe = seite.locator(".tafel-rahmen.lang").evaluate("(r) => [r.clientHeight, r.scrollHeight]")
+        self.assertLessEqual(hoehe[0], 30 * 16 + 2)  # etwa eine Woche samt Kopf, die Übersicht darunter rückt nach oben
+        self.assertGreater(hoehe[1], hoehe[0] + 200)  # der Rest läuft in der Tafel selbst
+        self.assertGreater(hoehe[0], 300)
+
+    def test_kopfzeile_der_langen_tafel_bleibt_beim_scrollen_ueber_den_kaestchen(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-28")
+        rahmen = seite.locator(".tafel-rahmen.lang")
+        for oben in (250, 500):
+            rahmen.evaluate(f"(r) => {{ r.scrollTop = {oben}; }}")
+            # An jedem Punkt der Kopfzeile liegt die Kopfzeile selbst, nie ein Kästchen einer weggescrollten Zeile.
+            gedeckt = rahmen.evaluate("""(r) => {
+                const kopf = r.querySelector("thead"), fehler = [];
+                for (const th of kopf.querySelectorAll("th")) {  // die Zellen kleben oben; der Kopf selbst scrollt mit
+                    const k = th.getBoundingClientRect();
+                    for (const [fx, fy] of [[0.1, 0.1], [0.1, 0.5], [0.1, 0.9], [0.5, 0.2], [0.5, 0.9], [0.9, 0.5]]) {
+                        const treffer = document.elementFromPoint(k.left + k.width * fx, k.top + k.height * fy);
+                        if (!treffer || !th.contains(treffer)) fehler.push([Math.round(k.left + k.width * fx), Math.round(k.top + k.height * fy), treffer && treffer.tagName]);
+                    }
+                }
+                return fehler;
+            }""")
+            self.assertEqual(gedeckt, [], f"scrollTop {oben}")
+
     def test_kalender_sperrt_tage_hinter_zwoelf_wochen_und_vor_heute_und_nimmt_ein_frueheres_ende_als_beginn(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
