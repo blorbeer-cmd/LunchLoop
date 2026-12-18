@@ -768,7 +768,12 @@ function auswahlLeiste(kinder) {
       el("div", {klasse: "teilknopf"},
         el("button", {klasse: "knopf haupt", type: "button", id: "aktion", onclick: () => aktionStarten(zustand.aktionEff || "bestellen")}, ...knopfText()),
         el("button", {klasse: "knopf haupt pfeil", type: "button", id: "aktion-menue", "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "aktionsmenue", "aria-label": "Andere Aktion wählen", title: "Andere Aktion wählen",
-          onclick: (e) => aktionsMenueUmschalten(e.detail === 0), onkeydown: (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); aktionsMenueUmschalten(true, true); } }}, symbol("runter")),
+          onclick: (e) => aktionsMenueUmschalten(e.detail === 0), onkeydown: (e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); aktionsMenueUmschalten(true, true); }
+            else if ($("#aktionsmenue").hidden) return;
+            else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); aktionsMenueSchliessen(true); }  // auch das per Maus geöffnete Menü: der Fokus bleibt am Pfeil
+            else if (e.key === "Tab") aktionsMenueSchliessen();
+          }}, symbol("runter")),
         el("div", {klasse: "aktionsmenue", id: "aktionsmenue", role: "menu", "aria-label": "Aktion wählen", hidden: true, onkeydown: aktionsMenueTaste},
           eintrag("bestellen", "Bestellen"), eintrag("abbestellen", "Abbestellen"), eintrag("beides", "Bestellen und abbestellen")))));
 }
@@ -957,7 +962,7 @@ function auswahlAktualisieren() {
   const preisBekannt = bestellen.every((s) => (preise[s] || {}).preis != null);
   // Je Kind: wie viele Tage bestellt, abbestellt und (mit „?“) erst nach dem Lesen bestellt werden („Anna 25 / 12 / 5 ?“). Mit Auswahl zählt die Auswahl,
   // ohne Auswahl der angezeigte Zeitraum: dieselben Tage, die der Hauptknopf bei einem Klick nehmen würde.
-  const jeKind = {};
+  const jeKind = Object.create(null);  // ohne geerbte Schlüssel: ein Kinderkürzel wie „constructor“ ist gültig
   for (const s of bestellen) (jeKind[s.split("|")[0]] ||= [0, 0, 0])[0] += 1;
   for (const s of abbestellen) (jeKind[s.split("|")[0]] ||= [0, 0, 0])[1] += 1;
   for (const s of lesen) (jeKind[s.split("|")[0]] ||= [0, 0, 0])[2] += 1;
@@ -986,6 +991,8 @@ function auswahlAktualisieren() {
   // von selbst Abbestellen da. Ohne Auswahl wird nie von selbst abbestellt.
   // „Bestellen“ umfasst auch die noch nicht gelesenen Tage (nl); „Beides“ nur die sicheren: Das Abbestellen geht nie auf einen ungelesenen Stand.
   const nb = bestellen.length, na = abbestellen.length, nl = lesen.length;
+  if (!zahl && zustand.hatteAuswahl) zustand.aktionModus = null;  // die Wahl im Menü gilt für diese Auswahl: ist sie leer (Kästchen, Fenster „außerhalb“), gilt wieder Bestellen
+  zustand.hatteAuswahl = zahl > 0;
   let modus = zustand.aktionModus;
   if (modus === "bestellen" && !(nb + nl) || modus === "abbestellen" && !na || modus === "beides" && !(nb && na)) modus = null;
   if (!modus) modus = zahl && !(nb + nl) && na ? "abbestellen" : "bestellen";
@@ -1472,10 +1479,17 @@ function vorschauZeigen(aktion, geladen, hinweis = null) {
 /* Bestellen und Abbestellen in einem Zug: eine Vorschau mit beiden Teilen und einer Bestätigung. Gesendet wird danach nacheinander, erst das
    Abbestellen, dann das Bestellen (zwei Aufträge mit eigener Kennung). Ist der erste nicht sicher ausgeführt, bleibt der zweite ungesendet. */
 async function vorschauBeides() {
+  const stand = () => JSON.stringify([[...zustand.auswahl].sort(), zustand.menueTag]);  // beide Teile gehören zu derselben Auswahl
+  const vorher = stand();
   const ab = await vorschauLaden("abbestellen", {leerOk: true});
   if (!ab) return;
   const be = await vorschauLaden("bestellen", {leerOk: true});
   if (!be) return;
+  if (stand() !== vorher) {  // während des Ladens wurde angehakt oder abgewählt: die Teile passen nicht mehr zusammen, nichts davon zeigen
+    fensterOeffnen("Auswahl geändert", el("p", {klasse: "meldung", id: "auswahl-geaendert"}, "Die Auswahl hat sich beim Laden der Vorschau geändert. Es wurde nichts gesendet. Bitte die Aktion noch einmal starten."),
+      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
+    return;
+  }
   if (ab.leer && be.leer) { fensterOeffnen("Nichts gewählt", el("p", {}, "Unter den gewählten Tagen ist keiner bestellt oder noch nicht bestellt.")); return; }
   if (ab.leer || be.leer) { vorschau(ab.leer ? "bestellen" : "abbestellen"); return; }  // inzwischen ist nur noch eine der beiden Aktionen möglich: diese zeigen
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: ab.v.anzahl === 0 || be.v.anzahl === 0 || Boolean(ab.v.pause || be.v.pause),

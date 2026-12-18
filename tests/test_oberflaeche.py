@@ -1241,6 +1241,77 @@ class Oberflaeche(unittest.TestCase):
         seite.keyboard.press("Enter")
         self.assertIn("bestellte abbestellen", seite.locator("#aktion").get_attribute("aria-label"))
 
+    def test_per_maus_geoeffnetes_menue_schliesst_mit_escape_und_tab(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator("#aktion-menue").click()  # Maus: der Fokus bleibt auf dem Pfeil
+        expect(seite.locator("#aktionsmenue")).to_be_visible()
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "aktion-menue")
+        seite.keyboard.press("Escape")
+        expect(seite.locator("#aktionsmenue")).to_be_hidden()
+        self.assertEqual(seite.locator("#aktion-menue").get_attribute("aria-expanded"), "false")
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "aktion-menue")
+        seite.locator("#aktion-menue").click()
+        expect(seite.locator("#aktionsmenue")).to_be_visible()
+        seite.keyboard.press("Tab")
+        expect(seite.locator("#aktionsmenue")).to_be_hidden()
+        self.assertEqual(seite.locator("#aktion-menue").get_attribute("aria-expanded"), "false")
+
+    def test_kinderkuerzel_wie_constructor_stoert_die_zahlen_der_leiste_nicht(self):
+        self.kinder_anlegen()
+        status, antwort = self.dienst.kind_speichern({"kind": "constructor", "name": "Konstanze", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                                      "benutzer": "konstanze-test", "kennwort": "kennwort-konstanze"})
+        self.assertEqual(status, 200, antwort)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [mensamax.montag(date(2026, 11, 30)), MONTAG])
+        seite = self.seite("pc")
+        seite.locator('[id="w-constructor|2026-12-07"]').wait_for()
+        expect(seite.locator("#aktion .lang")).to_have_text("15 offene bestellen · 57,00 € …")  # drei Kinder mit je fünf Tagen
+        expect(seite.locator("#auswahlsumme")).to_contain_text("Konstanze")
+        seite.locator('[id="w-constructor|2026-12-07"]').check()
+        expect(seite.locator("#auswahlsumme .je-kind", has_text="Konstanze")).to_have_attribute("title", "Konstanze: 1 zu bestellen, 0 abzubestellen")
+
+    def test_abwaehlen_des_letzten_tags_setzt_die_aktionswahl_zurueck(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "abbestellen")
+        expect(seite.locator("#aktion .lang")).to_have_text("1 abbestellen …")
+        seite.locator('[id="w-anna|2026-12-07"]').uncheck()  # der letzte Haken fällt: die Wahl gehörte zu dieser Auswahl
+        expect(seite.locator("#aktion .lang")).to_have_text(re.compile(r"^8 offene bestellen"))
+        self.assertIsNone(seite.evaluate("zustand.aktionModus"))
+        # Ohne Auswahl ausdrücklich gewählt, bleibt die Zeitraumaktion dagegen bestehen.
+        self.aktion_waehlen(seite, "abbestellen")
+        expect(seite.locator("#aktion .lang")).to_have_text("2 bestellte abbestellen …")
+
+    def test_beides_verwirft_die_vorschau_wenn_sich_die_auswahl_beim_laden_aendert(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        gehalten, bestellt = [], []
+        def vorschau_halten(route):
+            if not gehalten:
+                gehalten.append(route)  # die erste Vorschau (Abbestellen) hängt
+            else:
+                route.continue_()
+        seite.route("**/api/vorschau", vorschau_halten)
+        seite.on("request", lambda r: bestellt.append(r.url) if r.url.endswith("/api/bestellen") else None)
+        seite.locator('[id="w-anna|2026-12-07"]').check()  # bestellt: wird abbestellt
+        seite.locator('[id="w-ben|2026-12-08"]').check()  # offen: wird bestellt
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        while not gehalten:
+            seite.wait_for_timeout(50)  # die Anfrage ist unterwegs
+        seite.locator('[id="w-anna|2026-12-07"]').uncheck()  # während des Ladens: anderer Tag
+        seite.locator('[id="w-anna|2026-12-08"]').check()
+        gehalten[0].continue_()
+        seite.locator("#auswahl-geaendert").wait_for()
+        expect(seite.locator("#auswahl-geaendert")).to_contain_text("Es wurde nichts gesendet")
+        self.assertEqual(seite.locator("#bestaetigen").count(), 0)  # keine Vorschau mit den Teilen aus zwei Auswahlen
+        self.assertEqual(bestellt, [])
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_beides_zeigt_das_abbestellen_weiter_an_wenn_das_bestellen_scheitert(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
