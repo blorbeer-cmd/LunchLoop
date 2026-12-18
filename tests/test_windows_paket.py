@@ -408,6 +408,20 @@ class Bauskript(unittest.TestCase):
         self.assertIsNotNone(update.version_tupel(__version__))
 
 
+    def test_verknuepfungen_und_installer_tragen_das_logo(self):
+        wurzel = Path(__file__).resolve().parent.parent
+        iss = (wurzel / "installer" / "lunchloop.iss").read_text(encoding="utf-8")
+        ico = wurzel / "lunchloop" / "static" / "lunchloop.ico"
+        kopf = ico.read_bytes()[:6]
+        self.assertEqual(kopf[:4], b"\x00\x00\x01\x00")  # ICO-Datei
+        self.assertGreaterEqual(int.from_bytes(kopf[4:6], "little"), 4)  # mehrere Größen, auch 16 px für die Taskleiste
+        self.assertIn("SetupIconFile=..\\lunchloop\\static\\lunchloop.ico", iss)
+        verknuepfungen = [z for z in iss.splitlines() if z.startswith("Name: \"{auto")]
+        self.assertEqual(len(verknuepfungen), 2)
+        for zeile in verknuepfungen:  # das Paket kopiert lunchloop/ nach {app}/app/lunchloop
+            self.assertIn('IconFilename: "{app}\\app\\lunchloop\\static\\lunchloop.ico"', zeile)
+
+
 class Aufruf(unittest.TestCase):
     def test_zweiter_start_oeffnet_das_fenster_des_laufenden_lunchloop_erneut(self):
         with tempfile.TemporaryDirectory() as ordner, patch.dict(os.environ, {"LUNCHLOOP_DATEN": ordner}):

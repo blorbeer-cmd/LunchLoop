@@ -23,6 +23,8 @@ UninstallDisplayName=LunchLoop
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\LICENSE
+SetupIconFile=..\lunchloop\static\lunchloop.ico
+UninstallDisplayIcon={app}\app\lunchloop\static\lunchloop.ico
 
 [Languages]
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
@@ -31,8 +33,8 @@ Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 Source: "..\build\paket\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\LunchLoop"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m lunchloop"; WorkingDir: "{app}\app"
-Name: "{autodesktop}\LunchLoop"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m lunchloop"; WorkingDir: "{app}\app"; Tasks: desktopicon
+Name: "{autoprograms}\LunchLoop"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m lunchloop"; WorkingDir: "{app}\app"; IconFilename: "{app}\app\lunchloop\static\lunchloop.ico"
+Name: "{autodesktop}\LunchLoop"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m lunchloop"; WorkingDir: "{app}\app"; IconFilename: "{app}\app\lunchloop\static\lunchloop.ico"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Symbol auf dem Desktop anlegen"; Flags: unchecked
