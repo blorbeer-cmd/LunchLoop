@@ -1195,6 +1195,7 @@ async function vorschau(aktion) {
   }));
   const gewaehlt = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === aktion).map((t) => ({kind: k.kind, datum: t.datum, preis_cent: t.preis_cent, ...(t.menue ? {menue: t.menue} : {})})));  // menue: das Menü, das die Vorschau gezeigt hat
   const hinweise = [];
+  if (aktion === "bestellen") hinweise.push(...guthabenHinweise(v, aktuell.daten.kinder));
   if (v.pause) hinweise.push(el("p", {klasse: "meldung schlecht"}, v.pause));  // der Seitencheck stoppt alle Klicks, auch Abbestellungen
   if (v.ohne_preis) hinweise.push(el("p", {klasse: "meldung"}, `${v.ohne_preis} Essen ohne erkennbaren Preis.`));
   if (trotz.length) hinweise.push(fristWarnung(v, trotz));
@@ -1204,6 +1205,29 @@ async function vorschau(aktion) {
   fensterOeffnen(`Vorschau: ${verb}`, ...hinweise,
     el("table", {klasse: "vorschau-tabelle"}, el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Kind"), el("th", {scope: "col"}, "Tag"), el("th", {scope: "col"}, "Aktion"), el("th", {scope: "col", klasse: "v-preis"}, "Preis"))), el("tbody", {}, zeilen)),
     el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+}
+
+/* Die Vorschau ist eine Schätzung aus dem zuletzt abgerufenen Guthaben, keine Zusage von MensaMax. */
+function guthabenHinweise(v, kinder) {
+  return v.kinder.flatMap((k) => {
+    const tage = k.tage.filter((t) => t.art === "bestellen").sort((a, b) => a.datum.localeCompare(b.datum));
+    if (!tage.length) return [];
+    const konto = kinder.find((x) => x.id === k.kind);
+    if (!konto || konto.guthaben_cent == null || !konto.guthaben_abgerufen) {
+      return [el("p", {klasse: "meldung", "data-guthaben-warnung": k.kind}, `${k.name}: Das Guthaben ist unbekannt. Bitte vor der Bestellung erneut abrufen.`)];
+    }
+    const summe = tage.reduce((s, t) => s + t.preis_cent, 0);
+    if (summe <= konto.guthaben_cent) return [];
+    let rest = konto.guthaben_cent, letzter = null;
+    for (const tag of tage) {
+      if (tag.preis_cent > rest) break;
+      rest -= tag.preis_cent;
+      letzter = tag.datum;
+    }
+    const reichweite = letzter ? `Voraussichtlich reicht es bis einschließlich ${datumKurz(letzter)}.` : "Voraussichtlich reicht es für kein ausgewähltes Essen.";
+    return [el("p", {klasse: "meldung schlecht", "data-guthaben-warnung": k.kind},
+      `${k.name}: Das zuletzt abgerufene Guthaben (${euro(konto.guthaben_cent)}, Stand ${zeit(konto.guthaben_abgerufen)}) reicht nicht für alle ausgewählten Essen (${euro(summe)}). ${reichweite} MensaMax entscheidet bei jeder Bestellung; der Kontostand kann sich geändert haben.`)];
+  });
 }
 
 /* Abbestellen nach Ablauf der Bestellfrist (aus homebase, Entscheidung des Nutzers vom 14.12.2026): MensaMax löscht dann nur nach
