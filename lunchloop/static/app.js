@@ -1645,9 +1645,6 @@ async function ansichtInfo(ziel) {
       el("p", {}, el("a", {href: "https://mensahaus.de/mensamax/index.aspx", target: "_blank", rel: "noopener noreferrer"}, "MensaMax öffnen")),
       el("p", {}, "Nach der Anmeldung kannst du eine Dauerbestellung in MensaMax unter Meine Daten → Meine Benutzerdaten → Dauerbestellung aufgeben. Dort sind auch Bestellungen mehr als 12 Wochen im Voraus möglich; LunchLoop kann derzeit höchstens 12 Wochen im Voraus buchen."),
       el("p", {}, "Wenn für die Dauerbestellung nicht genug Guthaben vorhanden ist, wird das nächste beziehungsweise früheste Essen automatisch gelöscht. Achte deshalb auf ausreichendes Guthaben.")),
-    el("section", {klasse: "karte"}, el("h2", {}, "Guthaben aufladen"),
-      el("p", {}, "Inhaberin: Daniela Reinhart"), el("p", {}, "IBAN: DE91 2129 0016 0011 2999 61"),
-      el("p", {}, "Verwendungszweck: Benutzername des Kindes")),
     el("section", {klasse: "karte"}, el("h2", {}, "Kontakt"),
       el("p", {}, el("a", {href: "mailto:infolirumlarum@gmail.com"}, "infolirumlarum@gmail.com")),
       el("p", {}, el("a", {href: "tel:01717201831"}, "0171 7201831"))));
