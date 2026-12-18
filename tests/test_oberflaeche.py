@@ -749,6 +749,42 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-montag="2026-12-14"][aria-current="true"]').wait_for()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
 
+    def test_uebersicht_waehlt_keine_tage_abgewaehlter_wochentage(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        seite.locator('[data-wochentag="mo"]').uncheck()
+        montag = seite.locator('[data-quadrat="ben|2026-12-14"]')
+        self.assertEqual(montag.get_attribute("aria-disabled"), "true")  # der Montag ist abgewählt: auch das Quadrat wählt ihn nicht
+        montag.dispatch_event("click")
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        seite.evaluate("zustand.auswahl.add('ben|2026-12-14')")  # ein schon gewählter, ausgeblendeter Montag bleibt unberührt
+        buchstabe = seite.get_by_role("button", name="Ben: Tage der KW 51 wählen oder abwählen")
+        buchstabe.click()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl].sort().join()"), ",".join(f"ben|2026-12-{d}" for d in (14, 15, 16, 17, 18)))
+        buchstabe.click()
+        self.assertEqual(seite.evaluate("[...zustand.auswahl].join()"), "ben|2026-12-14")
+
+    def test_abruf_der_uebersicht_haengt_nicht_an_der_vergangenen_tabellenwoche(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc", woche=None)
+        anfragen = []
+        seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
+        seite.get_by_role("button", name="Eine Woche zurück").click()
+        seite.locator('tr.wochenzeile, [data-montag="2026-11-23"]').first.wait_for()
+        seite.wait_for_function("() => zustand.von === '2026-11-23' && zustand.laedt !== true")
+        seite.locator("#abrufen").click()  # die angezeigte Woche liegt vor heute: nichts zu lesen
+        expect(seite.locator("#abrufstand")).to_contain_text("außerhalb der abrufbaren Wochen")
+        self.assertEqual(anfragen, [])
+        with seite.expect_request(lambda a: a.url.endswith("/api/abruf") and a.method == "POST"):
+            seite.locator("#abrufen-alle").click()  # die Übersicht hat noch elf abrufbare Wochen
+        eingabe = json.loads(anfragen[0])
+        self.assertEqual((eingabe["datum"], eingabe["wochen"]), ("2026-11-30", 11))
+        for _ in range(200):
+            if self.dienst.abruf_status()[1].get("zustand") != "laeuft":
+                break
+            seite.wait_for_timeout(50)
+
     def test_quadrate_der_uebersicht_sind_am_handy_gross_genug(self):
         self.kinder_anlegen()
         seite = self.seite("handy")

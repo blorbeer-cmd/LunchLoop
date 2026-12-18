@@ -594,7 +594,10 @@ function menueKuerzel(name) { return MENUE_KUERZEL[name] || (name ? name.trim().
 /* Das bestellte Menü eines Tages: was MensaMax als bestellt meldet, sonst das Standardmenü des Kindes. */
 function bestellteMenueName(kind, t) { return (t && t.bestellt_menue) || (kind && kind.menue) || ""; }
 
-function quadratWaehlbar(kind, t) { return !!t && !!kind.id && kindAktiv(kind.id) && waehlbar(t, kind); }
+/* Ein abgewählter Wochentag (Chip „Mo“ … „Fr“) gilt auch in der Übersicht: Seine Tage lassen sich dort nicht wählen, weder einzeln noch über den Buchstaben des Kindes.
+   Der eigene Zeitraum zählt hier nicht, die Übersicht zeigt gerade die Wochen außerhalb davon. */
+function wochentagChipAus(datum) { return zustand.wochentageAus.has(KUERZEL_TAG[new Date(datum + "T12:00:00").getDay()]); }
+function quadratWaehlbar(kind, t) { return !!t && !!kind.id && kindAktiv(kind.id) && !wochentagChipAus(t.datum) && waehlbar(t, kind); }
 /* Klick auf ein Quadrat der Übersicht: Tag dieses Kindes an- oder abwählen. Dieselben Regeln wie beim Kästchen in der Tafel: nicht ohne gültigen Stand, nur wählbare Tage. */
 function quadratUmschalten(kindId, datum) {
   if (zustand.unbekannt || zustand.laedt) return;
@@ -1048,7 +1051,8 @@ async function abrufen(alle = false) {
     const montag = new Date(datum + "T12:00:00"); montag.setDate(montag.getDate() - ((montag.getDay() + 6) % 7));
     wochen = Math.min(wochen, Math.floor(kalendertage(montag, new Date(grenze + "T12:00:00")) / 7) + 1);
   }
-  const leer = wochen < 1 || sichtbarBis < heute || (grenze && sichtbarVon > isoPlus(grenze, 6));  // keine Woche des sichtbaren Zeitraums ist abrufbar
+  // Der kurze Abruf liest nur den sichtbaren Zeitraum und braucht dort eine abrufbare Woche; der Übersichtsknopf liest das ganze Fenster und hängt nicht an der Tabellenwoche.
+  const leer = wochen < 1 || (!alle && (sichtbarBis < heute || (grenze && sichtbarVon > isoPlus(grenze, 6))));
   if (leer) { sperren(false); $("#abrufstand").textContent = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
   const teil = alle && wochen < zustand.wochen;
   zustand.abrufTeil = teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : "";  // bleibt nach dem Neuaufbau der Ansicht sichtbar
