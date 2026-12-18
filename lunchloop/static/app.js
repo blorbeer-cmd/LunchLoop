@@ -1520,11 +1520,11 @@ function fristWarnung(v, tage) {
 }
 
 /* Rückgabe: "fertig" (Ergebnis gezeigt), "verworfen" (der Dienst hat den Auftrag nie angenommen: endgültig nichts gesendet) oder "offen". */
-async function auftragNachlesen(id, ctx, versuch = 0) {
+async function auftragNachlesen(id, ctx, versuch = 0, stopp = null) {  // stopp: Hinweis, was nach diesem Auftrag ungesendet blieb (kombinierte Aktion)
   const s = await api("GET", "auftrag/" + encodeURIComponent(id));
-  if (s.ok && s.daten.status === "fertig") { ergebnisAnzeigen(ctx, () => ergebnisZeigen(s.daten.ergebnis)); return "fertig"; }
+  if (s.ok && s.daten.status === "fertig") { ergebnisAnzeigen(ctx, () => ergebnisZeigen(s.daten.ergebnis, null, stopp)); return "fertig"; }
   if (s.ok && s.daten.status === "unbekannt") return "verworfen";
-  if (versuch < 10) { await new Promise((fertig) => setTimeout(fertig, 2000)); return auftragNachlesen(id, ctx, versuch + 1); }
+  if (versuch < 10) { await new Promise((fertig) => setTimeout(fertig, 2000)); return auftragNachlesen(id, ctx, versuch + 1, stopp); }
   return "offen";
 }
 
@@ -1557,7 +1557,7 @@ function auswahlAbziehen(gewaehlt) {
 
 /* Sendet einen Auftrag. Rückgabe {ok: true, daten, ctx} nur bei einer Antwort des Dienstes; in allen anderen Fällen (nichts gesendet, Ausgang unklar)
    wurde der Grund schon gezeigt und die Ansicht aufgefrischt: {ok: false}. Das Ergebnis zeigt der Aufrufer. */
-async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = zustand.dialogNr) {
+async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = zustand.dialogNr, stopp = null) {  // stopp: nur bei unklarem Ausgang gezeigt, nennt die dann ungesendete zweite Aktion
   knopf.disabled = true;
   knopf.textContent = "Wird gesendet …";
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
@@ -1570,7 +1570,7 @@ async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = 
   if (!r.ok && !sicherNichtGesendet) {
     const unklar = "Der Ausgang einer Bestellung ist unklar. ";
     ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "LunchLoop hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.")), unklar);
-    const stand = await auftragNachlesen(id, ctx);
+    const stand = await auftragNachlesen(id, ctx, 0, stopp);
     if (stand === "verworfen") {  // der Dienst hat den Auftrag nie erhalten: nichts gesendet, die Auswahl bleibt, erneut bestellen ist erlaubt
       ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, "Die Bestellung ist bei LunchLoop nicht angekommen. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen."),
         el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
@@ -1578,7 +1578,7 @@ async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = 
       neuLaden();
       return {ok: false};
     }
-    if (stand === "offen") ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder LunchLoop später unter „Meldungen“ ansehen. Nicht erneut bestellen."),
+    if (stand === "offen") ergebnisAnzeigen(ctx, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, "Der Ausgang ist noch nicht geklärt. Bitte in MensaMax prüfen oder LunchLoop später unter „Meldungen“ ansehen. Nicht erneut bestellen." + (stopp ? " " + stopp : "")),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), unklar);
     auswahlAbziehen(gewaehlt);
     await statusLaden();
@@ -1606,7 +1606,8 @@ async function senden(v, aktion, tage, gewaehlt, knopf, trotz = []) {
    „nichts gesendet“ beim Abbestellen stoppt alles. Scheitert das Bestellen danach, bleibt das Ergebnis des Abbestellens als Hinweis stehen. */
 async function sendenBeides(ab, be, knopf) {
   const marke = zustand.dialogNr;  // beide Aufträge gehören zum Fenster der Bestätigung, auch wenn dort inzwischen ein anderes Fenster steht
-  const a = await sendenKern(ab.v, "abbestellen", ab.tage, ab.gewaehlt, knopf, ab.trotz, marke);
+  const a = await sendenKern(ab.v, "abbestellen", ab.tage, ab.gewaehlt, knopf, ab.trotz, marke,
+    "Das Bestellen wurde nicht gesendet, weil die Antwort auf das Abbestellen fehlte. Bitte zuerst in MensaMax prüfen und die Bestellung danach neu starten.");
   if (!a.ok) return;
   auswahlAbziehen(ab.gewaehlt);
   // Nur wenn jedes Abbestellen von MensaMax bestätigt ist, geht das Bestellen raus. Eine reguläre Antwort mit Tagen unter „nicht gebucht“ (auch „Nicht gesendet“,
