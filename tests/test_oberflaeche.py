@@ -981,6 +981,25 @@ class Oberflaeche(unittest.TestCase):
         expect(fenster.locator(".ausserhalb-summe")).to_contain_text("abbestellen")  # Summe oben im Fenster
         expect(fenster.locator(".woche-titel").first).to_contain_text("1 abbestellen")  # und je Woche
 
+    def test_fenster_ausserhalb_nennt_nach_einem_abruffehler_keine_alten_aktionen(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
+        seite = self.seite("pc")
+        self.offene_waehlen(seite)
+        seite.locator('[data-montag="2026-12-14"]').first.click()
+        seite.locator("#auswahlliste").wait_for()
+        seite.locator("#auswahlliste").click()
+        fenster = seite.locator("dialog[open]")
+        expect(fenster.locator(".tag-chip").first).to_contain_text("bestellen")
+        seite.evaluate("zeilenUnbekannt()")  # der Abruf scheitert: die alten Status gelten nicht mehr, auch nicht im offenen Fenster
+        expect(fenster.locator(".tag-chip .chip-aktion").first).to_have_text("Stand unbekannt")
+        self.assertEqual(fenster.locator(".tag-chip .chip-aktion", has_text="bestellen").count(), 0)
+        expect(fenster.locator(".ausserhalb-summe")).to_have_text("Stand unbekannt")
+        self.assertIn("Stand unbekannt", fenster.locator(".tag-chip").first.get_attribute("aria-label"))
+        seite.get_by_role("button", name="Schließen", exact=True).click()
+        seite.locator("#auswahlliste").click()  # auch neu geöffnet bleibt es unbekannt
+        expect(seite.locator("dialog[open] .ausserhalb-summe")).to_have_text("Stand unbekannt")
+
     def test_auswahlleiste_nennt_je_kind_tage_zum_bestellen_und_zum_abbestellen(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
@@ -1128,6 +1147,29 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(anfragen, ["abbestellen"])
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertEqual(seite.evaluate("[...zustand.auswahl].sort()"), ["anna|2026-12-07", "ben|2026-12-07"])  # nichts ist verbraucht
+
+    def test_beides_bestellt_nicht_wenn_der_ausgang_des_abbestellens_unklar_ist(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        anfragen = []
+        def abfangen(route):  # eine reguläre Antwort des Dienstes, aber ohne lesbare Bestätigung
+            anfragen.append(route.request.post_data_json["aktion"])
+            route.fulfill(status=201, content_type="application/json", body=json.dumps({"aktion": "abbestellen", "simulation": False, "gebucht": [], "nicht_gebucht": [],
+                "unklar": [{"kind": "anna", "name": "Anna", "datum": "2026-12-07", "grund": "Keine lesbare Bestätigung"}], "uebersprungen": [], "summe_cent": 0}))
+        seite.route("**/api/bestellen", abfangen)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        stopp = seite.locator("#ergebnis-stopp")
+        stopp.wait_for()
+        self.assertIn("nicht gesendet", stopp.inner_text())
+        self.assertIn("Keine lesbare Bestätigung", seite.locator("#fenster").inner_text())
+        seite.wait_for_timeout(300)  # kein zweiter Auftrag folgt (es gibt kein Ereignis, auf das zu warten wäre)
+        self.assertEqual(anfragen, ["abbestellen"])
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])  # Bens Tag bleibt gewählt, bestellt wurde nichts
 
     def test_beides_zeigt_das_abbestellen_weiter_an_wenn_das_bestellen_scheitert(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
