@@ -1884,6 +1884,45 @@ class Oberflaeche(unittest.TestCase):
         seite.wait_for_function("() => zustand.laedt !== true && zustand.von === '2026-12-14'")
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
 
+    def test_abrufknoepfe_warten_beim_blaettern_bis_der_zeitraum_geladen_ist(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        anfragen, halten = [], []
+        seite.on("request", lambda a: anfragen.append(a.post_data) if a.url.endswith("/api/abruf") and a.method == "POST" else None)
+        seite.route("**/api/uebersicht*", lambda route: halten.append(route))
+        seite.get_by_role("button", name="Eine Woche weiter").click()
+        # Die Ansicht zeigt noch die alte Woche: die Abrufknöpfe sind gesperrt und ein Aufruf liest nichts.
+        expect(seite.locator("#abrufen")).to_be_disabled()
+        expect(seite.locator("#abrufen-alle")).to_be_disabled()
+        seite.evaluate("abrufen()")
+        seite.evaluate("abrufen(true)")
+        seite.wait_for_timeout(300)  # es gibt kein Ereignis für „es passiert nichts“
+        self.assertEqual(anfragen, [])
+        for route in halten:
+            route.continue_()
+        seite.unroute("**/api/uebersicht*")
+        seite.wait_for_function("() => zustand.laedt !== true && zustand.von === '2026-12-14'")
+        expect(seite.locator("#abrufen")).to_be_enabled()
+        expect(seite.locator("#abrufen-alle")).to_be_enabled()
+
+    def test_nicht_waehlbare_knoepfe_der_uebersicht_sind_nicht_in_der_tab_reihenfolge(self):
+        self.kinder_anlegen()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7)])
+        seite = self.seite("pc")
+        tabindex = "(k) => k.map((x) => [x.getAttribute('aria-disabled'), x.tabIndex])"
+        for auswahl in ("button.sq", "button.wochenwahl"):
+            zustaende = seite.locator(auswahl).evaluate_all(tabindex)
+            self.assertIn(["true", -1], zustaende, auswahl)  # gesperrt (z. B. noch nicht gelesene Wochen) und nicht anspringbar
+            self.assertIn(["false", 0], zustaende, auswahl)
+            self.assertNotIn(["true", 0], zustaende, auswahl)
+            self.assertNotIn(["false", -1], zustaende, auswahl)
+        seite.evaluate("zeilenUnbekannt()")  # ohne gültigen Stand ist nichts wählbar
+        for auswahl in ("button.sq:not(.kein)", "button.wochenwahl"):
+            self.assertTrue(seite.locator(auswahl).evaluate_all("(k) => k.every((x) => x.tabIndex === -1 && x.getAttribute('aria-disabled') === 'true')"), auswahl)
+        seite.evaluate("() => { zustand.unbekannt = false; neuLaden(); }")
+        seite.locator('button.sq[aria-disabled="false"]').first.wait_for()
+        self.assertIn(["false", 0], seite.locator("button.sq").evaluate_all(tabindex))  # mit gültigem Stand wieder anspringbar
+
     def test_tag_mit_gewaehltem_alternativmenue_zaehlt_ohne_auswahl_als_offen(self):
         self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
         self.anbieter.ohne_standard = {MONTAG}
