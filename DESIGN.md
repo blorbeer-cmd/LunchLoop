@@ -35,9 +35,9 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        unter dem nichts wählbar ist, verschwindet (der Platz bleibt).
     3. *Wählen und Aktionen (oben, nicht am Rand klebend):* Die Kästchen in der Tafel wählen Tage, Wochen, Kinder oder alles. Die Leiste
        zeigt ohne Auswahl den Zeitraum („n offene bestellen · € …“, „m abbestellen …“ für die gewählten Kinder und Tage), mit Auswahl nur die gewählten
-       Tage („x bestellen · € …“, „y abbestellen …“) in einer Zeile: links Anzahl und Verteilung je Kind („3 Tage gewählt · Anna 2 · Ben 1“), dahinter ein rotes Kreuz
+       Tage („x bestellen · € …“, „y abbestellen …“) in einer Zeile: links Anzahl und je Kind, wie viele gewählte Tage bestellt und wie viele abbestellt werden („32 gewählt · Anna 25 / 12 · Ben 2 / 23“: erst zu bestellen, dann abzubestellen; Tooltip und Vorleser nennen es ausgeschrieben, die Farben Plum und Beere sind nur Zusatz), dahinter ein rotes Kreuz
        „Auswahl aufheben“ (öffnet zuerst die Rückfrage „Auswahl aufheben?“ mit „Aufheben“ und „Abbrechen“, Fokus auf „Abbrechen“; es wird nichts bestellt oder abbestellt), rechts die zwei Knöpfe.
-       Die Leiste hat eine feste Mindesthöhe und ändert sie weder mit der Auswahl noch mit dem Chip (am Handy reserviert der Textteil zwei Zeilen), damit die Ansicht nicht springt. Gewählte, aber gerade
+       Die Leiste hat eine feste Mindesthöhe und ändert sie weder mit der Auswahl noch mit dem Chip (am Handy reserviert der Textteil drei Zeilen), damit die Ansicht nicht springt. Gewählte, aber gerade
        nicht angezeigte Tage (anderer Zeitraum, Wochentag) meldet nur der Chip „⇱ n außerhalb“ im Textteil; er öffnet ein Fenster mit den
        Tagen nach Wochen, mit „Abwählen“ je Tag, „Woche abwählen“ und „Alle abwählen“. Das Fenster bleibt beim Abwählen offen (Scrollposition des Fensters und der inneren Liste bleibt, der Fokus rückt zum nächsten Eintrag) und schließt, wenn nichts mehr übrig ist; der Fokus kehrt dann zum Hinweis in der Leiste zurück.
        Beide Knöpfe öffnen immer zuerst die **Vorschau** (Kind, Tag, Aktion, Preis, Summe); gesendet wird erst nach der Bestätigung. Danach zeigt das

@@ -943,6 +943,19 @@ class Oberflaeche(unittest.TestCase):
         self.assertIn(f"{vorher - 1} gewählt", name)  # sichtbare und vorgelesene Anzahl stimmen überein
         self.assertNotIn(f"{vorher} gewählte", name)
 
+    def test_auswahlleiste_nennt_je_kind_tage_zum_bestellen_und_zum_abbestellen(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-anna|2026-12-08"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        seite.get_by_text("3 gewählt").wait_for()
+        summe = seite.locator("#auswahlsumme")
+        expect(summe.locator(".je-kind").first).to_have_attribute("title", "Anna: 2 zu bestellen, 0 abzubestellen")
+        self.assertEqual(summe.locator('.je-kind [aria-hidden="true"]').first.inner_text().replace("\n", " "), "Anna 2 / 0")
+        self.assertEqual(summe.locator(".je-kind").nth(1).get_attribute("title"), "Ben: 1 zu bestellen, 0 abzubestellen")
+        self.assertEqual(summe.locator(".je-kind .nur-vorleser").first.inner_text(), "Anna: 2 zu bestellen, 0 abzubestellen")
+
     def test_rotes_kreuz_hebt_die_auswahl_erst_nach_rueckfrage_auf(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
