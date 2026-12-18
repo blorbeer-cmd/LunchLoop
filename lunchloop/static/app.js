@@ -883,10 +883,23 @@ function auswahlAktualisieren() {
   const summe = (schluessel) => schluessel.reduce((s, k) => s + ((preise[k] || {}).preis || 0), 0);
   const preisBekannt = bestellen.every((s) => (preise[s] || {}).preis != null);
   if (zahl) {
+    // Je Kind: wie viele gewählte Tage bestellt und wie viele abbestellt werden („Anna 25 / 12“, erst bestellen, dann abbestellen).
     const jeKind = {};
-    for (const s of gewaehlt) { const id = s.split("|")[0]; jeKind[id] = (jeKind[id] || 0) + 1; }
+    for (const s of gewaehlt) {
+      const id = s.split("|")[0];
+      const zeile = jeKind[id] || (jeKind[id] = [0, 0]);
+      const status = (preise[s] || {}).status;
+      if (status === "nicht_bestellt") zeile[0] += 1;
+      else if (status === "bestellt") zeile[1] += 1;
+    }
     z.textContent = `${zahl} gewählt`;
-    $("#auswahlsumme").textContent = Object.entries(jeKind).map(([id, n]) => `${namen[id] || id} ${n}`).join(" · ");
+    $("#auswahlsumme").replaceChildren(...Object.entries(jeKind).flatMap(([id, [b, a]], i) => {
+      const name = namen[id] || id;
+      const text = `${name}: ${b} zu bestellen, ${a} abzubestellen`;
+      return [i ? " · " : null, el("span", {klasse: "je-kind", title: text},
+        el("span", {"aria-hidden": "true"}, `${name} `, el("span", {klasse: "zahl-bestellen"}, String(b)), " / ", el("span", {klasse: "zahl-abbestellen"}, String(a))),
+        el("span", {klasse: "nur-vorleser"}, text))];
+    }));
   } else {
     const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)).map((t) => statusEff(k.id, t)));
     const je = (status) => tage.filter((st) => st === status).length;
