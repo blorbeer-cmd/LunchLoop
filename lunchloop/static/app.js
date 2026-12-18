@@ -913,6 +913,8 @@ function auswahlAktualisieren() {
     haupt.disabled = true; haupt.setAttribute("aria-label", "Bestellen: Stand unbekannt");
     $("#aktion-menue").disabled = true;
     aktionsMenueSchliessen();
+    const offen = $("#fenster");
+    if (offen.open && offen.dataset.art === "ausserhalb") { if (ausserhalbEintraege().length) ausserhalbAktualisieren(offen); else offen.close(); }  // das Fenster „außerhalb der Ansicht“ nennt dann auch keine alten Aktionen mehr
     sammelnSperren(true);
     return;
   }
@@ -1032,7 +1034,7 @@ function ausserhalbInhalt() {
   for (const schluessel of eintraege) { const m = montagVon(schluessel.split("|")[1]); je.set(m, [...(je.get(m) || []), schluessel]); }
   const abwaehlen = (liste) => { for (const x of liste) zustand.auswahl.delete(x); auswahlAktualisieren(); };
   // Was mit dem Tag geschieht: bestellt wird ein Tag ohne Bestellung, abbestellt ein bestellter; ohne gültigen Stand bleibt es offen.
-  const aktion = (schluessel) => ({nicht_bestellt: "bestellen", bestellt: "abbestellen"})[(zustand.preise[schluessel] || {}).status] || "Stand unbekannt";
+  const aktion = (schluessel) => zustand.unbekannt ? "Stand unbekannt" : ({nicht_bestellt: "bestellen", bestellt: "abbestellen"})[(zustand.preise[schluessel] || {}).status] || "Stand unbekannt";  // nach einem Abruffehler gelten die alten Status nicht mehr
   const zaehlen = (liste) => {
     const b = liste.filter((x) => aktion(x) === "bestellen").length, a = liste.filter((x) => aktion(x) === "abbestellen").length;
     return [b ? `${b} bestellen` : null, a ? `${a} abbestellen` : null].filter(Boolean).join(" · ");
@@ -1433,6 +1435,12 @@ async function sendenBeides(ab, be, knopf) {
   const a = await sendenKern(ab.v, "abbestellen", ab.tage, ab.gewaehlt, knopf, ab.trotz);
   if (!a.ok) return;
   auswahlAbziehen(ab.gewaehlt);
+  if ((a.daten.unklar || []).length || (a.daten.stand_unbekannt || []).length) {  // eine Antwort mit unklarem Ausgang ist keine sichere: das Bestellen bleibt ungesendet
+    ergebnisAnzeigen(a.ctx, () => ergebnisZeigen(a.daten, null, "Das Bestellen wurde nicht gesendet, weil der Ausgang des Abbestellens unklar ist. Bitte zuerst in MensaMax prüfen."));
+    await statusLaden();
+    neuLaden();
+    return;
+  }
   const b = await sendenKern(be.v, "bestellen", be.tage, be.gewaehlt, knopf, []);
   if (!b.ok) {
     ergebnisAnzeigen({marke: -1, id: a.ctx.id}, () => ergebnisZeigen(a.daten), "Das Abbestellen ist fertig. ");  // nie über das Fenster des gescheiterten Bestellens legen
@@ -1464,9 +1472,9 @@ function ergebnisInhalt(e) {
 }
 
 /* Mit zweitem Ergebnis (Abbestellen und Bestellen in einem Zug): je ein Abschnitt, erst das Abbestellen. */
-function ergebnisZeigen(e, zweiter = null) {
+function ergebnisZeigen(e, zweiter = null, hinweis = null) {
   const schliessen = el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen");
-  if (!zweiter) { fensterOeffnen("Ergebnis", ...ergebnisInhalt(e), schliessen); return; }
+  if (!zweiter) { fensterOeffnen("Ergebnis", hinweis ? el("p", {klasse: "meldung schlecht", id: "ergebnis-stopp"}, hinweis) : null, ...ergebnisInhalt(e), schliessen); return; }
   fensterOeffnen("Ergebnis", el("h3", {}, "Abbestellen"), ...ergebnisInhalt(e), el("h3", {}, "Bestellen"), ...ergebnisInhalt(zweiter), schliessen);
 }
 
