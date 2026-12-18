@@ -255,7 +255,7 @@ function preiseMerken(kinder) {
       delete zustand.menueTag[s];
       zustand.auswahl.delete(s);
     }
-    zustand.preise[s] = {preis: tagAnzeige(k.id, t).preis_cent, status: statusEff(k.id, t)};
+    zustand.preise[s] = {preis: tagAnzeige(k.id, t).preis_cent, status: statusEff(k.id, t), lesbar: ungelesenBestellbar(t)};
   }
 }
 
@@ -324,6 +324,14 @@ function uebersichtNormalisieren(u) {
 function ungelesenBestellbar(t) {
   const grenze = zustand.status && zustand.status.abrufbar_bis;
   return !!t && t.status === "unbekannt" && !t.portal_fehlt && !t.frist_bestellen_vorbei && !!grenze && t.datum >= heuteIso() && montagVon(t.datum) <= grenze;
+}
+/* Ob ein gewählter Tag beim Bestellen noch gelesen werden kann. Auch für gewählte Tage, die inzwischen außerhalb des geladenen Zwölf-Wochen-Fensters liegen:
+   Dann gilt, was beim Laden gemerkt wurde (zustand.preise), sonst fielen sie still aus Leiste und Vorschau. */
+function ungelesenLesbar(schluessel) {
+  const t = tagZu(schluessel);
+  if (t) return ungelesenBestellbar(t);
+  const p = (zustand.preise || {})[schluessel];
+  return !!p && p.status === "unbekannt" && p.lesbar === true;
 }
 /* Der Tag zu einem Auswahlschlüssel „kind|datum“ aus dem aktuellen Stand. */
 function tagZu(schluessel) {
@@ -956,7 +964,7 @@ function auswahlAktualisieren() {
   const bestellen = zahl ? mitStatus(gewaehlt, "nicht_bestellt") : wochenTage("nicht_bestellt").map((x) => x.schluessel);
   const abbestellen = zahl ? mitStatus(gewaehlt, "bestellt") : wochenTage("bestellt").map((x) => x.schluessel);
   // Noch nicht gelesene Tage: Sie werden beim Bestellen erst gelesen und nur bestellt, wenn MensaMax sie dann als offen zeigt.
-  const lesen = (zahl ? mitStatus(gewaehlt, "unbekannt") : wochenTage("unbekannt").map((x) => x.schluessel)).filter((st) => ungelesenBestellbar(tagZu(st)));
+  const lesen = (zahl ? mitStatus(gewaehlt, "unbekannt") : wochenTage("unbekannt").map((x) => x.schluessel)).filter((st) => ungelesenLesbar(st));
   const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
   const summe = (schluessel) => schluessel.reduce((s, k) => s + ((preise[k] || {}).preis || 0), 0);
   const preisBekannt = bestellen.every((s) => (preise[s] || {}).preis != null);
@@ -1076,7 +1084,7 @@ function ausserhalbInhalt() {
   const abwaehlen = (liste) => { for (const x of liste) zustand.auswahl.delete(x); auswahlAktualisieren(); };
   // Was mit dem Tag geschieht: bestellt wird ein Tag ohne Bestellung, abbestellt ein bestellter; ohne gültigen Stand bleibt es offen.
   const aktion = (schluessel) => zustand.unbekannt ? "Stand unbekannt" : ({nicht_bestellt: "bestellen", bestellt: "abbestellen"})[(zustand.preise[schluessel] || {}).status]
-    || ((zustand.preise[schluessel] || {}).status === "unbekannt" && ungelesenBestellbar(tagZu(schluessel)) ? "lesen und bestellen" : "Stand unbekannt");  // nach einem Abruffehler gelten die alten Status nicht mehr
+    || ((zustand.preise[schluessel] || {}).status === "unbekannt" && ungelesenLesbar(schluessel) ? "lesen und bestellen" : "Stand unbekannt");  // nach einem Abruffehler gelten die alten Status nicht mehr
   const zaehlen = (liste) => {
     const b = liste.filter((x) => aktion(x) === "bestellen").length, a = liste.filter((x) => aktion(x) === "abbestellen").length, l = liste.filter((x) => aktion(x) === "lesen und bestellen").length;
     return [b ? `${b} bestellen` : null, l ? `${l} lesen und bestellen` : null, a ? `${a} abbestellen` : null].filter(Boolean).join(" · ");
@@ -1299,7 +1307,7 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
   const tage = auswahlTage(fest).filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === wunsch && (!nur || nur.has(t.kind + "|" + t.datum)))  // nur: nach dem Lesen gilt nie ein Tag, den die Vorschau vorher nicht zeigte
     .map((t) => { const m = aktion === "bestellen" ? (fest ? fest.menue : zustand.menueTag)[t.kind + "|" + t.datum] : null; return m ? {...t, menue: m} : t; });  // Menü je Tag nur beim Bestellen und nur, wenn gewählt
   // Ungelesene Tage (nur beim Bestellen): Der Dienst kennt ihren Stand nicht, sie gehen nie in die Vorschau des Dienstes, sondern werden erst gelesen.
-  const lesen = lesenOk && aktion === "bestellen" ? auswahlTage(fest).filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === "unbekannt" && ungelesenBestellbar(tagZu(t.kind + "|" + t.datum))) : [];
+  const lesen = lesenOk && aktion === "bestellen" ? auswahlTage(fest).filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === "unbekannt" && ungelesenLesbar(t.kind + "|" + t.datum)) : [];
   if (tage.length + lesen.length > MAX_TAGE_AUFTRAG) { zuVieleTage(tage.length + lesen.length); return null; }
   if (!tage.length && lesen.length) return {v: null, tage, gewaehlt: [], trotz: [], lesen};
   if (!tage.length) {

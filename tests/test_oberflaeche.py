@@ -2751,6 +2751,18 @@ class Oberflaeche(unittest.TestCase):
         self.assertIn("10 bestellen und 10 nach dem Lesen bestellen", seite.locator("#aktion").get_attribute("aria-label"))
         self.assertIn("5 / 0 / 5 ?", seite.locator("#auswahlsumme .je-kind").first.inner_text())
 
+    def test_ungelesener_gewaehlter_tag_ausserhalb_des_geladenen_fensters_bleibt_bestellbar(self):
+        seite = self.ungelesene_woche()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.evaluate("wocheSetzen('2027-03-01')")  # weit weg: der gewählte Tag liegt nicht mehr im geladenen Zwölf-Wochen-Fenster
+        seite.wait_for_function("() => zustand.von === '2027-03-01' && zustand.laedt !== true")
+        self.assertIsNone(seite.evaluate("tagZu('anna|2026-12-14')"))
+        expect(seite.locator("#aktion")).to_be_enabled()  # ohne die Merkung wäre „Bestellen“ gesperrt
+        self.assertIn("1 nach dem Lesen bestellen", seite.locator("#aktion").get_attribute("aria-label"))
+        seite.locator("#aktion").click()
+        seite.locator('#lesen-tabelle [data-lesen="anna|2026-12-14"]').wait_for()  # die Vorschau nennt den Tag zum Lesen und Bestellen
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_abbestellen_und_beides_nehmen_nie_ungelesene_tage(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
