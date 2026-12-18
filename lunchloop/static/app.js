@@ -711,7 +711,7 @@ function aufgabenListe(u) {
   if (unbekannt.length) {
     zeilen.push(zeile("frage", `${unbekannt.length} ${unbekannt.length === 1 ? "Tag" : "Tage"} mit Stand unbekannt`,
       unbekannt.slice(0, 3).map((o) => `${o.kind.name} ${datumKurz(o.t.datum)}`).join(", ") + (unbekannt.length > 3 ? " …" : ""),
-      el("button", {klasse: "knopf", type: "button", "data-abrufen": "1", onclick: () => abrufen()}, "Jetzt nachsehen")));
+      el("button", {klasse: "knopf", type: "button", "data-abrufen": "1", disabled: abrufLaeuft(), onclick: () => abrufen()}, "Jetzt nachsehen")));
   }
   if (nichtLesbar.length) {
     // Ab wann MensaMax die früheste dieser Wochen zeigt: Die Grenze rückt mit jeder Woche um eine Woche vor.
