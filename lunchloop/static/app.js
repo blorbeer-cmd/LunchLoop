@@ -980,12 +980,12 @@ function auswahlAktualisieren() {
     z.textContent = `${zahl} gewählt`;
     $("#auswahlsumme").replaceChildren(...kindZahlen());
   } else {
-    const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)).map((t) => (ungelesenBestellbar(t) ? "gelesen-wird" : statusEff(k.id, t))));  // Tage, die beim Bestellen gelesen werden, stehen als „?“ in den Zahlen
-    const unbekannt = tage.filter((st) => st === "unbekannt").length, gesperrt = tage.filter((st) => st === "nicht_bestellbar").length;
+    const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)).map((t) => (ungelesenBestellbar(t) ? "gelesen-wird" : fristVorbei(t) ? "frist" : statusEff(k.id, t))));  // Tage, die beim Bestellen gelesen werden, stehen als „?“ in den Zahlen
+    const unbekannt = tage.filter((st) => st === "unbekannt").length, gesperrt = tage.filter((st) => st === "nicht_bestellbar").length, frist = tage.filter((st) => st === "frist").length;  // frist: das Essen wird angeboten, ist aber nicht mehr änderbar
     z.textContent = zustand.von ? (zustand.spanne === 1 ? wochenName(zustand.von) : `${zustand.spanne} Wochen, KW ${kalenderwoche(zustand.von)}–${kalenderwoche(isoPlus(zustand.von, 7 * zustand.spanne - 7))}`) : "";
     // Die zweite Zeile ist nie leer, sonst springt die Höhe der Leiste in Wochen ohne Kita-Tage (Ferien, Schließzeit).
     if (ids.length) $("#auswahlsumme").replaceChildren(...kindZahlen(), unbekannt ? ` · ${unbekannt} unbekannt` : "", gesperrt ? ` · ${gesperrt} noch nicht bestellbar` : "");
-    else $("#auswahlsumme").textContent = unbekannt ? `${unbekannt} unbekannt` : gesperrt ? "Noch nicht bestellbar" : (tage.length ? "Kein Angebot" : "Kein Kita-Tag");
+    else $("#auswahlsumme").textContent = unbekannt ? `${unbekannt} unbekannt` : gesperrt ? "Noch nicht bestellbar" : frist ? "Frist vorbei" : (tage.length ? "Kein Angebot" : "Kein Kita-Tag");
   }
   // Der Knopf mit Pfeil: die gewählte Aktion, sonst Bestellen. Eine Wahl, die keine Tage mehr hat, gilt nicht mehr; mit Auswahl nur bestellter Tage steht
   // von selbst Abbestellen da. Ohne Auswahl wird nie von selbst abbestellt.
@@ -1273,8 +1273,8 @@ async function abrufen(alle = false) {
   warten();
 }
 
-function auswahlTage() {
-  return [...zustand.auswahl].map((s) => { const [kind, datum] = s.split("|"); return {kind, datum}; });
+function auswahlTage(fest = null) {  // fest: eine beim Start festgehaltene Auswahl (Kopie), sonst die aktuelle
+  return [...(fest ? fest.auswahl : zustand.auswahl)].map((s) => { const [kind, datum] = s.split("|"); return {kind, datum}; });
 }
 
 /* Menüzeile, aus der ein Kind bestellt wird (Standardmenü des Kindes oder das aus den Einstellungen). */
@@ -1282,7 +1282,7 @@ function menueDe(kindId) { const k = zustand.uebersicht && zustand.uebersicht.ki
 
 /* Liest den aktuellen Stand, prüft die Auswahl und holt die Vorschau des Dienstes für eine Aktion. Rückgabe: {v, tage, gewaehlt, trotz}, {leer: true}
    (nur mit leerOk: unter den gewählten Tagen ist für diese Aktion keiner) oder null, wenn ein Fenster mit dem Grund gezeigt wurde. */
-async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = null} = {}) {
+async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = null, fest = null} = {}) {
   const marke = zustand.dialogNr, adresse = location.hash;
   const verfallen = () => zustand.dialogNr !== marke || location.hash !== adresse;  // inzwischen andere Ansicht oder anderes Fenster: Antwort nicht mehr zeigen
   const aktuell = await api("GET", uebersichtPfad());
@@ -1295,10 +1295,10 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
     return null;
   }
   const wunsch = aktion === "bestellen" ? "nicht_bestellt" : "bestellt";  // je Aktion nur die passenden Tage der Auswahl
-  const tage = auswahlTage().filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === wunsch && (!nur || nur.has(t.kind + "|" + t.datum)))  // nur: nach dem Lesen gilt nie ein Tag, den die Vorschau vorher nicht zeigte
-    .map((t) => { const m = aktion === "bestellen" ? zustand.menueTag[t.kind + "|" + t.datum] : null; return m ? {...t, menue: m} : t; });  // Menü je Tag nur beim Bestellen und nur, wenn gewählt
+  const tage = auswahlTage(fest).filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === wunsch && (!nur || nur.has(t.kind + "|" + t.datum)))  // nur: nach dem Lesen gilt nie ein Tag, den die Vorschau vorher nicht zeigte
+    .map((t) => { const m = aktion === "bestellen" ? (fest ? fest.menue : zustand.menueTag)[t.kind + "|" + t.datum] : null; return m ? {...t, menue: m} : t; });  // Menü je Tag nur beim Bestellen und nur, wenn gewählt
   // Ungelesene Tage (nur beim Bestellen): Der Dienst kennt ihren Stand nicht, sie gehen nie in die Vorschau des Dienstes, sondern werden erst gelesen.
-  const lesen = lesenOk && aktion === "bestellen" ? auswahlTage().filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === "unbekannt" && ungelesenBestellbar(tagZu(t.kind + "|" + t.datum))) : [];
+  const lesen = lesenOk && aktion === "bestellen" ? auswahlTage(fest).filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === "unbekannt" && ungelesenBestellbar(tagZu(t.kind + "|" + t.datum))) : [];
   if (tage.length + lesen.length > MAX_TAGE_AUFTRAG) { zuVieleTage(tage.length + lesen.length); return null; }
   if (!tage.length && lesen.length) return {v: null, tage, gewaehlt: [], trotz: [], lesen};
   if (!tage.length) {
@@ -1479,11 +1479,14 @@ function vorschauZeigen(aktion, geladen, hinweis = null) {
 /* Bestellen und Abbestellen in einem Zug: eine Vorschau mit beiden Teilen und einer Bestätigung. Gesendet wird danach nacheinander, erst das
    Abbestellen, dann das Bestellen (zwei Aufträge mit eigener Kennung). Ist der erste nicht sicher ausgeführt, bleibt der zweite ungesendet. */
 async function vorschauBeides() {
-  const stand = () => JSON.stringify([[...zustand.auswahl].sort(), zustand.menueTag]);  // beide Teile gehören zu derselben Auswahl
+  // Beide Teile entstehen aus derselben beim Start festgehaltenen Auswahl samt Menüwahl: Ein Hin und Zurück während des Ladens (Tag an, Tag aus) kann so
+  // keinen Teil aus einem anderen Stand bauen. Weicht die Auswahl am Ende ab, wird die Vorschau verworfen.
+  const stand = () => JSON.stringify([[...zustand.auswahl].sort(), zustand.menueTag]);
   const vorher = stand();
-  const ab = await vorschauLaden("abbestellen", {leerOk: true});
+  const fest = {auswahl: new Set(zustand.auswahl), menue: {...zustand.menueTag}};
+  const ab = await vorschauLaden("abbestellen", {leerOk: true, fest});
   if (!ab) return;
-  const be = await vorschauLaden("bestellen", {leerOk: true});
+  const be = await vorschauLaden("bestellen", {leerOk: true, fest});
   if (!be) return;
   if (stand() !== vorher) {  // während des Ladens wurde angehakt oder abgewählt: die Teile passen nicht mehr zusammen, nichts davon zeigen
     fensterOeffnen("Auswahl geändert", el("p", {klasse: "meldung", id: "auswahl-geaendert"}, "Die Auswahl hat sich beim Laden der Vorschau geändert. Es wurde nichts gesendet. Bitte die Aktion noch einmal starten."),
