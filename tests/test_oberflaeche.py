@@ -1171,6 +1171,31 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(anfragen, ["abbestellen"])
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])  # Bens Tag bleibt gewählt, bestellt wurde nichts
 
+    def test_beides_ueberschreibt_kein_inzwischen_geoeffnetes_fenster(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        anfragen = []
+        def abfangen(route):
+            anfragen.append(route.request.post_data_json["aktion"])
+            if len(anfragen) == 1:  # während des Abbestellens öffnet sich ein anderes Fenster (hier stellvertretend ein Formular)
+                seite.evaluate("fensterOeffnen('Fremdes Formular', el('p', {}, 'Ungespeicherte Eingabe'))")
+            route.continue_()
+        seite.route("**/api/bestellen", abfangen)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        seite.locator("#ergebnis-hinweis").wait_for()  # das Ergebnis erscheint nur als Hinweis „Ansehen“
+        self.assertEqual(anfragen, ["abbestellen", "bestellen"])
+        self.assertEqual(seite.locator("#fenster-titel").text_content(), "Fremdes Formular")
+        self.assertIn("Ungespeicherte Eingabe", seite.locator("#fenster").inner_text())
+        seite.get_by_role("button", name="Fenster schließen").click()  # erst danach ist der Hinweis bedienbar
+        seite.get_by_role("button", name="Ansehen").click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertIn("Abbestellen", seite.locator("#fenster").inner_text())
+
     def test_beides_zeigt_das_abbestellen_weiter_an_wenn_das_bestellen_scheitert(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
