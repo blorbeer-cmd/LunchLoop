@@ -150,9 +150,6 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 .zellinhalt > .gericht-zelle { order: 3; flex: 0 1 auto; min-width: 0; padding-left: 0; }
 .zellinhalt > .menue-bestellt { order: 4; flex-basis: 100%; }
 .aktionen { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-.werkzeuge { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.knopf.aufheben { gap: var(--space-1); }
-.knopf.aufheben .symbol { width: 16px; height: 16px; }
 .gruppenkasten, .tagzeile input { width: 1.25rem; height: 1.25rem; flex: none; margin: 0; accent-color: var(--plum); }
 .gruppenwahl { position: relative; isolation: isolate; display: inline-flex; flex: none; width: 1.25rem; height: 1.25rem; cursor: pointer; }
 .gruppenwahl::before { content: ""; position: absolute; inset: -12px; }
@@ -216,8 +213,7 @@ tr.gleich .gericht-zelle { display: none; }
 .quadrate { display: flex; gap: 3px; align-items: center; min-width: 0; }
 .kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
 .block-kopfzeile { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 2px var(--space-1); }
-.wochenwahlen { display: flex; flex-wrap: wrap; gap: 2px; }
-button.wochenwahl { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; font: inherit; color: inherit; }
+button.wochenwahl { display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; font: inherit; color: inherit; }
 button.wochenwahl:hover { background: var(--lilac); }
 button.wochenwahl.starr { cursor: default; opacity: 0.45; }
 .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
@@ -232,11 +228,17 @@ button.sq.starr { cursor: default; }
   .wochenblock { padding: 4px 6px; gap: 2px; }
   .block-kopfzeile { flex-wrap: wrap; align-items: center; }
   .block-kopf { flex-direction: row; align-items: center; gap: var(--space-2); min-height: var(--touch); }
-  button.wochenwahl { width: var(--touch); height: var(--touch); }
+  button.wochenwahl { width: 32px; height: var(--touch); margin-right: -4px; }  /* Buchstabe vor den Kästchen: 44 px hoch, 32 px breit (mehr passt bei 320 px nicht neben fünf Quadrate) */
   .block-zeilen { gap: 4px; }
   .quadrate { gap: 3px; }
-  .quadrate > .kuerzel.klein { width: 16px; height: 16px; font-size: 0.625rem; margin-right: 0; }
+  .quadrate > button.wochenwahl .kuerzel.klein { width: 20px; height: 20px; font-size: 0.625rem; margin-right: 0; }
   .sq { flex: 1 0 44px; min-width: 44px; height: var(--touch); }
+}
+@media (max-width: 22.5rem) {  /* bis 360 px: etwas weniger Rand, damit Buchstabe und fünf Quadrate à 44 px in einen Block passen */
+  .wochenblock { padding: 4px 3px; }
+  .quadrate { gap: 2px; }
+  .ueberblick .karte { padding: 4px; }
+  button.wochenwahl { width: 28px; }
 }
 .sq .symbol { width: 13px; height: 13px; stroke-width: 3; }
 .menue-kuerzel { font-size: 0.6875rem; font-weight: 700; line-height: 1; letter-spacing: -0.01em; }
@@ -254,10 +256,22 @@ button.sq.starr { cursor: default; }
 
 .auswahlleiste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
 .auswahlleiste.aktiv { border-color: var(--plum); }
-.auswahl-text { display: grid; }
-#auswahlsumme:empty::before { content: "\00a0"; }  /* Sicherung: zwei Zeilen Höhe, auch wenn der Text noch fehlt */
+/* Eine Zeile: Anzahl, Verteilung auf die Kinder und der Hinweis auf Tage außerhalb der Ansicht; rechts das rote Kreuz und die Aktionen. Die Leiste hat feste Mindesthöhe,
+   damit nichts springt, wenn der Hinweis erscheint oder verschwindet. Auf schmalen Geräten bleiben zwei Zeilen für den Text reserviert. */
+.auswahlleiste { min-height: calc(var(--knopf) + 2 * var(--space-2) + 2px); }
+.auswahl-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
+.auswahl-text strong { font-size: var(--text-l); }
+@media (max-width: 40rem) { .auswahl-text { min-height: 4.5rem; align-content: center; } }
+.chip-knopf { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--edge); border-radius: 999px; background: var(--sheet); color: var(--plum); font: inherit; font-size: var(--text-s); font-weight: 600; cursor: pointer; }
+.chip-knopf::before { content: ""; position: absolute; inset: -6px 0; }
+.chip-knopf .symbol { width: 14px; height: 14px; }
+.chip-knopf:hover { background: var(--lilac); }
+.knopf.kreuz { color: var(--berry); border-color: var(--berry); }
+.knopf.kreuz .symbol { width: 18px; height: 18px; stroke-width: 2.4; }
+.knopf.kreuz:hover { background: var(--rose); }
 .auswahl-knoepfe .kurz { display: none; }
-.auswahl-knoepfe { margin-left: auto; display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.auswahl-knoepfe { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.auswahlleiste > .kreuz { margin-left: auto; margin-right: calc(var(--space-4) * -1 + var(--space-2)); }  /* rechts neben den Aktionen, enger Abstand */
 #auswahlliste-platz:empty { display: none; }
 .auswahlliste ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); max-height: 40vh; overflow: auto; }
 .auswahlliste summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; color: var(--plum); font-weight: 600; font-size: var(--text-s); }
@@ -293,7 +307,9 @@ button.sq.starr { cursor: default; }
   .gericht-zelle, .menue-wahl, .menue-bestellt { padding-left: 0; }
   .tafel td { min-width: 0; }
   .menue-option { padding-left: 0; padding-right: 0; }
-  .auswahl-knoepfe { margin-left: 0; width: 100%; flex-wrap: nowrap; }
+  .auswahl-text { flex: 1 1 0; }
+  .auswahlleiste > .kreuz { margin: 0; }  /* am Handy oben rechts neben dem Text */
+  .auswahl-knoepfe { width: 100%; flex-wrap: nowrap; }
   .auswahl-knoepfe .knopf { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
   .auswahl-knoepfe .lang { display: none; }
   .auswahl-knoepfe .kurz { display: inline; }
