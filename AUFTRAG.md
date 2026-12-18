@@ -1,7 +1,7 @@
 # Aktueller Auftrag: Eigenes Logo statt des einfachen „L“
 
 **Auftrag vom 18.12.2026** (Nutzer: „Überlege dir nochmal ein cooleres Logo, als das einfache L. Das sollte auch unten in der Taskleiste so angezeigt werden“):
-Neues Logo „Teller im Kreislauf“ in der Seitenleiste, als Symbol des App-Fensters (Taskleiste) und der Verknüpfungen im Startmenü und auf dem Desktop sowie für
+Neues Logo „L mit Schleife“ (Entwurf G mit dunklem Pflaume-Hintergrund, vom Nutzer gewählt) in der Seitenleiste, als Symbol des App-Fensters (Taskleiste) und der Verknüpfungen im Startmenü und auf dem Desktop sowie für
 Installer und Deinstallation. Nur Oberfläche und Installer, kein Eingriff in den MensaMax-Kern.
 
 ## Frühere Aufträge
