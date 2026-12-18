@@ -922,7 +922,10 @@ function auswahlAktualisieren() {
   const platz = $("#auswahlliste-platz");
   const neu = auswahlHinweis(zustand.kinder || []);
   const alt = $("#auswahlliste");
-  if (neu && alt) alt.replaceChildren(...neu.childNodes);  // derselbe Knopf bleibt stehen (Fokus, Rückkehr nach dem Schließen), nur der Text ändert sich
+  if (neu && alt) {  // derselbe Knopf bleibt stehen (Fokus, Rückkehr nach dem Schließen), nur Text und zugänglicher Name ändern sich
+    alt.replaceChildren(...neu.childNodes);
+    alt.setAttribute("aria-label", neu.getAttribute("aria-label"));
+  }
   else platz.replaceChildren(...(neu ? [neu] : []));
   const fenster = $("#fenster");
   if (fenster.open && fenster.dataset.art === "ausserhalb") {  // das Fenster „außerhalb der Ansicht“ folgt der Auswahl; ohne Rest schließt es
