@@ -283,6 +283,17 @@ class Oberflaeche(unittest.TestCase):
         self.assertNotIn("anna|2026-12-07", auswahl)
         self.assertIn("anna|2026-12-08", auswahl)
 
+    def test_leiste_sagt_frist_vorbei_statt_kein_angebot_wenn_alle_angebotenen_essen_gesperrt_sind(self):
+        self.kinder_anlegen()
+        status, e = self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00"})  # Montag 07.12.: Frist vorbei
+        self.assertEqual(status, 200, e)
+        seite = self.seite("pc")
+        seite.locator('[data-zeile="anna|2026-12-07"]').wait_for()
+        for tag in ("di", "mi", "do", "fr"):
+            seite.locator(f'[data-wochentag="{tag}"]').uncheck()  # nur der gesperrte Montag bleibt im Zeitraum
+        expect(seite.locator("#auswahlsumme")).to_have_text("Frist vorbei")  # das Essen wird angeboten, ist aber nicht mehr änderbar
+        expect(seite.locator("#auswahlsumme")).not_to_contain_text("Kein Angebot")
+
     def test_bestellter_tag_nach_ablauf_der_abbestellfrist_ist_gesperrt(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
         self.kinder_anlegen()
@@ -1311,6 +1322,38 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator("#bestaetigen").count(), 0)  # keine Vorschau mit den Teilen aus zwei Auswahlen
         self.assertEqual(bestellt, [])
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_beides_baut_beide_teile_aus_der_beim_start_gewaehlten_auswahl_auch_bei_hin_und_zurueck(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        gehalten, anfragen = [], []
+        def vorschau_halten(route):
+            anfragen.append((route.request.post_data_json["aktion"], sorted(t["datum"] for t in route.request.post_data_json["tage"])))
+            gehalten.append(route)  # beide Vorschauen hängen, bis der Test sie freigibt
+        seite.route("**/api/vorschau", vorschau_halten)
+        seite.locator('[id="w-anna|2026-12-07"]').check()  # bestellt: wird abbestellt
+        seite.locator('[id="w-ben|2026-12-07"]').check()  # offen: wird bestellt
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        while len(gehalten) < 1:
+            seite.wait_for_timeout(50)
+        seite.locator('[id="w-ben|2026-12-07"]').uncheck()  # während des ersten Teils: anderer Tag
+        seite.locator('[id="w-ben|2026-12-08"]').check()
+        gehalten[0].continue_()
+        while len(gehalten) < 2:
+            seite.wait_for_timeout(50)  # der zweite Teil ist unterwegs
+        seite.locator('[id="w-ben|2026-12-08"]').uncheck()  # und wieder zurück zur ursprünglichen Auswahl
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        gehalten[1].continue_()
+        seite.locator("#bestaetigen").wait_for()
+        self.assertEqual(anfragen[1], ("bestellen", ["2026-12-07"]))  # nicht der inzwischen abgewählte Dienstag
+        expect(seite.locator("#vorschau-bestellen")).to_have_text("Bestellen (1 Tag)")
+        seite.locator("#bestaetigen").click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertNotIn(("ben", MONTAG + timedelta(days=1)), self.anbieter.bestellt)
+        self.assertIn(("ben", MONTAG), self.anbieter.bestellt)
+        self.assertNotIn(("anna", MONTAG), self.anbieter.bestellt)
 
     def test_beides_zeigt_das_abbestellen_weiter_an_wenn_das_bestellen_scheitert(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
