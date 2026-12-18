@@ -261,7 +261,9 @@ button.sq.starr { cursor: default; }
 .auswahlleiste { min-height: calc(var(--knopf) + 2 * var(--space-2) + 2px); }
 .auswahl-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
 .auswahl-text strong { font-size: var(--text-l); }
-@media (max-width: 40rem) { .auswahl-text { min-height: 6.5rem; align-content: center; } }
+/* Schmale Fenster: zwei Zeilen für den Text (Anzahl und Kinder, darunter der Hinweis auf Tage außerhalb), am Handy drei; erst ab 100 rem passt alles in eine Zeile. */
+@media (max-width: 99.99rem) { .auswahl-text { min-height: 4.5rem; align-content: center; } }
+@media (max-width: 40rem) { .auswahl-text { min-height: 6.5rem; } }
 /* „Anna 25 / 12“: erst die Tage zum Bestellen, dann die zum Abbestellen; Vorleser und Tooltip nennen es ausgeschrieben, die Farbe ist nur Zusatz. */
 .zahl-bestellen { color: var(--plum); font-weight: 650; }
 .zahl-abbestellen { color: var(--berry); font-weight: 650; }

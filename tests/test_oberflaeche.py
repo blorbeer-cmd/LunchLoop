@@ -922,8 +922,14 @@ class Oberflaeche(unittest.TestCase):
                 hoehen.append(hoehe())
                 self.assertRegex(seite.locator("#auswahlliste").inner_text(), r"^\d+ außerhalb$")  # kurz, ohne „Ansehen“
                 self.assertLessEqual(max(hoehen) - min(hoehen), 1, hoehen)  # nichts springt, wenn der Hinweis erscheint oder verschwindet
-                if breite == "pc":
-                    self.assertLess(hoehen[0], 75, hoehen)  # eine Zeile
+        kontext = self.browser.new_context(viewport={"width": 1800, "height": 900})  # breites Fenster: alles in einer Zeile
+        self.addCleanup(kontext.close)
+        breit = kontext.new_page(); breit.set_default_timeout(8000)
+        breit.goto(self.app.startadresse())
+        self.zur_woche(breit)
+        breit.locator('[id="w-anna|2026-12-07"]').check()
+        breit.get_by_text("1 gewählt").wait_for()
+        self.assertLess(breit.locator(".auswahlleiste").evaluate("(l) => l.getBoundingClientRect().height"), 75)
 
     def test_zugaenglicher_name_des_aussen_chips_folgt_der_anzahl(self):
         self.kinder_anlegen()
@@ -962,6 +968,7 @@ class Oberflaeche(unittest.TestCase):
         knopf = seite.locator("#abrufen-alle")
         expect(knopf).to_have_text("12 Wochen abrufen")  # wie „MensaMax abrufen“ oben, nicht „lesen“
         self.assertIn("abrufen", knopf.get_attribute("title"))
+
 
     def test_rotes_kreuz_hebt_die_auswahl_erst_nach_rueckfrage_auf(self):
         self.kinder_anlegen()
