@@ -2833,6 +2833,20 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("heading", name="Ergebnis").wait_for()
         self.assertEqual([(k, d.isoformat()) for k, d, a_ in self.anbieter.gesendet], [("anna", "2026-12-14")])
 
+    def test_ausserhalb_des_fensters_gelesener_tag_der_schon_bestellt_ist_nennt_den_grund(self):
+        self.anbieter.bestellt = {("anna", MONTAG + timedelta(days=7))}  # erst das Lesen zeigt es
+        seite = self.ungelesene_woche()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator('[id="w-anna|2026-12-15"]').check()
+        seite.evaluate("wocheSetzen('2027-03-01')")  # beide Tage liegen nun außerhalb des geladenen Zwölf-Wochen-Fensters
+        seite.wait_for_function("() => zustand.von === '2027-03-01' && zustand.laedt !== true")
+        self.assertIsNone(seite.evaluate("tagZu('anna|2026-12-14')"))
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual([(k, d.isoformat()) for k, d, a_ in self.anbieter.gesendet], [("anna", "2026-12-15")])
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: schon bestellt")  # nicht „MensaMax zeigt den Tag nicht“
+
     def test_abbestellen_und_beides_nehmen_nie_ungelesene_tage(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
