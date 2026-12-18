@@ -122,7 +122,7 @@ class Oberflaeche(unittest.TestCase):
                 seite.locator('[id="w-anna|2026-12-07"]').check()
                 seite.locator('[id="w-ben|2026-12-08"]').check()
                 self.kein_seitwaerts_scrollen(seite)
-                seite.locator("#bestellen").click()
+                seite.locator("#aktion").click()
                 seite.get_by_role("button", name="2 Essen bestellen").wait_for()
                 self.assertEqual(self.anbieter.gesendet, [])  # Vorschau sendet nichts
                 seite.get_by_role("button", name="2 Essen bestellen").click()
@@ -193,7 +193,7 @@ class Oberflaeche(unittest.TestCase):
         self.menue_uebernehmen(seite, "Allergikeressen")
         seite.locator('[id="w-anna|2026-12-08"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="2 Essen bestellen").wait_for()
         tabelle = seite.locator("dialog .vorschau-tabelle")
         self.assertEqual(tabelle.locator("thead th").all_inner_texts(), ["Kind", "Tag", "Aktion", "Preis"])
@@ -211,7 +211,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("handy")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="Abbrechen").click()
         self.assertEqual(self.anbieter.gesendet, [])
 
@@ -220,7 +220,8 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#abbestellen").click()
+        self.aktion_waehlen(seite, "abbestellen")
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
@@ -231,24 +232,26 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()  # bestellt: zum Abbestellen
         seite.locator('[id="w-ben|2026-12-07"]').check()  # nicht bestellt: zum Bestellen
-        self.assertIn("1 bestellen", seite.locator("#bestellen").get_attribute("aria-label"))
-        self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
-        seite.locator("#bestellen").click()
+        self.assertIn("1 bestellen", seite.locator("#aktion").get_attribute("aria-label"))  # der Hauptknopf bestellt, abbestellen steht im Menü des Pfeils
+        self.assertIn("1 Tag", seite.locator("#modus-abbestellen").get_attribute("aria-label"))
+        self.assertIn("Abbestellen", seite.locator("#modus-abbestellen").get_attribute("aria-label"))
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("ben", MONTAG)})  # Anna blieb unberührt
         seite.get_by_role("button", name="Schließen", exact=True).click()
-        seite.locator("#abbestellen").wait_for()
+        seite.locator("#aktion").wait_for()
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])  # die Auswahl zum Abbestellen bleibt stehen
-        self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
-        expect(seite.locator("#bestellen")).to_be_disabled()
+        expect(seite.locator("#aktion")).to_have_attribute("aria-label", re.compile(r"^1 abbestellen"))  # nur noch Abbestellen übrig: der Hauptknopf zeigt es von selbst
+        expect(seite.locator("#modus-bestellen")).to_be_disabled()
 
     def test_einzelner_bestellter_tag_laesst_sich_abbestellen(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
         self.kinder_anlegen()
         seite = self.seite("handy")
         seite.locator('[id="w-anna|2026-12-08"]').check()
-        seite.locator("#abbestellen").click()
+        self.aktion_waehlen(seite, "abbestellen")
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
@@ -257,8 +260,11 @@ class Oberflaeche(unittest.TestCase):
         self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
         self.kinder_anlegen()
         seite = self.seite("pc")
-        self.assertIn("2 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
-        seite.locator("#abbestellen").click()
+        self.assertIn("offene bestellen", seite.locator("#aktion").get_attribute("aria-label"))  # ohne Wahl nie von selbst abbestellen
+        self.assertIn("2 Tage", seite.locator("#modus-abbestellen").get_attribute("aria-label"))
+        self.aktion_waehlen(seite, "abbestellen")
+        self.assertIn("2 bestellte abbestellen", seite.locator("#aktion").get_attribute("aria-label"))
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="2 Essen abbestellen").wait_for()
         self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("ben", MONTAG)})  # die Vorschau sendet nichts
 
@@ -288,7 +294,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator('[id="w-anna|2026-12-07"]').count(), 0)
         expect(zeile).to_contain_text("Frist vorbei")
         self.assertEqual(seite.locator('[id="w-anna|2026-12-08"]').count(), 1)
-        expect(seite.locator("#abbestellen")).to_contain_text("1 abbestellen")  # ohne Auswahl zählt nur der noch frei wählbare Tag
+        self.assertIn("1 Tag", seite.locator("#modus-abbestellen").get_attribute("aria-label"))  # ohne Auswahl zählt nur der noch frei wählbare Tag
 
     def test_zeitraum_waehlt_keinen_tag_mit_abgelaufener_frist(self):
         self.kinder_anlegen()
@@ -342,7 +348,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("handy")
         seite.get_by_text("Mensahaus hat seine Seite geändert").wait_for()
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         self.assertTrue(seite.get_by_role("button", name="1 Essen bestellen").is_disabled())
         self.assertEqual(self.anbieter.gesendet, [])
 
@@ -399,7 +405,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-menue-kopf="ben"]').wait_for()  # verschiedene Menüs: jede Spalte nennt ihres
         self.assertEqual(seite.locator('[data-menue-kopf="anna"]').text_content(), "Tagesessen Kita")
         seite.locator('[id="w-ben|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         self.assertEqual(seite.locator('dialog [data-vorschau-menue="ben"]').text_content(), "Vegetarische Alternative")
 
     @staticmethod
@@ -407,6 +413,12 @@ class Oberflaeche(unittest.TestCase):
         """Menüfenster: Menü ankreuzen und „Übernehmen“ drücken (ein Pfeiltastendruck allein ändert nichts)."""
         seite.get_by_role("radio", name=re.compile(name)).first.check()
         seite.locator("#menue-uebernehmen").click()
+
+    @staticmethod
+    def aktion_waehlen(seite, modus):
+        """Wählt im Menü des Pfeil-Knopfs „bestellen“, „abbestellen“ oder „beides“ (der Hauptknopf führt dann diese Aktion aus)."""
+        seite.locator("#aktion-menue").click()
+        seite.locator(f"#modus-{modus}").click()
 
     @staticmethod
     def auswahl_aufheben(seite):
@@ -458,7 +470,7 @@ class Oberflaeche(unittest.TestCase):
                 self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])  # Ben bleibt unberührt
                 self.assertEqual(seite.locator('[data-menue-wahl="ben|2026-12-07"]').text_content(), "Tagesessen Kita")
                 self.kein_seitwaerts_scrollen(seite)
-                seite.locator("#bestellen").click()
+                seite.locator("#aktion").click()
                 seite.locator("#bestaetigen").wait_for()
                 self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
                 self.assertEqual(seite.locator('dialog [data-vorschau-gericht="anna"]').text_content(), "Seelachs")  # das Gericht steht vor dem Senden da
@@ -486,7 +498,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-menue-wahl="ben|2026-12-08"]').click()
         self.menue_uebernehmen(seite, "Tagesessen Kita")
         self.assertEqual(seite.evaluate("zustand.menueTag"), {})
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
         seite.locator("#bestaetigen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
@@ -508,7 +520,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(zelle.locator(".status").text_content().strip(), "Nicht bestellt")
         self.assertTrue(seite.locator('[id="w-anna|2026-12-07"]').is_checked())
         self.assertIn("Seelachs", zelle.text_content())
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
         self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
         seite.locator("#bestaetigen").click()
@@ -582,7 +594,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
-        expect(seite.locator("#bestellen")).to_contain_text("4 offene bestellen")  # die Wirkung steht vor jedem Klick in der Leiste
+        expect(seite.locator("#aktion")).to_contain_text("4 offene bestellen")  # die Wirkung steht vor jedem Klick in der Leiste
         self.offene_waehlen(seite)
         seite.get_by_text("4 gewählt").wait_for()
         seite.locator('[data-kind-chip]').nth(1).uncheck()  # Ben abwählen: seine Tage fallen aus der Auswahl
@@ -598,7 +610,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertIn("anna|2026-12-07", auswahl)  # der bestellte Tag lässt sich so zum Abbestellen wählen
         self.assertTrue(all(a.startswith("anna|") for a in auswahl))  # Ben bleibt unberührt
         self.assertEqual(seite.locator("#auswahlzahl").text_content(), f"{len(auswahl)} gewählt")
-        self.assertIn("1 abbestellen", seite.locator("#abbestellen").get_attribute("aria-label"))
+        self.assertIn("1 Tag", seite.locator("#modus-abbestellen").get_attribute("aria-label"))  # der bestellte Tag ist gewählt und steht im Menü zum Abbestellen bereit
         self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")  # die Ansicht ist neu aufgebaut
         self.offene_waehlen(seite)
@@ -612,9 +624,9 @@ class Oberflaeche(unittest.TestCase):
         for breite in BREITEN:
             with self.subTest(breite=breite):
                 seite = self.seite(breite)
-                self.assertIn("offene bestellen", seite.locator("#bestellen").get_attribute("aria-label"))
-                self.assertTrue(seite.locator("#abbestellen").is_disabled())  # nichts bestellt: es gibt nichts abzubestellen
-                seite.locator("#bestellen").click()
+                self.assertIn("offene bestellen", seite.locator("#aktion").get_attribute("aria-label"))
+                self.assertTrue(seite.locator("#modus-abbestellen").is_disabled())  # nichts bestellt: es gibt nichts abzubestellen
+                seite.locator("#aktion").click()
                 seite.locator("#bestaetigen").wait_for()  # die Vorschau steht, gesendet ist nichts
                 self.assertEqual(self.anbieter.gesendet, [])
                 woche = {s for s in seite.evaluate("[...zustand.auswahl]")}
@@ -626,7 +638,7 @@ class Oberflaeche(unittest.TestCase):
     def test_automatische_wochenauswahl_setzt_auch_die_kaestchen(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
         seite.get_by_role("button", name="Abbrechen").click()  # Vorschau abgebrochen, die Auswahl bleibt stehen
         gewaehlt = seite.evaluate("zustand.auswahl.size")
@@ -650,8 +662,8 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator("[data-quadrat].nicht_bestellt").count(), 0)  # auch die Übersicht sagt dann nie „nicht bestellt“
         self.assertEqual(seite.locator('[data-zeile="anna|2026-12-07"] .status').text_content(), "Stand unbekannt")
         expect(seite.locator("#auswahlzahl")).to_have_text("Stand unbekannt")  # auch die Aktionsleiste nennt dann keine Zahlen und Summen
-        expect(seite.locator("#bestellen")).to_be_disabled()
-        expect(seite.locator("#abbestellen")).to_be_disabled()
+        expect(seite.locator("#aktion")).to_be_disabled()
+        expect(seite.locator("#aktion-menue")).to_be_disabled()  # auch das Menü des Pfeils ist gesperrt
         self.assertNotIn("nicht bestellt", seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label").lower())
         self.assertIn("Stand unbekannt", seite.locator('[data-montag="2026-12-07"]').get_attribute("aria-label"))
         quadrat = seite.locator(f'[data-quadrat="{schluessel}"]')  # auch der Knopf im Vorleser: kein alter Status, nicht bedienbar
@@ -660,7 +672,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(quadrat.get_attribute("aria-disabled"), "true")
         seite.unroute_all(behavior="ignoreErrors")
         seite.evaluate("statusZeilenAktualisieren()")  # wieder ein gültiger Stand: die Leiste rechnet wieder
-        expect(seite.locator("#bestellen")).to_be_enabled()
+        expect(seite.locator("#aktion")).to_be_enabled()
 
     def test_automatik_zeigt_ohne_pause_kein_null(self):
         seite = self.seite("pc")
@@ -688,7 +700,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator('[data-menue-wahl="anna|2026-12-07"]').text_content(), "Allergikeressen")  # und ist in der Zelle zu sehen
         self.offene_waehlen(seite)
         seite.get_by_text("4 gewählt").wait_for()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
         self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').all_text_contents(), ["Allergikeressen", "Tagesessen Kita"])
         self.assertIn("(15,60", seite.locator("#bestaetigen").text_content())  # 4,20 € + 3 × 3,80 €
@@ -703,8 +715,8 @@ class Oberflaeche(unittest.TestCase):
         self.eigener_zeitraum(seite, "2026-12-07", "2026-12-07")
         self.offene_waehlen(seite)
         seite.get_by_text("2 gewählt").wait_for()
-        self.assertIn("8,00", seite.locator("#bestellen").text_content())  # 4,20 € Allergikeressen + 3,80 € Standardmenü
-        seite.locator("#bestellen").click()
+        self.assertIn("8,00", seite.locator("#aktion").text_content())  # 4,20 € Allergikeressen + 3,80 € Standardmenü
+        seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
         self.assertIn("(8,00", seite.locator("#bestaetigen").text_content())  # dieselbe Summe wie in der Leiste
 
@@ -983,6 +995,193 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(summe.text_content().startswith("Anna"), summe.text_content())
         self.assertEqual(summe.locator(".je-kind").nth(1).get_attribute("title"), "Ben: 1 zu bestellen, 0 abzubestellen")
         self.assertEqual(summe.locator(".je-kind .nur-vorleser").first.inner_text(), "Anna: 2 zu bestellen, 0 abzubestellen")
+
+    def test_zahlen_je_kind_stehen_auch_ohne_auswahl_in_der_leiste(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+                summe = seite.locator("#auswahlsumme")
+                anna, ben = summe.locator(".je-kind").nth(0), summe.locator(".je-kind").nth(1)
+                self.assertRegex(anna.get_attribute("title"), r"^Anna: \d+ zu bestellen, 1 abzubestellen$")
+                self.assertRegex(ben.get_attribute("title"), r"^Ben: \d+ zu bestellen, 0 abzubestellen$")
+                self.assertTrue(summe.text_content().startswith("Anna"), summe.text_content())
+                self.assertNotIn("null", summe.text_content())
+                kopf = seite.locator("#aktion").get_attribute("aria-label")  # dieselben Zahlen wie der Hauptknopf, der alle offenen Tage nimmt
+                offene = int(re.search(r"Anna: (\d+) zu", anna.get_attribute("title")).group(1)) + int(re.search(r"Ben: (\d+) zu", ben.get_attribute("title")).group(1))
+                self.assertTrue(kopf.startswith(f"{offene} offene bestellen"), kopf)
+
+    def test_knopf_mit_pfeil_bestellt_standardmaessig_und_bietet_abbestellen_im_menue(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        haupt, pfeil, menue = seite.locator("#aktion"), seite.locator("#aktion-menue"), seite.locator("#aktionsmenue")
+        self.assertIn("offene bestellen", haupt.get_attribute("aria-label"))  # Standard: Bestellen
+        expect(menue).to_be_hidden()
+        self.assertEqual(pfeil.get_attribute("aria-expanded"), "false")
+        pfeil.click()
+        expect(menue).to_be_visible()
+        self.assertEqual(pfeil.get_attribute("aria-expanded"), "true")
+        self.assertEqual(menue.locator("[role=menuitemradio]").count(), 3)
+        self.assertEqual(seite.locator("#modus-bestellen").get_attribute("aria-checked"), "true")
+        self.assertFalse(seite.locator("#modus-beides").is_disabled())  # es gibt offene und bestellte Tage
+        seite.locator("#modus-beides").click()
+        expect(menue).to_be_hidden()  # die Wahl schließt das Menü
+        self.assertRegex(haupt.get_attribute("aria-label"), r"^\d+ bestellen · 1 abbestellen")
+        self.assertEqual(self.anbieter.gesendet, [])  # eine Wahl im Menü sendet nie etwas
+        pfeil.click()
+        seite.locator("#modus-abbestellen").click()
+        self.assertEqual(haupt.get_attribute("aria-label"), "1 bestellte abbestellen …")
+        self.assertEqual(haupt.locator(".kurz").text_content(), "1 abbestellen …")
+
+    def test_menue_des_pfeils_bedienbar_mit_tastatur_und_schliesst_wieder(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        menue = seite.locator("#aktionsmenue")
+        seite.locator("#aktion-menue").focus()
+        seite.keyboard.press("ArrowDown")
+        expect(menue).to_be_visible()
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "modus-bestellen")  # der gewählte Eintrag bekommt den Fokus
+        seite.keyboard.press("ArrowDown")
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "modus-abbestellen")
+        seite.keyboard.press("Escape")
+        expect(menue).to_be_hidden()
+        self.assertEqual(seite.evaluate("document.activeElement.id"), "aktion-menue")  # der Fokus kehrt zum Pfeil zurück
+        self.assertEqual(seite.locator("#aktion").get_attribute("aria-label").split(" ")[1], "offene")  # Escape wählt nichts
+        seite.locator("#aktion-menue").click()
+        expect(menue).to_be_visible()
+        seite.locator("h1").first.click()  # ein Klick daneben schließt das Menü
+        expect(menue).to_be_hidden()
+        seite.locator("#aktion-menue").focus()
+        seite.keyboard.press("ArrowDown"); seite.keyboard.press("ArrowDown"); seite.keyboard.press("Enter")
+        self.assertIn("bestellte abbestellen", seite.locator("#aktion").get_attribute("aria-label"))
+
+    def test_wahl_im_menue_gilt_nur_fuer_eine_aktion(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "abbestellen")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name="1 Essen abbestellen").click()
+        seite.get_by_text("Abbestellung von MensaMax bestätigt").wait_for()
+        seite.get_by_role("button", name="Schließen", exact=True).click()
+        self.assertEqual(seite.evaluate("zustand.aktionModus"), None)  # danach wieder der Standard
+        expect(seite.locator("#aktion")).to_have_attribute("aria-label", re.compile(r"^1 bestellen"))  # Ben ist noch gewählt und offen; erst sein Tag zählt wieder
+        expect(seite.locator("#modus-abbestellen")).to_be_disabled()
+
+    def test_ohne_auswahl_wird_nie_von_selbst_abbestellt(self):
+        self.anbieter.bestellt = {(kind, date(2026, 12, tag)) for kind in ("anna", "ben") for tag in range(7, 12)}  # die ganze Woche ist bestellt
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        haupt = seite.locator("#aktion")
+        self.assertIn("offene bestellen", haupt.get_attribute("aria-label"))
+        expect(haupt).to_be_disabled()  # nichts mehr offen, und der Knopf wechselt nicht still auf Abbestellen
+        self.assertFalse(seite.locator("#modus-abbestellen").is_disabled())
+
+    def test_bestellen_und_abbestellen_in_einem_zug_mit_einer_vorschau(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()  # bestellt: wird abbestellt
+        seite.locator('[id="w-ben|2026-12-07"]').check()  # offen: wird bestellt
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        fenster = seite.locator("#fenster")
+        fenster.get_by_role("heading", name="Abbestellen (1 Tag)", exact=True).wait_for()
+        fenster.get_by_role("heading", name="Bestellen (1 Tag)", exact=True).wait_for()
+        self.assertLess(fenster.locator("#vorschau-abbestellen").bounding_box()["y"], fenster.locator("#vorschau-bestellen").bounding_box()["y"])  # erst abbestellen
+        self.assertEqual(fenster.locator(".vorschau-tabelle").count(), 2)
+        self.assertEqual(self.anbieter.gesendet, [])  # die Vorschau sendet nichts
+        with seite.expect_request(lambda a: a.url.endswith("/api/bestellen")):
+            fenster.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        fenster.get_by_role("heading", name="Ergebnis").wait_for()
+        expect(fenster.locator("h3").nth(0)).to_have_text("Abbestellen")
+        expect(fenster.locator("h3").nth(1)).to_have_text("Bestellen")
+        self.assertIn("Abbestellung von MensaMax bestätigt", fenster.inner_text())
+        self.assertIn("Von MensaMax bestätigt", fenster.inner_text())
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen"), ("ben", MONTAG, "bestellen")])  # erst abbestellen, dann bestellen
+        self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        self.assertNotIn("null", fenster.inner_text())
+
+    def test_beides_bestellt_nicht_wenn_das_abbestellen_nicht_gesendet_wurde(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        anfragen = []
+        def abfangen(route):
+            anfragen.append(route.request.post_data_json["aktion"])
+            route.fulfill(status=409, content_type="application/json", body='{"fehler": "Die Vorschau ist veraltet."}')
+        seite.route("**/api/bestellen", abfangen)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        seite.get_by_text("Die Vorschau ist veraltet.").wait_for()
+        seite.wait_for_timeout(300)  # kein zweiter Auftrag folgt (es gibt kein Ereignis, auf das zu warten wäre)
+        self.assertEqual(anfragen, ["abbestellen"])
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(seite.evaluate("[...zustand.auswahl].sort()"), ["anna|2026-12-07", "ben|2026-12-07"])  # nichts ist verbraucht
+
+    def test_beides_zeigt_das_abbestellen_weiter_an_wenn_das_bestellen_scheitert(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        anfragen = []
+        def abfangen(route):
+            anfragen.append(route.request.post_data_json["aktion"])
+            if len(anfragen) == 1:
+                route.continue_()
+            else:
+                route.fulfill(status=409, content_type="application/json", body='{"fehler": "Das Bestellen wurde abgelehnt."}')
+        seite.route("**/api/bestellen", abfangen)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        seite.get_by_text("Das Bestellen wurde abgelehnt.").wait_for()
+        self.assertEqual(anfragen, ["abbestellen", "bestellen"])
+        self.assertEqual(self.anbieter.bestellt, set())  # das Abbestellen ist geschehen
+        banner = seite.locator("#ergebnis-hinweis")
+        banner.wait_for()
+        self.assertIn("Das Abbestellen ist fertig", banner.inner_text())  # und bleibt nachlesbar, ohne die Fehlermeldung zu überdecken
+        self.assertIn("Das Bestellen wurde abgelehnt.", seite.locator("#fenster").inner_text())
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])  # nur das Abbestellen ist verbraucht
+
+    def test_aktionen_sitzen_rechts_und_springen_nicht_bei_einer_auswahl(self):
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                lage = lambda: seite.locator(".auswahl-knoepfe").evaluate("(k) => { const r = k.getBoundingClientRect(), l = k.closest('.auswahlleiste').getBoundingClientRect(); return {x: Math.round(r.x), rechts: Math.round(l.right - r.right)}; }")
+                ohne = lage()
+                self.assertLessEqual(ohne["rechts"], 24, ohne)  # rechtsbündig, nicht links neben dem Text
+                seite.locator('[id="w-anna|2026-12-07"]').check()
+                seite.get_by_text("1 gewählt").wait_for()
+                self.assertLessEqual(abs(lage()["rechts"] - ohne["rechts"]), 1, (ohne, lage()))  # das Kreuz hält seinen Platz, die rechte Kante der Aktionen rutscht nicht
+                self.kein_seitwaerts_scrollen(seite)
+
+    def test_menue_des_pfeils_bleibt_im_sichtbaren_bereich(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                seite.locator("#aktion-menue").click()
+                kasten = seite.locator("#aktionsmenue").bounding_box()
+                fenster = seite.viewport_size
+                self.assertGreaterEqual(kasten["x"], 0, kasten)
+                self.assertLessEqual(kasten["x"] + kasten["width"], fenster["width"], kasten)
+                for eintrag in seite.locator(".menue-eintrag").all():
+                    self.assertGreaterEqual(eintrag.bounding_box()["height"], 44)  # Berührungsfläche
+                self.kein_seitwaerts_scrollen(seite)
 
     def test_knopf_fuer_alle_wochen_heisst_abrufen(self):
         self.kinder_anlegen()
@@ -1407,7 +1606,7 @@ class Oberflaeche(unittest.TestCase):
         status, _ = self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                                 "benutzer": "anna-neu", "kennwort": "neues-kennwort"})  # Konto im zweiten Fenster gewechselt
         self.assertEqual(status, 200)
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_text("Auswahl verworfen").wait_for()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         self.assertEqual(self.anbieter.gesendet, [])
@@ -1429,7 +1628,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         status = seite.locator('[data-zeile="anna|2026-12-07"] .status')
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen bestellen").wait_for()
         self.dienst.jetzt_fest = JETZT.replace(day=7, hour=12)  # der Abrufstand läuft ab, während der Dialog offen ist
         seite.get_by_role("button", name="Abbrechen").click()
@@ -1477,7 +1676,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         gehalten = []
 
         def halten(route):
@@ -1551,7 +1750,7 @@ class Oberflaeche(unittest.TestCase):
             route.fulfill(response=antwort)  # ... danach wechselt das Konto in einem anderen Fenster
 
         seite.route("**/api/uebersicht*", alte_uebersicht_dann_wechsel)
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_text("Konto eines gewählten Kindes wurde geändert").wait_for()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         self.assertEqual(self.anbieter.gesendet, [])
@@ -1567,7 +1766,7 @@ class Oberflaeche(unittest.TestCase):
 
         seite.route("**/api/bestellen", antwort_geht_verloren)
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for(timeout=15000)  # über den Auftragsstatus nachgelesen
         self.assertEqual(seite.get_by_text("Nichts gesendet").count(), 0)
@@ -1585,7 +1784,7 @@ class Oberflaeche(unittest.TestCase):
 
         seite.route("**/api/bestellen", abgeschnitten)
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for(timeout=15000)
         self.assertEqual([a for a in anfragen if a == ("POST", "bestellen")], [("POST", "bestellen")])
@@ -1599,7 +1798,7 @@ class Oberflaeche(unittest.TestCase):
         seite.on("request", lambda a: anfragen.append(a.url.split("/api/")[-1]) if "/api/auftrag/" in a.url else None)
         seite.route("**/api/bestellen", lambda route: route.abort())  # der POST erreicht den Dienst nie
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("bei LunchLoop nicht angekommen").wait_for(timeout=15000)
         self.assertEqual(seite.get_by_text("Nicht erneut bestellen").count(), 0)
@@ -1613,7 +1812,7 @@ class Oberflaeche(unittest.TestCase):
         seite.route("**/api/bestellen", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
         seite.route("**/api/auftrag/*", lambda route: route.fulfill(status=200, body='{"status": "laeuft"}', content_type="application/json"))
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("Ausgang unklar").first.wait_for()
         seite.evaluate("document.querySelector('#fenster').close()")
@@ -1639,7 +1838,7 @@ class Oberflaeche(unittest.TestCase):
         freigeben = []
         seite.route("**/api/vorschau", lambda route: freigeben.append(route))  # die Antwort wird zurückgehalten
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_role("link", name="Kinder").click()
         seite.get_by_role("button", name="Kind hinzufügen").click()
         seite.get_by_label("Name des Kindes").fill("Entwurf")
@@ -1675,7 +1874,8 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("handy")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#abbestellen").click()
+        self.aktion_waehlen(seite, "abbestellen")
+        seite.locator("#aktion").click()
         self.assertEqual(seite.locator("#frist-warnung").count(), 0)  # noch nichts bekannt: keine Warnung
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Bestellfrist in MensaMax abgelaufen", exact=False).wait_for()
@@ -1687,7 +1887,8 @@ class Oberflaeche(unittest.TestCase):
         seite.reload()
         self.zur_woche(seite)
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#abbestellen").click()
+        self.aktion_waehlen(seite, "abbestellen")
+        seite.locator("#aktion").click()
         warnung = seite.locator("#frist-warnung")
         warnung.wait_for()
         self.assertIn("kein erneutes Bestellen", warnung.inner_text())
@@ -1704,7 +1905,8 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#abbestellen").click()
+        self.aktion_waehlen(seite, "abbestellen")
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Abbestellung nicht bestätigt").wait_for()
         self.assertEqual(seite.get_by_text("Nicht gebucht", exact=True).count(), 0)
@@ -1718,7 +1920,7 @@ class Oberflaeche(unittest.TestCase):
         seite.route("**/api/bestellen", lambda route: gehalten.append(route))
         for kind in ("anna", "ben"):
             seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
-            seite.locator("#bestellen").click()
+            seite.locator("#aktion").click()
             seite.get_by_role("button", name="1 Essen bestellen").click()
             while len(gehalten) < (2 if kind == "ben" else 1):
                 seite.wait_for_timeout(50)
@@ -1845,7 +2047,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(seite.locator('[data-kind-chip="anna"]').is_disabled())  # mindestens ein Kind bleibt gewählt
         self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")  # die Ansicht ist neu aufgebaut
-        seite.locator("#bestellen").click()  # ohne Auswahl: die offenen Tage der gewählten Kinder
+        seite.locator("#aktion").click()  # ohne Auswahl: die offenen Tage der gewählten Kinder
         seite.locator("#bestaetigen").wait_for()
         text = seite.locator("dialog[open]").text_content()
         self.assertIn("Anna", text)
@@ -1897,7 +2099,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertNotIn("anna|2026-12-09", auswahl)
         self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")  # die Ansicht ist neu aufgebaut
-        seite.locator("#bestellen").click()  # ohne Auswahl: gilt auch hier nur für die angezeigten Wochentage
+        seite.locator("#aktion").click()  # ohne Auswahl: gilt auch hier nur für die angezeigten Wochentage
         seite.locator("#bestaetigen").wait_for()
         self.assertFalse(any(a.split("|")[1] == "2026-12-09" for a in seite.evaluate("[...zustand.auswahl]")))
 
@@ -1908,7 +2110,7 @@ class Oberflaeche(unittest.TestCase):
         self.dienst.kind_entfernen("anna")  # in einem anderen Fenster entfernt: nur Ben bleibt, er war abgewählt
         seite.evaluate("neuLaden()")
         seite.locator('[id="w-ben|2026-12-07"]').wait_for()  # Bens Zellen lassen sich wieder ankreuzen
-        self.assertFalse(seite.locator("#bestellen").is_disabled())
+        self.assertFalse(seite.locator("#aktion").is_disabled())
         self.assertEqual(seite.evaluate("zustand.kinderAus.size"), 0)
 
     def test_abruf_in_gemischtem_zeitraum_beginnt_in_der_laufenden_woche(self):
@@ -1953,7 +2155,7 @@ class Oberflaeche(unittest.TestCase):
         freigeben = []
         seite.route("**/api/uebersicht*", lambda route: freigeben.append(route))  # die Antwort für den neuen Zeitraum hängt
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
-        self.assertTrue(seite.locator("#bestellen").is_disabled())  # nichts aus der alten Beschriftung bestellen
+        self.assertTrue(seite.locator("#aktion").is_disabled())  # nichts aus der alten Beschriftung bestellen
         self.assertEqual(seite.locator("#alle-offenen").count(), 0)
         self.assertTrue(seite.get_by_label("Alle angezeigten Tage wählen").is_disabled())
         seite.evaluate("gruppeUmschalten(() => true)")
@@ -1965,9 +2167,9 @@ class Oberflaeche(unittest.TestCase):
             route.continue_()
         seite.unroute("**/api/uebersicht*")
         seite.locator("tr.wochenzeile").first.wait_for()
-        self.assertFalse(seite.locator("#bestellen").is_disabled())
-        self.assertIn("10 offene bestellen", seite.locator("#bestellen").get_attribute("aria-label"))
-        seite.locator("#bestellen").click()
+        self.assertFalse(seite.locator("#aktion").is_disabled())
+        self.assertIn("10 offene bestellen", seite.locator("#aktion").get_attribute("aria-label"))
+        seite.locator("#aktion").click()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 10)  # nach dem Laden gilt die Beschriftung wieder
 
     def test_lokales_neuzeichnen_behaelt_den_unbekannten_stand(self):
@@ -1978,7 +2180,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-wochentag="fr"]').uncheck()  # lokales Neuzeichnen aus dem alten Stand
         self.assertEqual(seite.locator("[data-zeile] .status", has_text="Nicht bestellt").count(), 0)
         self.assertGreater(seite.locator("[data-zeile] .status", has_text="Stand unbekannt").count(), 0)
-        self.assertTrue(seite.locator("#bestellen").is_disabled())
+        self.assertTrue(seite.locator("#aktion").is_disabled())
         seite.evaluate("statusZeilenAktualisieren()")  # ein erfolgreicher Abruf stellt den Stand wieder her
         expect(seite.locator("[data-zeile] .status", has_text="Nicht bestellt").first).to_be_visible()
 
@@ -2006,7 +2208,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(sorted(seite.evaluate("[...zustand.auswahl]")), ["anna|2026-12-07", "ben|2026-12-08"])
         self.dienst.einstellungen_speichern({"bestellen_tage_vorher": 4, "bestellen_bis": "06:00"})  # Montag 07.12. ist jetzt gesperrt
         seite.evaluate("statusZeilenAktualisieren()")
-        expect(seite.locator("#bestellen")).to_have_attribute("aria-label", re.compile(r"^1 bestellen"))
+        expect(seite.locator("#aktion")).to_have_attribute("aria-label", re.compile(r"^1 bestellen"))
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-08"])  # Annas gesperrter, ausgeblendeter Montag zählt nicht mehr
 
     def test_sammelknoepfe_warten_auch_bei_woche_weiter_bis_zum_laden(self):
@@ -2073,11 +2275,11 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[id="w-anna|2026-12-07"]').uncheck()  # Menü bleibt gewählt, der Tag ist nicht angekreuzt
         for tag in ("di", "mi", "do", "fr"):
             seite.locator(f'[data-wochentag="{tag}"]').uncheck()  # nur der Montag bleibt sichtbar
-        zahl_preis = lambda: re.search(r"(\d+) .*?· ([\d,]+ €)", seite.locator("#bestellen").text_content()).groups()
+        zahl_preis = lambda: re.search(r"(\d+) .*?· ([\d,]+ €)", seite.locator("#aktion").text_content()).groups()
         ohne_auswahl = zahl_preis()
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), [])
-        self.assertFalse(seite.locator("#bestellen").is_disabled())  # der offene Tag zählt auch ohne Haken
-        seite.locator("#bestellen").click()
+        self.assertFalse(seite.locator("#aktion").is_disabled())  # der offene Tag zählt auch ohne Haken
+        seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
         ohne_vorschau = seite.locator("dialog[open]").text_content()
         seite.get_by_role("button", name="Abbrechen").click()
@@ -2085,7 +2287,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])
         self.assertEqual(zahl_preis(), ohne_auswahl)  # gleiche Zahl und gleicher Preis
         self.assertEqual(ohne_auswahl, ("1", "4,20 €"))
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
         self.assertEqual(seite.locator("dialog[open]").text_content(), ohne_vorschau)  # gleiche Vorschau mit Menü und Preis
         self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
@@ -2362,7 +2564,7 @@ class Oberflaeche(unittest.TestCase):
         anfragen = []
         seite.on("request", lambda r: anfragen.append(r.url) if "/api/vorschau" in r.url else None)
         seite.evaluate("""() => { for (let i = 0; i < 201; i += 1) { const k = "anna|" + isoPlus("2027-01-01", i); zustand.auswahl.add(k); zustand.preise[k] = {preis: 380, status: "nicht_bestellt"}; } auswahlAktualisieren(); }""")
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         expect(seite.locator("dialog[open]")).to_contain_text("höchstens 200 je Auftrag")
         self.assertEqual(anfragen, [])  # der Dienst wird gar nicht erst gefragt
         self.assertEqual(self.anbieter.gesendet, [])
@@ -2370,7 +2572,7 @@ class Oberflaeche(unittest.TestCase):
         self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")
         seite.evaluate("""() => { wochenTage = (status) => Array.from({length: 201}, (_, i) => ({kind: zustand.kinder[0], schluessel: "anna|" + isoPlus("2027-01-01", i)})); }""")
-        seite.locator("#bestellen").click()  # ohne Auswahl: auch der automatische Weg wählt nichts über der Grenze
+        seite.locator("#aktion").click()  # ohne Auswahl: auch der automatische Weg wählt nichts über der Grenze
         expect(seite.locator("dialog[open]")).to_contain_text("höchstens 200 je Auftrag")
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         self.assertEqual(anfragen, [])
@@ -2432,7 +2634,8 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#abbestellen").click()
+        self.aktion_waehlen(seite, "abbestellen")
+        seite.locator("#aktion").click()
         self.anbieter.bestellt = set()  # inzwischen direkt in MensaMax abbestellt: der Dienst findet den Zielzustand vor
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Ergebnis", exact=True).wait_for()
@@ -2444,7 +2647,8 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
-        seite.locator("#abbestellen").click()
+        self.aktion_waehlen(seite, "abbestellen")
+        seite.locator("#aktion").click()
         expect(seite.locator("#fenster")).not_to_contain_text("Ben")  # Ben ist nicht bestellt: nicht Teil des Abbestellens
         seite.get_by_role("button", name="1 Essen abbestellen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
@@ -2457,7 +2661,8 @@ class Oberflaeche(unittest.TestCase):
         self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", JETZT)
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#abbestellen").click()
+        self.aktion_waehlen(seite, "abbestellen")
+        seite.locator("#aktion").click()
         self.assertTrue(seite.get_by_role("button", name="1 Essen abbestellen").is_disabled())
 
     def test_fehler_beim_speichern_der_darstellung_wird_gezeigt_und_zurueckgesetzt(self):
@@ -2478,7 +2683,7 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("statusZeilenAktualisieren().then((unveraendert) => unveraendert || neuLaden())")  # wie die regelmäßige Aktualisierung
         seite.locator('[data-zeile="ben|2026-12-07"]').wait_for(state="detached")
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen bestellen").wait_for()
 
     def test_laufzeiten_erscheinen_in_berliner_zeit_in_jeder_browserzeitzone(self):
@@ -2667,7 +2872,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator("#bestellen").click()
+        seite.locator("#aktion").click()
         gehalten = []
         seite.route("**/api/bestellen", lambda route: gehalten.append((route, route.fetch())))
         seite.get_by_role("button", name="1 Essen bestellen").click()
