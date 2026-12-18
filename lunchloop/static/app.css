@@ -284,7 +284,24 @@ button.sq.starr { cursor: default; }
 .knopf.kreuz:hover { background: var(--rose); }
 .auswahl-knoepfe .kurz { display: none; }
 .auswahl-knoepfe { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-.auswahlleiste > .kreuz { margin-left: auto; margin-right: calc(var(--space-4) * -1 + var(--space-2)); }  /* rechts neben den Aktionen, enger Abstand */
+.auswahlleiste > .kreuz { margin-left: auto; margin-right: calc(var(--space-4) * -1 + var(--space-2)); }  /* Kreuz und Aktionen sitzen rechts, enger Abstand */
+/* Ohne Auswahl bleibt der Platz des Kreuzes frei: die Aktionen bleiben rechts und springen nicht, wenn eine Auswahl entsteht. */
+.auswahlleiste > .kreuz[hidden] { display: inline-flex !important; visibility: hidden; }  /* überstimmt die allgemeine Regel für [hidden] */
+/* Knopf mit Pfeil: Hauptknopf und Pfeil bilden eine Einheit, das Menü darunter wählt Abbestellen oder beides. */
+.teilknopf { position: relative; display: inline-flex; }
+.teilknopf > .knopf:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.teilknopf > .pfeil { width: var(--knopf); padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-color: color-mix(in srgb, var(--on-plum) 45%, var(--plum)); }
+.teilknopf > .pfeil .symbol { width: 18px; height: 18px; stroke-width: 2.4; transition: transform 0.15s; }
+.teilknopf > .pfeil[aria-expanded="true"] .symbol { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .teilknopf > .pfeil .symbol { transition: none; } }
+.aktionsmenue { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; min-width: 16rem; display: grid; padding: var(--space-1); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
+.aktionsmenue[hidden] { display: none; }
+.menue-eintrag { display: grid; justify-items: start; gap: 0; min-height: var(--touch); padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-s); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.menue-eintrag:hover:not(:disabled), .menue-eintrag:focus-visible { background: var(--lilac); }
+.menue-eintrag[aria-checked="true"] strong::before { content: "✓ "; color: var(--plum); }
+.menue-eintrag:disabled { opacity: 0.55; cursor: not-allowed; }
+.vorschau-teil { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-m, 1rem); }
+.vorschau-teil.abbestellen { color: var(--berry); }
 #auswahlliste-platz:empty { display: none; }
 .auswahlliste ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-1); max-height: 40vh; overflow: auto; }
 .auswahlliste summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; color: var(--plum); font-weight: 600; font-size: var(--text-s); }
@@ -323,7 +340,10 @@ button.sq.starr { cursor: default; }
   .auswahl-text { flex: 1 1 0; }
   .auswahlleiste > .kreuz { margin: 0; }  /* am Handy oben rechts neben dem Text */
   .auswahl-knoepfe { width: 100%; flex-wrap: nowrap; }
-  .auswahl-knoepfe .knopf { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
+  .auswahl-knoepfe .teilknopf { flex: 1 1 0; min-width: 0; }
+  .auswahl-knoepfe .teilknopf > .knopf:first-child { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
+  .auswahl-knoepfe .teilknopf > .pfeil { flex: 0 0 var(--touch); width: var(--touch); padding: 0; }
+  .aktionsmenue { right: 0; left: auto; min-width: min(16rem, calc(100vw - 2 * var(--space-4))); }
   .auswahl-knoepfe .lang { display: none; }
   .auswahl-knoepfe .kurz { display: inline; }
 }
@@ -374,7 +394,6 @@ dialog.kalender[open] { width: min(44rem, calc(100vw - 2 * var(--space-4))); dis
 #auto-wochen, #auto-preis { max-width: 14rem; }
 .ohneverbindung .status { font-style: italic; }  /* volle Deckkraft: der Text braucht 4,5:1 */
 details.karte summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; }
-.knopf.abbestellen { color: var(--berry); border-color: var(--berry); }
 
 .ueberblick-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
 .gruppenwahl.leer { visibility: hidden; }
