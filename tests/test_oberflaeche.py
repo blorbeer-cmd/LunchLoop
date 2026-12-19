@@ -74,16 +74,42 @@ class Oberflaeche(unittest.TestCase):
         seite.locator(f'[data-montag="{woche}"]').click()
         seite.locator(f'[data-montag="{woche}"][aria-current="true"]').wait_for()
 
+    def kinder_oeffnen(self, seite):
+        seite.get_by_role("link", name="Einstellungen").click()
+        seite.get_by_role("link", name="Kinder", exact=True).click()
+
     def kein_seitwaerts_scrollen(self, seite):
         self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
 
-    def test_fristen_auf_infoseite_speichern_und_loeschen(self):
+    def test_fristen_in_einstellungen_speichern_und_loeschen(self):
         for breite in BREITEN:
             with self.subTest(breite=breite):
                 seite = self.seite(breite, woche=None)
-                seite.get_by_role("link", name="MensaMax & Fristen").click()
+                hauptmenue = seite.get_by_role("navigation", name="Hauptmenü")
+                expect(hauptmenue.get_by_role("link", name="Kinder")).to_have_count(0)
+                expect(hauptmenue.get_by_role("link", name="Automatik")).to_be_visible()
+                einstellungen = hauptmenue.get_by_role("link", name="Einstellungen")
+                expect(seite.get_by_role("link", name="Kinder")).to_have_attribute("aria-current", "page")
+                expect(einstellungen).to_have_attribute("aria-current", "page")
+                expect(einstellungen.locator("svg.symbol")).to_be_visible()
+                seite.get_by_role("link", name="Fristen").click()
+                expect(seite.get_by_role("link", name="Fristen")).to_have_attribute("aria-current", "page")
+                expect(seite.get_by_role("heading", name="Einstellungen", level=1)).to_be_visible()
+                expect(einstellungen).to_have_attribute("aria-current", "page")
+                if breite == "handy":
+                    symbole = seite.locator(".navigation svg").all()
+                    self.assertEqual(len({symbol.bounding_box()["y"] for symbol in symbole}), 1)
+                expect(seite.get_by_role("link", name="MensaMax öffnen")).to_have_count(0)
+                infos = seite.get_by_role("link", name="MensaMax Infos")
+                infos.click()
+                expect(infos).to_have_attribute("aria-current", "page")
+                expect(einstellungen).to_have_attribute("aria-current", "page")
+                expect(seite.get_by_role("button", name="Fristen speichern")).to_have_count(0)
+                expect(seite.get_by_role("heading", name="Kontakt")).to_be_visible()
+                self.kein_seitwaerts_scrollen(seite)
                 self.assertEqual(seite.get_by_role("link", name="MensaMax öffnen").get_attribute("href"),
                                  "https://mensahaus.de/mensamax/index.aspx")
+                seite.get_by_role("link", name="Fristen").click()
                 tage = seite.get_by_label("Kalendertage vor dem Essen (0 bis 14)")
                 uhr = seite.get_by_label("Bis Uhrzeit")
                 tage.nth(0).fill("2")
@@ -467,7 +493,7 @@ class Oberflaeche(unittest.TestCase):
     def test_alle_wochentage_abwaehlen_wird_abgelehnt(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Ändern").first.click()
         for k in ("mo", "di", "mi", "do", "fr"):
             seite.locator(f'dialog [name="tag-{k}"]').uncheck()
@@ -477,7 +503,7 @@ class Oberflaeche(unittest.TestCase):
     def test_anlegen_mit_vergebenem_kuerzel_wird_abgelehnt(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Kind hinzufügen").click()
         for name, wert in (("kind", "anna"), ("name", "Anders"), ("projekt", "Testprojekt"), ("einrichtung", "KitaSonne"),
                            ("benutzer", "anders"), ("kennwort", "x")):
@@ -489,7 +515,7 @@ class Oberflaeche(unittest.TestCase):
     def test_standardmenue_je_kind_wird_gewaehlt_und_in_woche_und_vorschau_gezeigt(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Ändern").nth(1).click()
         seite.locator('dialog [name="menue"]').select_option("Vegetarische Alternative")
         seite.get_by_role("button", name="Speichern").click()
@@ -1051,6 +1077,25 @@ class Oberflaeche(unittest.TestCase):
         breit.locator('[id="w-anna|2026-12-07"]').check()
         breit.get_by_text("1 gewählt").wait_for()
         self.assertLess(breit.locator(".auswahlleiste").evaluate("(l) => l.getBoundingClientRect().height"), 75)
+
+    def test_auswahlleiste_nutzt_beim_verkleinern_und_vergroessern_den_platz(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        for kind in ("anna", "ben"):
+            seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        for breite in (1620, 1550, 900, 1280):
+            with self.subTest(breite=breite):
+                seite.set_viewport_size({"width": breite, "height": 800})
+                if breite == 900:
+                    expect(seite.locator("#aktion .kurz")).to_be_visible()
+                    expect(seite.locator("#aktion .kurz")).to_contain_text("0,00 €")
+                else:
+                    expect(seite.locator("#aktion .lang")).to_be_visible()
+                    self.assertIn("€", seite.locator("#aktion").inner_text())
+                    self.assertLess(seite.locator(".auswahlleiste").bounding_box()["height"], 75)
+                self.kein_seitwaerts_scrollen(seite)
 
     def test_auswahlleiste_haelt_hoehe_und_hinweis_beim_wechsel_der_aktion_in_mittleren_fensterbreiten(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
@@ -1964,7 +2009,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("handy")
         seite.route("**/api/kinder", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_text("Die Kinder konnten nicht geladen werden").wait_for()
         self.assertEqual(seite.get_by_text("Hier trägst du für jedes Kind").count(), 0)
         self.assertEqual(seite.locator("#kinder-neu-laden").count(), 1)
@@ -1975,7 +2020,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[data-zeile="anna|2026-12-07"] input[type=checkbox]').check()
         seite.locator('[data-zeile="ben|2026-12-07"] input[type=checkbox]').check()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 2)
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Entfernen").first.click()
         seite.locator("dialog button.gefahr").click()
         seite.get_by_role("heading", name="Anna", exact=True).wait_for(state="detached")
@@ -2106,7 +2151,7 @@ class Oberflaeche(unittest.TestCase):
             seite.wait_for_timeout(50)
         self.assertTrue(gehalten)
         seite.get_by_role("button", name="Fenster schließen").click()
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.locator("#kind-neu").click()
         seite.locator('input[name="name"]').fill("Entwurf")
         route, antwort = gehalten[0]
@@ -2255,7 +2300,7 @@ class Oberflaeche(unittest.TestCase):
         seite.route("**/api/vorschau", lambda route: freigeben.append(route))  # die Antwort wird zurückgehalten
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.locator("#aktion").click()
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Kind hinzufügen").click()
         seite.get_by_label("Name des Kindes").fill("Entwurf")
         while not freigeben:
@@ -2396,7 +2441,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#auto-speichern").click()
         while not gehalten:
             seite.wait_for_timeout(50)
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("link", name="Automatik").click()
         seite.locator("#auto-speichern").wait_for()
         self.assertTrue(seite.locator("#auto-speichern").is_disabled())  # das ältere Speichern läuft noch: kein zweites möglich
@@ -2408,7 +2453,7 @@ class Oberflaeche(unittest.TestCase):
     def test_spaete_kontoantwort_schliesst_keinen_neu_geoeffneten_dialog(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         gehalten = []
         seite.route("**/api/kinder", lambda route: gehalten.append(route) if route.request.method == "PUT" else route.continue_())
         seite.get_by_role("button", name="Ändern").first.click()
@@ -3361,7 +3406,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         for schliessen in (lambda: seite.keyboard.press("Escape"), lambda: seite.get_by_role("button", name="Fenster schließen").click(),
                            lambda: seite.get_by_role("button", name="Abbrechen").click()):
-            seite.get_by_role("link", name="Kinder").click()
+            self.kinder_oeffnen(seite)
             seite.locator("#kind-neu").click()
             seite.locator('input[name="kennwort"]').fill("erfundenes-kennwort")
             schliessen()
@@ -3399,7 +3444,7 @@ class Oberflaeche(unittest.TestCase):
     def test_entfernen_loescht_kein_inzwischen_gewechseltes_konto(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Entfernen").first.click()
         self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                     "benutzer": "anna-ersatz", "kennwort": "ersatz"})  # in einem zweiten Fenster gewechselt
@@ -3410,7 +3455,7 @@ class Oberflaeche(unittest.TestCase):
     def test_entfernen_trifft_kein_mit_denselben_daten_neu_angelegtes_konto(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Entfernen").first.click()
         konto = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test", "kennwort": "neu"}
         self.dienst.kind_entfernen("anna")  # in einem zweiten Fenster gelöscht und mit denselben Daten neu angelegt
@@ -3471,7 +3516,7 @@ class Oberflaeche(unittest.TestCase):
             if gehalten:
                 break
             seite.wait_for_timeout(50)
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("heading", name="Kinder und MensaMax-Konten").wait_for()
         route, antwort = gehalten[0]
         route.fulfill(response=antwort)
@@ -3483,7 +3528,7 @@ class Oberflaeche(unittest.TestCase):
     def test_namensaenderung_im_alten_formular_aktiviert_keinen_abgewaehlten_tag(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Ändern").first.click()  # Fenster A mit dem alten Stand
         anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
         self.aendern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
@@ -3508,7 +3553,7 @@ class Oberflaeche(unittest.TestCase):
     def test_gleichzeitige_wochentagsaenderungen_zweier_fenster_bleiben_beide_erhalten(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Ändern").first.click()  # Fenster A mit dem alten Stand
         anna = {k["id"]: k for k in self.dienst.kinder_json()}["anna"]
         self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": anna["projekt"], "einrichtung": anna["einrichtung"],
@@ -3574,7 +3619,7 @@ class Oberflaeche(unittest.TestCase):
         self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test",
                                     "kennwort": "kennwort-anna", "wochentage": ["sa"]})
         seite = self.seite("pc")
-        seite.get_by_role("link", name="Kinder").click()
+        self.kinder_oeffnen(seite)
         seite.get_by_role("button", name="Ändern").first.click()
         self.assertTrue(seite.locator('[name="tag-sa"]').is_checked())
         seite.get_by_label("Name des Kindes").fill("Anni")
