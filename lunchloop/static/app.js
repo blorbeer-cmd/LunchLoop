@@ -850,19 +850,13 @@ function wochenTage(status) {
 
 /* Ein Auftrag umfasst höchstens 200 Tage (Dienst). Zu viele Tage werden nie gekürzt, sondern mit einer klaren Meldung abgelehnt. */
 const MAX_TAGE_AUFTRAG = 200;
-function zuVieleTage(anzahl) {
-  fensterOeffnen("Zu viele Tage", el("p", {klasse: "meldung schlecht"}, `Es sind ${anzahl} Tage für diese Aktion gewählt, höchstens ${MAX_TAGE_AUFTRAG} je Auftrag. Es wurde nichts gesendet. Bitte weniger Tage wählen, zum Beispiel einen kürzeren Zeitraum, ein Kind oder „Nur offene“.`),
-    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")));
-}
 function aktionStarten(aktion) {
   if (zustand.laedt) return;  // der gewählte Zeitraum ist noch nicht geladen: nichts aus dem alten Stand wählen oder bestellen
   let zeitraum = null;
   if (!zustand.auswahl.size) {
     const stati = aktion === "bestellen" ? ["nicht_bestellt", "unbekannt"] : aktion === "abbestellen" ? ["bestellt"] : ["nicht_bestellt", "bestellt"];  // „unbekannt“: nur lesbare, ungelesene Tage (waehlbar)
-    const jede = stati.map((st) => wochenTage(st));
-    if (jede.some((k) => k.length > MAX_TAGE_AUFTRAG)) { zuVieleTage(Math.max(...jede.map((k) => k.length))); return; }
     // Die Wochenansicht bleibt bis zur ausdrücklichen Übernahme unberührt, auch bei Abbruch oder Ladefehler.
-    const tage = jede.flat();
+    const tage = stati.flatMap(wochenTage);
     zeitraum = {stati, auswahl: new Set(tage.map((t) => t.schluessel)), menue: {...zustand.menueTag},
       konten: Object.fromEntries(tage.map(({kind}) => [kind.id, kind.konto]))};
   }
@@ -1167,7 +1161,8 @@ function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitraum = nul
   function uebernehmen() {
     if (!zeitraum && !abwahl.size) return;
     if (zeitraum) {
-      for (const tag of aktiv) {
+      // Beim Verkleinern zeigt die Tabelle nur den zu großen Teil. Die Gegenaktion bleibt gewählt.
+      for (const tag of kuerzen ? zeitraum.auswahl : aktiv) {
         if (abwahl.has(tag)) continue;
         const id = tag.split("|")[0];
         zustand.auswahl.add(tag);
@@ -1233,8 +1228,12 @@ function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitraum = nul
   function grenzeAnzeigen() {
     const n = [...aktiv].filter((tag) => !abwahl.has(tag)).length;
     const grenze = kuerzen.maxEssen;
+    const weitere = zeitraum ? zeitraum.auswahl.size - aktiv.size : 0;
+    const andereAktion = kuerzen.aktion === "bestellen" ? "Abbestellen" : "Bestellen";
     hinweise.replaceChildren(el("p", {klasse: "meldung", role: "status"},
-      `${n} Tage für diese Aktion gewählt. Die Vorschau prüft höchstens ${MAX_TAGE_AUFTRAG} je Auftrag. ` +
+      `${n} zum ${kuerzen.aktion === "bestellen" ? "Bestellen" : "Abbestellen"} gewählt. ` +
+      (weitere ? `Zum ${andereAktion} ${weitere === 1 ? "bleibt 1 Tag" : `bleiben ${weitere} Tage`} ausgewählt. ` : "") +
+      `Die Vorschau prüft höchstens ${MAX_TAGE_AUFTRAG} je Auftrag. ` +
       `Pro Auftrag sind bis zu ${grenze} Essen möglich. ` +
       (n > grenze ? `Verkleinere die Auswahl auf ${grenze} Tage, damit alle in einen Auftrag passen.` : "Übernimm die Abwahl beim Schließen und öffne die Vorschau erneut.")));
   }
