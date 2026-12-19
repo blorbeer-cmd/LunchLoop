@@ -1,7 +1,7 @@
 # Aktueller Auftrag: Gemeinsame Bestellvorschau
 
 **Auftrag vom 19.12.2026:** Die Bestellaktion und „außerhalb“ öffnen dieselbe Vorschau.
-Bestätigen und Abbrechen bleiben oben sichtbar. Tage lassen sich direkt abwählen.
+Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand sichtbar. Tage lassen sich direkt abwählen.
 Ein Klick neben ein Dialogfenster schließt es.
 
 ## Früherer Auftrag: Guthaben in der Bestellvorschau

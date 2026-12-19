@@ -428,10 +428,15 @@ details.karte summary { cursor: pointer; min-height: var(--touch); display: flex
 .textknopf .unterstrichen { text-decoration: underline; }
 /* Nur die Liste scrollt. Auch lange Bestätigungen dürfen am Handy umbrechen. */
 dialog[open]:has(.v-liste) { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100dvh - var(--space-4)); }
-.v-aktionen { flex: none; padding-bottom: var(--space-3); border-bottom: 1px solid var(--edge); }
+/* Die Leiste überlappt den Listenrand. Am Ende und beim Tastaturfokus bleibt die letzte Zeile frei. */
+.v-aktionen {
+  position: relative; flex: none; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
+  padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m);
+  box-shadow: 0 -4px 16px var(--schatten);
+}
 .v-aktionen .knopf { white-space: normal; min-width: 0; padding-block: var(--space-2); }
 .v-aktionen .haupt { flex: 1 1 9rem; }
-.v-liste { padding-top: var(--space-2); overflow: auto; overflow-wrap: anywhere; }
+.v-liste { padding-bottom: var(--space-4); scroll-padding-bottom: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
 .v-liste .v-abwahl { display: flex; margin-left: auto; }
 .v-liste .v-gruppe { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .v-liste .v-woche th { padding: 0; grid-column: 1 / -1; }
@@ -439,7 +444,7 @@ dialog[open]:has(.v-liste) { display: flex; flex-direction: column; overflow: hi
 @media (max-height: 22rem) {
   dialog[open]:has(.v-liste) { padding-block: var(--space-1); }
   dialog:has(.v-liste) .kopf { margin-bottom: 0; }
-  .v-aktionen { padding-bottom: var(--space-1); }
+  .v-aktionen { padding-block: var(--space-1); }
 }
 .erklaerung { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
 .erklaerung summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; color: var(--plum); }
