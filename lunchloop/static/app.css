@@ -74,6 +74,8 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 @media (max-width: 899px) {
   .leiste { position: sticky; inset: 0 0 auto; width: auto; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--edge); padding: var(--space-2) var(--space-4); }
   .marke { padding: 0; }
+  .einstellungsmenue { gap: var(--space-1); }
+  .einstellungsmenue a { padding: 0 var(--space-2); font-size: var(--text-s); }
   .leiste-fuss { margin: 0 0 0 auto; border: 0; padding: 0; display: flex; align-items: center; }
   .beenden-text, .darstellung > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .darstellung { padding: 0; }

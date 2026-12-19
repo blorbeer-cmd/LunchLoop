@@ -1712,7 +1712,7 @@ function einstellungenKopf(aktiv) {
   }
   return [el("h1", {}, "Einstellungen"),
     el("nav", {klasse: "einstellungsmenue", "aria-label": "Einstellungen"},
-      reiter("info", "Fristen & MensaMax"), reiter("kinder", "Kinder"))];
+      reiter("info", "Fristen"), reiter("kinder", "Kinder"), reiter("mensamax", "MensaMax Infos"))];
 }
 
 async function ansichtKinder(ziel) {
@@ -1986,11 +1986,11 @@ async function ansichtMeldungen(ziel) {
 }
 
 /* --- MensaMax und Fristen ---------------------------------------------------------------------------------------- */
-async function ansichtEinstellungen(ziel) {
+async function ansichtFristen(ziel) {
   const r = await api("GET", "einstellungen");
   if (!r.ok) {
     ziel.replaceChildren(...einstellungenKopf("info"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
-      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtEinstellungen(ziel)}, "Erneut laden"));
+      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtFristen(ziel)}, "Erneut laden"));
     return;
   }
   const felder = {};
@@ -2019,7 +2019,11 @@ async function ansichtEinstellungen(ziel) {
   }}, el("h2", {}, "Bestellfristen"),
     el("p", {}, "Trage die Fristen deiner Einrichtung ein. Sie gelten für alle Kinder und auch für die Automatik. Tage und Uhrzeit jeweils gemeinsam angeben; leer lassen, wenn keine Frist bekannt ist. Maßgeblich sind die Regeln in MensaMax."),
     ...zeilen, meldung, speichern);
-  ziel.replaceChildren(...einstellungenKopf("info"), formular,
+  ziel.replaceChildren(...einstellungenKopf("info"), formular);
+}
+
+function ansichtMensaMaxInfos(ziel) {
+  ziel.replaceChildren(...einstellungenKopf("mensamax"),
     el("section", {klasse: "karte"}, el("h2", {}, "Bestellen in MensaMax"),
       el("p", {}, el("a", {href: "https://mensahaus.de/mensamax/index.aspx", target: "_blank", rel: "noopener noreferrer"}, "MensaMax öffnen")),
       el("p", {}, "Nach der Anmeldung kannst du eine Dauerbestellung in MensaMax unter Meine Daten → Meine Benutzerdaten → Dauerbestellung aufgeben. Dort sind auch Bestellungen mehr als 12 Wochen im Voraus möglich; LunchLoop kann derzeit höchstens 12 Wochen im Voraus buchen."),
@@ -2030,7 +2034,7 @@ async function ansichtEinstellungen(ziel) {
 }
 
 /* --- Ansichten ---------------------------------------------------------------------------------------------------- */
-const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtEinstellungen, meldungen: ansichtMeldungen};
+const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtFristen, mensamax: ansichtMensaMaxInfos, meldungen: ansichtMeldungen};
 
 let ladekette = Promise.resolve();
 function neuLaden() {
@@ -2043,7 +2047,7 @@ async function neuLadenEinmal() {
   if (zustand.beendet) return;  // z. B. „Zurück“ nach dem Beenden: kein Verbindungsfehler, der Hinweis bleibt stehen
   const name = (location.hash.replace("#/", "") || "").split("/")[0];
   const ansicht = ANSICHTEN[name] ? name : (zustand.status && zustand.status.kinder.length ? "woche" : "kinder");
-  const bereich = ansicht === "kinder" ? "info" : ansicht;
+  const bereich = ["kinder", "mensamax"].includes(ansicht) ? "info" : ansicht;
   for (const a of document.querySelectorAll(".navigation a")) {
     a.dataset.ansicht === bereich ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
