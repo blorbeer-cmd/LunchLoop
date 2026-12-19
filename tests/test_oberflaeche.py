@@ -1296,6 +1296,30 @@ class Oberflaeche(unittest.TestCase):
         expect(haupt).to_be_disabled()  # nichts mehr offen, und der Knopf wechselt nicht still auf Abbestellen
         self.assertFalse(seite.locator("#modus-abbestellen").is_disabled())
 
+    def test_beides_warnt_bei_negativem_guthaben_nur_fuer_das_bestellende_kind(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        self.kinder_anlegen()
+        konten = self.dienst.speicher.mensamax_kennzeichen()
+        with self.dienst.speicher._verbindung() as db:
+            for kind, betrag in (("anna", -100), ("ben", -500)):
+                db.execute("INSERT INTO abruf_guthaben VALUES (?, ?, ?, ?)",
+                           (kind, (JETZT + timedelta(seconds=1)).isoformat(), betrag, konten[kind]))
+        seite = self.seite("pc")
+        for tag in ("anna|2026-12-07", "ben|2026-12-07", "anna|2026-12-08"):
+            seite.locator(f'[id="w-{tag}"]').check()
+        self.aktion_waehlen(seite, "beides")
+        aufgaben = seite.locator(".aufgaben")
+        expect(aufgaben).to_contain_text("Guthaben von Anna reicht nicht")
+        expect(aufgaben).to_contain_text("2,80 € für 3,80 €")
+        expect(aufgaben).not_to_contain_text("Guthaben von Ben")
+        seite.locator("#aktion").click()
+        expect(seite.locator('[data-guthaben-warnung="anna"]')).to_be_visible()
+        expect(seite.locator('[data-guthaben-warnung="ben"]')).to_have_count(0)
+        seite.get_by_role("button", name="Abbrechen").click()
+        self.aktion_waehlen(seite, "abbestellen")
+        expect(aufgaben).not_to_contain_text("Guthaben von Anna")
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_beides_verrechnet_abbestellungen_nur_im_eigenen_konto(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
         self.kinder_anlegen()
