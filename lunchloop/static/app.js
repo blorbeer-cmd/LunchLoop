@@ -1127,7 +1127,7 @@ function vorschauFenster(titel, aktion, ok, ...teile) {
     }
   }
   const abbrechen = el("button", {klasse: "knopf", type: "button", id: liste.querySelector("#lesen-status") ? "lesen-abbrechen" : null, onclick: () => $("#fenster").close()}, "Abbrechen");
-  const f = fensterOeffnen(titel, el("div", {klasse: "zeile v-aktionen"}, ok, abbrechen), liste);
+  const f = fensterOeffnen(titel, liste, el("div", {klasse: "zeile v-aktionen"}, ok, abbrechen));
   f.scrollTop = 0;
 }
 

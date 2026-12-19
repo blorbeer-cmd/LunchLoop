@@ -9,7 +9,7 @@ Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 
 **Neu in der nächsten Version** – Über „außerhalb“ und den Bestellknopf öffnest du dieselbe Vorschau.
 Dort kannst du Tage abwählen. Die Auswahl bleibt auch nach dem Schließen geändert.
-Bestätigen und Abbrechen bleiben oben sichtbar. Ein Klick daneben schließt das Fenster.
+Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand sichtbar. Ein Klick daneben schließt das Fenster.
 
 ## So soll es funktionieren
 

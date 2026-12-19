@@ -232,7 +232,7 @@ class Oberflaeche(unittest.TestCase):
             box = preis.bounding_box()
             self.assertAlmostEqual(box["x"] + box["width"], rahmen["x"] + rahmen["width"], delta=1)  # Preise stehen rechtsbündig in einer Spalte
         knoepfe = seite.locator("dialog .zeile").bounding_box()
-        self.assertGreaterEqual(rahmen["y"] - (knoepfe["y"] + knoepfe["height"]), 8)  # Abstand zwischen Tabelle und Knöpfen
+        self.assertGreaterEqual(knoepfe["y"] - (rahmen["y"] + rahmen["height"]), 8)  # Abstand zwischen Tabelle und Knöpfen
 
     def test_vorschau_beide_einstiege_feste_aktionen_und_klick_daneben(self):
         self.kinder_anlegen()
@@ -251,9 +251,13 @@ class Oberflaeche(unittest.TestCase):
                     expect(liste.locator("tr[data-tag]")).to_have_count(10)
                     self.assertTrue(liste.evaluate("l => l.scrollWidth <= l.clientWidth && l.scrollHeight > l.clientHeight"))
                     knoepfe = seite.locator(".v-aktionen")
-                    oben = knoepfe.bounding_box()
+                    leiste = knoepfe.bounding_box()
                     liste.evaluate("l => l.scrollTop = l.scrollHeight")
-                    self.assertEqual(oben, knoepfe.bounding_box())
+                    self.assertEqual(leiste, knoepfe.bounding_box())
+                    letzter = liste.locator(".v-abwahl").last
+                    box = letzter.bounding_box()
+                    self.assertLessEqual(box["y"] + box["height"], leiste["y"])
+                    letzter.click(trial=True)
                     for knopf in knoepfe.locator("button").all():
                         expect(knopf).to_be_in_viewport(ratio=1)
                     seite.mouse.click(2, 2)
@@ -1147,7 +1151,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertIn(f"{vorher} gewählte Tage", chip.get_attribute("aria-label"))
         chip.click()
         seite.locator("dialog[open] .v-abwahl").first.click()  # ein Tag weniger, der Chip bleibt derselbe Knopf
-        seite.get_by_text(f"{vorher - 1} außerhalb").wait_for()
+        expect(chip).to_have_text(f"{vorher - 1} außerhalb")
         name = chip.get_attribute("aria-label")
         self.assertIn(f"{vorher - 1} gewählt", name)  # sichtbare und vorgelesene Anzahl stimmen überein
         self.assertNotIn(f"{vorher} gewählte", name)
