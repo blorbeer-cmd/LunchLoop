@@ -54,6 +54,9 @@ a { color: var(--plum); }
 .leiste { background: var(--sheet); border-right: 1px solid var(--edge); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-5) var(--space-3) var(--space-4); position: fixed; inset: 0 auto 0 0; width: var(--seitenleiste); z-index: 3; }
 .marke { white-space: nowrap; display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-l); font-weight: 750; letter-spacing: -0.02em; padding: 0 var(--space-3) var(--space-4); }
 .marke-zeichen { width: 26px; height: 26px; flex: none; display: block; }
+.einstellungsmenue { display: flex; flex-wrap: wrap; gap: var(--space-2); border-bottom: 1px solid var(--edge); }
+.einstellungsmenue a { display: flex; align-items: center; min-height: var(--touch); padding: 0 var(--space-3); text-decoration: none; color: var(--ink); border-bottom: 3px solid transparent; }
+.einstellungsmenue a[aria-current] { color: var(--plum); border-color: currentColor; font-weight: 650; }
 .navigation { display: grid; gap: var(--space-1); }
 .navigation a { display: flex; align-items: center; gap: var(--space-3); min-height: var(--touch); padding: 0 var(--space-3); border-radius: var(--radius-s); text-decoration: none; color: var(--ink); }
 .navigation a[aria-current="page"] { background: var(--lilac); color: var(--plum); font-weight: 650; }
@@ -71,11 +74,13 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
 @media (max-width: 899px) {
   .leiste { position: sticky; inset: 0 0 auto; width: auto; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--edge); padding: var(--space-2) var(--space-4); }
   .marke { padding: 0; }
+  .einstellungsmenue { gap: var(--space-1); }
+  .einstellungsmenue a { padding: 0 var(--space-2); font-size: var(--text-s); }
   .leiste-fuss { margin: 0 0 0 auto; border: 0; padding: 0; display: flex; align-items: center; }
   .beenden-text, .darstellung > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .darstellung { padding: 0; }
-  .navigation { position: fixed; inset: auto 0 0; grid-template-columns: repeat(4, 1fr); gap: 0; background: var(--sheet); border-top: 1px solid var(--edge); padding: var(--space-1) 0 var(--space-2); z-index: 3; }
-  .navigation a { flex-direction: column; justify-content: center; gap: 2px; font-size: 0.75rem; padding: var(--space-1) 0; position: relative; }
+  .navigation { position: fixed; inset: auto 0 0; display: flex; gap: 0; background: var(--sheet); border-top: 1px solid var(--edge); padding: var(--space-1) 0 var(--space-2); z-index: 3; }
+  .navigation a { flex: 1 1 auto; min-width: var(--touch); flex-direction: column; justify-content: center; gap: 2px; font-size: 0.75rem; padding: var(--space-1) 0; position: relative; }
   .navigation a[aria-current="page"] { background: none; }
   .navigation a .symbol { width: 22px; height: 22px; }
   .plakette { position: absolute; top: 0; left: calc(50% + 6px); margin: 0; }
