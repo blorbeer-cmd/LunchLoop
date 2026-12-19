@@ -272,7 +272,7 @@ button.sq.starr { cursor: default; }
   .auswahl-text > #auswahlsumme { grid-column: 1 / -1; grid-row: 2; }
 }
 /* Grundregel zuerst: Die Medienabfragen darunter schalten die kurze Fassung ein und müssen später stehen, sonst bleibt der Hauptknopf leer. */
-.auswahl-knoepfe .kurz { display: none; }
+.auswahl-knoepfe .kurz { display: none; white-space: pre-line; line-height: 1.15; }
 /* Der Hauptknopf mit Preis („… bestellen · 38,00 € …“, bei beidem noch länger) ist breiter als der Platz neben dem Text, und wie breit er wird, hängt von der Schrift ab. Unter 100 rem steht
    darum immer die kurze Beschriftung („3 bestellen …“, „3 + 2 …“; der zugängliche Name und die Vorschau nennen alles). So bleibt die Leiste einzeilig, und der Hinweis „n außerhalb“ wird nicht überdeckt. */
 @media (max-width: 99.99rem) {

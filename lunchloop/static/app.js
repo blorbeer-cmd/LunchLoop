@@ -1023,15 +1023,15 @@ function auswahlAktualisieren() {
   zustand.aktionEff = modus;
   const kosten = kontoAuswahl(bestellen, "bestellen").cent;
   const preisText = kosten != null && nb && !nl ? " · " + euro(-kosten) : "";
-  const erstattung = na ? " · " + saldoText(kontoAuswahl(abbestellen, "abbestellen").cent) : "";
-  const netto = " · " + saldoText(kontoAuswahl(alle, "beides").cent);
+  const erstattung = saldoText(kontoAuswahl(abbestellen, "abbestellen").cent);
+  const netto = saldoText(kontoAuswahl(alle, "beides").cent);
   const zahlBestellen = nl ? (nb ? `${nb} + ${nl}` : `${nl}`) : `${nb}`;
   const tageText = (n) => `${n} ${n === 1 ? "Tag" : "Tage"}`;
   const haupt = $("#aktion");
   const [lang, kurz, anzahl] = {
     bestellen: [`${zahlBestellen} ${zahl ? "bestellen" : "offene bestellen"}${preisText} …`, `${zahlBestellen} bestellen …`, nb + nl],
-    abbestellen: [`${na} ${zahl ? "abbestellen" : "bestellte abbestellen"}${erstattung} …`, `${na} abbestellen${erstattung} …`, na],
-    beides: [`${nb} bestellen · ${na} abbestellen${netto} …`, `${nb} + ${na}${netto} …`, nb && na],
+    abbestellen: [`${na} ${zahl ? "abbestellen" : "bestellte abbestellen"} · ${erstattung} …`, `${na} abbestellen\n${erstattung} …`, na],
+    beides: [`${nb} bestellen · ${na} abbestellen · ${netto} …`, `${nb} + ${na}\n${netto} …`, nb && na],
   }[modus];
   haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
   haupt.disabled = !anzahl;
@@ -1039,8 +1039,8 @@ function auswahlAktualisieren() {
   haupt.setAttribute("aria-label", modus === "bestellen" && nl ? `${lesenText} …` : lang);
   $("#aktion-menue").disabled = false;
   const eintraege = {
-    bestellen: [nl ? (nb ? `${nb} sicher, ${nl} nach dem Lesen` : `${nl} nach dem Lesen`) : `${tageText(nb)}${preisText}`, nb + nl], abbestellen: [tageText(na) + erstattung, na],
-    beides: [`${nb} + ${na} Tage${netto}${nl ? ` · ohne ${nl} ungelesene` : ""}`, nb && na],
+    bestellen: [nl ? (nb ? `${nb} sicher, ${nl} nach dem Lesen` : `${nl} nach dem Lesen`) : `${tageText(nb)}${preisText}`, nb + nl], abbestellen: [tageText(na) + " · " + erstattung, na],
+    beides: [`${nb} + ${na} Tage · ${netto}${nl ? ` · ohne ${nl} ungelesene` : ""}`, nb && na],
   };
   for (const [m, [detail, anz]] of Object.entries(eintraege)) {
     const knopf = $("#modus-" + m);
