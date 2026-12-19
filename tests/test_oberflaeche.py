@@ -3191,6 +3191,28 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#auswahlsumme")).to_have_text("Noch nicht bestellbar")  # nicht „Kein Angebot“, nicht „unbekannt“
         expect(seite.locator("#aktion")).to_be_disabled()
 
+    def test_abgelehnter_abruf_laesst_rest_der_vorschau_editierbar(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        for tag in ("anna|2026-12-14", "ben|2026-12-07", "anna|2026-12-08"):
+            seite.locator(f'[id="w-{tag}"]').check()
+        seite.locator("#aktion").click()
+        seite.locator('[data-tag="anna|2026-12-08"] .v-abwahl').uncheck()
+        expect(seite.locator("#bestaetigen")).to_have_text("1 bestellen + 1 lesen und bestellen")
+        seite.route("**/api/abruf", lambda route: route.fulfill(status=429, json={"fehler": "Bitte später versuchen."})
+                    if route.request.method == "POST" else route.continue_())
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#fenster")).to_contain_text("Bitte später versuchen.")
+        expect(seite.locator("#lesen-tabelle .v-abwahl")).to_be_enabled()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 2)
+        seite.locator("#lesen-tabelle .v-abwahl").uncheck()
+        expect(seite.locator("#bestaetigen")).to_have_text("1 Essen bestellen (3,80 €)")
+        seite.locator("#bestaetigen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+
     def test_scheitert_das_lesen_wird_nichts_gesendet(self):
         seite = self.ungelesene_woche()
         self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
@@ -3423,6 +3445,39 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("zeilenUnbekannt()")
         expect(zaehlung).to_have_text("· Stand unbekannt")  # nie alte Zahlen ohne gültigen Stand
         self.assertNotIn("offen", zaehlung.text_content())
+
+    def test_ausserhalb_mehr_als_200_tage_ueber_wochen_verkleinern(self):
+        self.kinder_anlegen()
+        for kind in ("caro", "dani"):
+            self.dienst.kind_speichern({"kind": kind, "name": kind.title(), "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                        "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(12)])
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="12 Wochen", exact=True).check()
+        seite.locator("tr.wochenzeile").first.wait_for()
+        self.offene_waehlen(seite)
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 240)
+        seite.get_by_role("radio", name="1 Woche", exact=True).check()
+        seite.locator("#auswahlliste").click()
+        expect(seite.locator("#fenster")).to_contain_text("höchstens 200 je Auftrag")
+        expect(seite.locator(".v-abwahl")).to_have_count(240)
+        for kw in (51, 52):
+            seite.get_by_role("checkbox", name=f"KW {kw} · bestellen").uncheck()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 240)
+        seite.get_by_role("button", name="Schließen", exact=True).click()
+        expect(seite.locator("#abwahl-frage")).to_contain_text("40 Tage wirklich abwählen?")
+        seite.get_by_role("button", name="Abwahl übernehmen").click()
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 200)
+        seite.locator("#aktion").click()
+        expect(seite.locator("#fenster")).to_contain_text("bis zu 40 Essen")
+        expect(seite.locator("#bestaetigen")).to_have_count(0)
+        expect(seite.locator(".v-abwahl")).to_have_count(200)
+        seite.get_by_role("checkbox", name="Alle außerhalb").uncheck()
+        seite.get_by_role("button", name="Schließen", exact=True).click()
+        seite.get_by_role("button", name="Abwahl übernehmen").click()
+        seite.locator("#aktion").click()
+        expect(seite.locator("#bestaetigen")).to_contain_text("20 Essen bestellen")
+        self.assertFalse(self.anbieter.gesendet)
 
     def test_mehr_als_200_tage_werden_mit_klarer_meldung_abgelehnt(self):
         self.kinder_anlegen()

@@ -1150,15 +1150,15 @@ function abwahlFragen(f, anzahl, uebernehmen) {
   zurueck.focus();
 }
 
-function vorschauFenster(ab, be, hinweis = null) {
+function vorschauFenster(ab, be, hinweis = null, kuerzen = null) {
   const abwahl = new Set(), kaesten = new Map(), aussen = new Set(ausserhalbEintraege());
   const hinweise = el("div", {}), status = el("p", {klasse: "meldung", id: "lesen-status", role: "status", hidden: true});
   const liste = el("div", {klasse: "v-liste"}, status, hinweis, hinweise);
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen"});
   const abbrechen = el("button", {klasse: "knopf", type: "button", id: be?.lesen.length ? "lesen-abbrechen" : null,
-    onclick: () => f.requestClose()}, "Abbrechen");
+    onclick: () => f.requestClose()}, kuerzen ? "Schließen" : "Abbrechen");
   const titel = ab && be ? "abbestellen und bestellen" : ab ? "abbestellen" : "bestellen";
-  const f = fensterOeffnen("Vorschau: " + titel, liste, el("div", {klasse: "zeile v-aktionen"}, ok, abbrechen));
+  const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, el("div", {klasse: "zeile v-aktionen"}, kuerzen ? null : ok, abbrechen));
   const konten = {...zustand.auswahlKonto};
   let version = 0;
   function uebernehmen() {
@@ -1184,7 +1184,7 @@ function vorschauFenster(ab, be, hinweis = null) {
           k.checked = !n;
           k.indeterminate = n > 0 && n < gruppe.length;
         }
-        aktualisieren();
+        if (kuerzen) grenzeAnzeigen(); else aktualisieren();
       }});
     kaesten.set(feld, tage);
     return el("label", {klasse: "v-wahl"}, text, feld);
@@ -1217,6 +1217,25 @@ function vorschauFenster(ab, be, hinweis = null) {
     liste.append(h);
     return h;
   };
+  // Oberhalb des Auftragslimits gibt es noch keine geprüften Preise und keinen Sendeknopf.
+  function grenzeAnzeigen() {
+    const n = [...aktiv].filter((tag) => !abwahl.has(tag)).length;
+    const grenze = kuerzen.maxEssen;
+    hinweise.replaceChildren(el("p", {klasse: "meldung", role: "status"},
+      `${n} Tage für diese Aktion gewählt. Die Vorschau prüft höchstens ${MAX_TAGE_AUFTRAG} je Auftrag. ` +
+      `Pro Auftrag sind bis zu ${grenze} Essen möglich. ` +
+      (n > grenze ? `Verkleinere die Auswahl auf ${grenze} Tage, damit alle in einen Auftrag passen.` : "Übernimm die Abwahl beim Schließen und öffne die Vorschau erneut.")));
+  }
+  if (kuerzen) {
+    const {tage, aktion, kinder} = kuerzen;
+    const namen = new Map(kinder.map((k) => [k.id, k.name]));
+    tabelle(el("table", {klasse: "vorschau-tabelle"}, el("tbody", {}, tage.map(({kind, datum}) =>
+      el("tr", {"data-tag": kind + "|" + datum},
+        el("td", {klasse: "v-kind"}, el("strong", {}, namen.get(kind))),
+        el("td", {klasse: "v-tag"}, datumKurz(datum)),
+        el("td", {klasse: "v-aktion"}, "Noch nicht geprüft"),
+        el("td", {klasse: "v-preis"}))))), aktion);
+  }
   const abTitel = ab && be && abschnitt("abbestellen", "abbestellen");
   if (ab) tabelle(vorschauTabelle(ab.v, "abbestellen", ab.trotz), "abbestellen");
   const beTitel = be?.v && (ab || be.lesen.length) && abschnitt(ab ? "bestellen" : "sicher");
@@ -1310,7 +1329,7 @@ function vorschauFenster(ab, be, hinweis = null) {
       return senden(teil.v, teil.v.aktion, teil.tage, teil.gewaehlt, ok, teil.trotz);
     };
   }
-  anzeigen(ab, be);
+  if (kuerzen) grenzeAnzeigen(); else anzeigen(ab, be);
   f.scrollTop = 0;
 }
 
@@ -1495,7 +1514,11 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
     .map((t) => { const m = aktion === "bestellen" ? (fest ? fest.menue : zustand.menueTag)[t.kind + "|" + t.datum] : null; return m ? {...t, menue: m} : t; });  // Menü je Tag nur beim Bestellen und nur, wenn gewählt
   // Ungelesene Tage (nur beim Bestellen): Der Dienst kennt ihren Stand nicht, sie gehen nie in die Vorschau des Dienstes, sondern werden erst gelesen.
   const lesen = lesenOk && aktion === "bestellen" ? auswahlTage(fest).filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === "unbekannt" && ungelesenLesbar(t.kind + "|" + t.datum)) : [];
-  if (tage.length + lesen.length > MAX_TAGE_AUFTRAG) { zuVieleTage(tage.length + lesen.length); return null; }
+  function verkleinern(maxEssen) {
+    vorschauFenster(null, null, null, {tage: [...tage, ...lesen], aktion, kinder: aktuell.daten.kinder, maxEssen});
+    return null;
+  }
+  if (tage.length + lesen.length > MAX_TAGE_AUFTRAG) return verkleinern(zustand.status.max_essen);
   if (!tage.length && lesen.length) return {v: null, tage, gewaehlt: [], trotz: [], lesen, kinder: aktuell.daten.kinder};
   if (!tage.length) {
     if (leerOk) return {leer: true};
@@ -1512,6 +1535,7 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
     return null;
   }
   if (verfallen()) return null;
+  if (r.status === 400 && r.daten.max_essen) return verkleinern(r.daten.max_essen);
   if (!r.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, r.daten.fehler)); return null; }
   const v = r.daten;
   const gewaehlt = v.kinder.flatMap((k) => k.tage.filter((t) => t.art === aktion).map((t) => ({kind: k.kind, datum: t.datum, preis_cent: t.preis_cent, ...(t.menue ? {menue: t.menue} : {})})));  // menue: das Menü, das die Vorschau gezeigt hat
@@ -1562,7 +1586,6 @@ async function lesenDannBestellen(erst, knopf, status) {
   const marke = zustand.dialogNr;
   const verfallen = () => zustand.dialogNr !== marke || !$("#fenster").open;
   const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
-  const urspruenglich = knopf.textContent;
   const melden = (text, schlecht = true) => { status.hidden = false; status.className = "meldung" + (schlecht ? " schlecht" : ""); status.textContent = text; status.scrollIntoView({block: "nearest"}); };
   const aufgeben = (text) => { melden(text + " Es wurde nichts gesendet."); knopf.disabled = true; knopf.textContent = "Nichts gesendet"; };
   status.closest(".v-liste").querySelectorAll("input").forEach((b) => b.disabled = true);
@@ -1575,7 +1598,11 @@ async function lesenDannBestellen(erst, knopf, status) {
   let abruf = null;
   try {
     const r = await api("POST", "abruf", {datum, wochen});
-    if (!r.ok) { melden(r.daten.fehler + " Es wurde nichts gesendet."); knopf.disabled = false; knopf.textContent = urspruenglich; return; }  // z. B. „Bitte in 20 Sekunden erneut versuchen“: erneut bestätigen ist erlaubt
+    if (!r.ok) {
+      // Die erste Bestätigung hat Abwahlen bereits übernommen. Nur den verbleibenden Stand erneut anbieten.
+      if (!verfallen()) vorschauFenster(null, erst, el("p", {klasse: "meldung schlecht"}, r.daten.fehler + " Es wurde nichts gesendet."));
+      return;
+    }
     const nr = r.daten.nr;
     let fehler = 0;
     for (let i = 0; i < 400; i += 1) {  // höchstens etwa zehn Minuten
