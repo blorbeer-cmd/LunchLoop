@@ -10,8 +10,9 @@ Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 ## So soll es funktionieren
 
 1. LunchLoop auf dem eigenen Windows-PC installieren.
-2. Je Kind die MensaMax-Zugangsdaten eingeben (Projekt, Einrichtung, Benutzer, Kennwort).
-3. Kinder und Tage wählen, Vorschau prüfen, bestellen. LunchLoop liest danach bei Mensahaus nach
+2. Unter **Einstellungen → Kinder** je Kind die MensaMax-Zugangsdaten eingeben (Projekt, Einrichtung, Benutzer, Kennwort).
+3. Unter **Einstellungen → Fristen** bei Bedarf die Bestell- und Abbestellfristen der Einrichtung eintragen.
+4. Kinder und Tage wählen, Vorschau prüfen, bestellen. LunchLoop liest danach bei Mensahaus nach
    und zeigt je Kind und Tag, ob die Bestellung angekommen ist.
 
 **Neu bei „Bestellen und abbestellen“** – Das Menü zeigt die Änderung des Guthabens insgesamt und
