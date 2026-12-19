@@ -1181,7 +1181,7 @@ class Oberflaeche(unittest.TestCase):
         pfeil.click()
         seite.locator("#modus-abbestellen").click()
         self.assertEqual(haupt.get_attribute("aria-label"), "1 bestellte abbestellen · +3,80 € …")
-        self.assertEqual(haupt.locator(".kurz").text_content(), "1 abbestellen · +3,80 € …")
+        self.assertEqual(haupt.locator(".kurz").text_content(), "1 abbestellen\n+3,80 € …")
 
     def test_menue_des_pfeils_bedienbar_mit_tastatur_und_schliesst_wieder(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
