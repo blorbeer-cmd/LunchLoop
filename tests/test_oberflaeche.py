@@ -3503,6 +3503,30 @@ class Oberflaeche(unittest.TestCase):
         expect(zaehlung).to_have_text("· Stand unbekannt")  # nie alte Zahlen ohne gültigen Stand
         self.assertNotIn("offen", zaehlung.text_content())
 
+    def test_gemischten_zeitraum_verkleinern_behaelt_die_andere_aktion(self):
+        self.kinder_anlegen()
+        ausnahme = ("anna", MONTAG)
+        alle = {(kind, MONTAG + timedelta(days=7 * w + t)) for kind in ("anna", "ben") for w in range(8) for t in range(5)}
+        for aktion in ("bestellen", "abbestellen"):
+            with self.subTest(aktion=aktion):
+                self.anbieter.bestellt = {ausnahme} if aktion == "bestellen" else alle - {ausnahme}
+                abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(8)])
+                seite = self.seite("pc")
+                seite.get_by_role("radio", name="8 Wochen", exact=True).check()
+                expect(seite.locator("tr.wochenzeile")).to_have_count(8)
+                self.aktion_waehlen(seite, "beides")
+                seite.locator("#aktion").click()
+                andere = "Abbestellen" if aktion == "bestellen" else "Bestellen"
+                expect(seite.locator("#fenster")).to_contain_text(f"Zum {andere} bleibt 1 Tag ausgewählt.")
+                seite.get_by_role("checkbox", name=f"KW 50 · {aktion}").uncheck()
+                seite.get_by_role("button", name="Schließen", exact=True).click()
+                expect(seite.locator("#abwahl-frage")).to_contain_text("9 Tage wirklich abwählen?")
+                seite.get_by_role("button", name="Abwahl übernehmen").click()
+                erwartet = {f"{kind}|{tag}" for kind, tag in alle if tag >= MONTAG + timedelta(days=7)} | {"anna|2026-12-07"}
+                self.assertEqual(set(seite.evaluate("[...zustand.auswahl]")), erwartet)
+                self.assertEqual(seite.evaluate("zustand.aktionEff"), "beides")
+                self.assertFalse(self.anbieter.gesendet)
+
     def test_ausserhalb_mehr_als_200_tage_ueber_wochen_verkleinern(self):
         self.kinder_anlegen()
         for kind in ("caro", "dani"):
@@ -3512,6 +3536,12 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.get_by_role("radio", name="12 Wochen", exact=True).check()
         seite.locator("tr.wochenzeile").first.wait_for()
+        seite.locator("#aktion").click()  # alle offenen ohne manuelle Häkchen
+        expect(seite.locator("dialog[open] .v-abwahl")).to_have_count(240)
+        expect(seite.locator("#bestaetigen")).to_have_count(0)
+        seite.get_by_role("button", name="Schließen", exact=True).click()
+        expect(seite.locator("dialog[open]")).to_have_count(0)
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         self.offene_waehlen(seite)
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 240)
         seite.get_by_role("radio", name="1 Woche", exact=True).check()
@@ -3549,8 +3579,13 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name="Schließen", exact=True).click()
         self.auswahl_aufheben(seite)
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")
-        seite.evaluate("""() => { wochenTage = (status) => Array.from({length: 201}, (_, i) => ({kind: zustand.kinder[0], schluessel: "anna|" + isoPlus("2027-01-01", i)})); }""")
+        seite.evaluate("""() => { wochenTage = (status) => status !== "nicht_bestellt" ? [] : Array.from({length: 201}, (_, i) => {
+            const schluessel = "anna|" + isoPlus("2027-01-01", i);
+            zustand.preise[schluessel] = {preis: 380, status};
+            return {kind: zustand.kinder[0], schluessel};
+        }); }""")
         seite.locator("#aktion").click()  # ohne Auswahl: auch der automatische Weg wählt nichts über der Grenze
+        expect(seite.locator("dialog[open] .v-abwahl")).to_have_count(201)
         expect(seite.locator("dialog[open]")).to_contain_text("höchstens 200 je Auftrag")
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
         self.assertEqual(anfragen, [])
