@@ -940,6 +940,29 @@ async function statusZeilenAktualisieren() {
 function sammelnSperren(sperren) {
   for (const k of document.querySelectorAll("#wochenkarte input.gruppenkasten")) k.disabled = sperren;
 }
+// Flexbox bricht die Aktionen um, sobald der tatsächliche Text samt Abständen zu breit ist.
+// Zuerst nur den Knopf kürzen, erst danach die Zahlen je Kind unter die Anzahl setzen.
+function auswahlAnpassen() {
+  const leiste = document.querySelector(".auswahlleiste");
+  if (!leiste) return;
+  leiste.classList.remove("platz-knapp", "zweizeilig");
+  if (matchMedia("(max-width: 560px)").matches) return;  // eigene Knopfzeile am Handy
+  const text = leiste.querySelector(".auswahl-text");
+  const knoepfe = leiste.querySelector(".auswahl-knoepfe");
+  const umgebrochen = () => knoepfe.getBoundingClientRect().top >= text.getBoundingClientRect().bottom;
+  if (umgebrochen()) {
+    leiste.classList.add("platz-knapp");
+    // Bei gemischter Auswahl auch Platz für „abbestellen“ prüfen, damit ein Wechsel die Tabelle nicht verschiebt.
+    const kurz = knoepfe.querySelector(".kurz");
+    const beschriftung = kurz.textContent;
+    if (kurz.dataset.reserve) kurz.textContent = kurz.dataset.reserve;
+    const zweiteZeile = umgebrochen();
+    kurz.textContent = beschriftung;
+    if (zweiteZeile) leiste.classList.add("zweizeilig");
+  }
+}
+window.addEventListener("resize", auswahlAnpassen);
+
 function auswahlAktualisieren() {
   const z = $("#auswahlzahl");
   if (!z) return;
@@ -954,6 +977,7 @@ function auswahlAktualisieren() {
     const offen = $("#fenster");
     if (offen.open && offen.querySelector(".v-liste")) fensterOeffnen("Stand unbekannt", el("p", {klasse: "meldung schlecht"}, "Die Vorschau ist nicht mehr aktuell. Bitte erneut laden."));
     sammelnSperren(true);
+    auswahlAnpassen();
     return;
   }
   sammelnSperren(false);
@@ -1015,6 +1039,7 @@ function auswahlAktualisieren() {
     beides: [`${nb} bestellen · ${na} abbestellen${preisText} …`, `${nb} + ${na} …`, nb && na],
   }[modus];
   haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
+  haupt.querySelector(".kurz").dataset.reserve = na && (nb + nl) ? `${na} abbestellen …` : "";
   haupt.disabled = !anzahl;
   const lesenText = nl ? (nb ? `${nb} bestellen und ${nl} nach dem Lesen bestellen` : `${nl} nach dem Lesen bestellen`) : "";  // für den Vorleser: die Zahlen „9 + 10“ allein sagen das nicht
   haupt.setAttribute("aria-label", modus === "bestellen" && nl ? `${lesenText} …` : lang);
@@ -1056,6 +1081,7 @@ function auswahlAktualisieren() {
     alt.setAttribute("aria-label", neu.getAttribute("aria-label"));
   }
   else platz.replaceChildren(...(neu ? [neu] : []));
+  auswahlAnpassen();
 }
 
 function ausserhalbEintraege() {
@@ -1704,6 +1730,15 @@ function ergebnisZeigen(e, zweiter = null, hinweis = null, zusatz = []) {
 }
 
 /* --- Kinder und Einrichtung --------------------------------------------------------------------------------------- */
+function einstellungenKopf(aktiv) {
+  function reiter(name, text) {
+    return el("a", {href: "#/" + name, "aria-current": aktiv === name ? "page" : null}, text);
+  }
+  return [el("h1", {}, "Einstellungen"),
+    el("nav", {klasse: "einstellungsmenue", "aria-label": "Einstellungen"},
+      reiter("info", "Fristen"), reiter("kinder", "Kinder"), reiter("mensamax", "MensaMax Infos"))];
+}
+
 async function ansichtKinder(ziel) {
   const r = await api("GET", "kinder");
   const kinder = r.ok ? r.daten.kinder : [];
@@ -1720,7 +1755,7 @@ async function ansichtKinder(ziel) {
     el("div", {klasse: "zeile"},
       el("button", {klasse: "knopf", type: "button", onclick: () => kindFormular(k)}, "Ändern"),
       el("button", {klasse: "knopf gefahr", type: "button", onclick: () => kindEntfernen(k)}, "Entfernen"))));
-  ziel.replaceChildren(el("div", {klasse: "zeile getrennt"}, el("h1", {}, "Kinder und MensaMax-Konten"),
+  ziel.replaceChildren(...einstellungenKopf("kinder"), el("div", {klasse: "zeile getrennt"}, el("h2", {}, "Kinder und MensaMax-Konten"),
     el("button", {klasse: "knopf haupt", type: "button", id: "kind-neu", onclick: () => kindFormular(null)}, "Kind hinzufügen")),
     ...(liste.length ? liste : hinweis));
 }
@@ -1975,11 +2010,11 @@ async function ansichtMeldungen(ziel) {
 }
 
 /* --- MensaMax und Fristen ---------------------------------------------------------------------------------------- */
-async function ansichtInfo(ziel) {
+async function ansichtFristen(ziel) {
   const r = await api("GET", "einstellungen");
   if (!r.ok) {
-    ziel.replaceChildren(el("h1", {}, "MensaMax & Fristen"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
-      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtInfo(ziel)}, "Erneut laden"));
+    ziel.replaceChildren(...einstellungenKopf("info"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
+      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtFristen(ziel)}, "Erneut laden"));
     return;
   }
   const felder = {};
@@ -2008,7 +2043,11 @@ async function ansichtInfo(ziel) {
   }}, el("h2", {}, "Bestellfristen"),
     el("p", {}, "Trage die Fristen deiner Einrichtung ein. Sie gelten für alle Kinder und auch für die Automatik. Tage und Uhrzeit jeweils gemeinsam angeben; leer lassen, wenn keine Frist bekannt ist. Maßgeblich sind die Regeln in MensaMax."),
     ...zeilen, meldung, speichern);
-  ziel.replaceChildren(el("h1", {}, "MensaMax & Fristen"), formular,
+  ziel.replaceChildren(...einstellungenKopf("info"), formular);
+}
+
+function ansichtMensaMaxInfos(ziel) {
+  ziel.replaceChildren(...einstellungenKopf("mensamax"),
     el("section", {klasse: "karte"}, el("h2", {}, "Bestellen in MensaMax"),
       el("p", {}, el("a", {href: "https://mensahaus.de/mensamax/index.aspx", target: "_blank", rel: "noopener noreferrer"}, "MensaMax öffnen")),
       el("p", {}, "Nach der Anmeldung kannst du eine Dauerbestellung in MensaMax unter Meine Daten → Meine Benutzerdaten → Dauerbestellung aufgeben. Dort sind auch Bestellungen mehr als 12 Wochen im Voraus möglich; LunchLoop kann derzeit höchstens 12 Wochen im Voraus buchen."),
@@ -2019,7 +2058,7 @@ async function ansichtInfo(ziel) {
 }
 
 /* --- Ansichten ---------------------------------------------------------------------------------------------------- */
-const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtInfo, meldungen: ansichtMeldungen};
+const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtFristen, mensamax: ansichtMensaMaxInfos, meldungen: ansichtMeldungen};
 
 let ladekette = Promise.resolve();
 function neuLaden() {
@@ -2032,8 +2071,9 @@ async function neuLadenEinmal() {
   if (zustand.beendet) return;  // z. B. „Zurück“ nach dem Beenden: kein Verbindungsfehler, der Hinweis bleibt stehen
   const name = (location.hash.replace("#/", "") || "").split("/")[0];
   const ansicht = ANSICHTEN[name] ? name : (zustand.status && zustand.status.kinder.length ? "woche" : "kinder");
+  const bereich = ["kinder", "mensamax"].includes(ansicht) ? "info" : ansicht;
   for (const a of document.querySelectorAll(".navigation a")) {
-    a.dataset.ansicht === ansicht ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+    a.dataset.ansicht === bereich ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
   await ANSICHTEN[ansicht]($("#inhalt"));
 }

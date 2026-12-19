@@ -14,8 +14,9 @@ Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand si
 ## So soll es funktionieren
 
 1. LunchLoop auf dem eigenen Windows-PC installieren.
-2. Je Kind die MensaMax-Zugangsdaten eingeben (Projekt, Einrichtung, Benutzer, Kennwort).
-3. Kinder und Tage wählen, Vorschau prüfen, bestellen. LunchLoop liest danach bei Mensahaus nach
+2. Unter **Einstellungen → Kinder** je Kind die MensaMax-Zugangsdaten eingeben (Projekt, Einrichtung, Benutzer, Kennwort).
+3. Unter **Einstellungen → Fristen** bei Bedarf die Bestell- und Abbestellfristen der Einrichtung eintragen.
+4. Kinder und Tage wählen, Vorschau prüfen, bestellen. LunchLoop liest danach bei Mensahaus nach
    und zeigt je Kind und Tag, ob die Bestellung angekommen ist.
 
 Reicht das zuletzt abgerufene Guthaben nicht für die Auswahl, warnt die Bestellvorschau je Kind
