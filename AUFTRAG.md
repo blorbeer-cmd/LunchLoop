@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Guthaben in der Bestellvorschau
+# Aktueller Auftrag: Gemeinsame Bestellvorschau
+
+**Auftrag vom 19.12.2026:** Die Bestellaktion und „außerhalb“ öffnen dieselbe Vorschau.
+Bestätigen und Abbrechen bleiben oben sichtbar. Tage lassen sich direkt abwählen.
+Ein Klick neben ein Dialogfenster schließt es.
+
+## Früherer Auftrag: Guthaben in der Bestellvorschau
 
 **Auftrag vom 18.12.2026:** Vor der Bestellung je Kind warnen, wenn das zuletzt abgerufene
 Guthaben für die Auswahl nicht ausreicht. Die Vorschau schätzt anhand der ausgewählten Essen in

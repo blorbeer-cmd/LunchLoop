@@ -952,7 +952,7 @@ function auswahlAktualisieren() {
     $("#aktion-menue").disabled = true;
     aktionsMenueSchliessen();
     const offen = $("#fenster");
-    if (offen.open && offen.dataset.art === "ausserhalb") { if (ausserhalbEintraege().length) ausserhalbAktualisieren(offen); else offen.close(); }  // das Fenster „außerhalb der Ansicht“ nennt dann auch keine alten Aktionen mehr
+    if (offen.open && offen.querySelector(".v-liste")) fensterOeffnen("Stand unbekannt", el("p", {klasse: "meldung schlecht"}, "Die Vorschau ist nicht mehr aktuell. Bitte erneut laden."));
     sammelnSperren(true);
     return;
   }
@@ -1056,14 +1056,8 @@ function auswahlAktualisieren() {
     alt.setAttribute("aria-label", neu.getAttribute("aria-label"));
   }
   else platz.replaceChildren(...(neu ? [neu] : []));
-  const fenster = $("#fenster");
-  if (fenster.open && fenster.dataset.art === "ausserhalb") {  // das Fenster „außerhalb der Ansicht“ folgt der Auswahl; ohne Rest schließt es
-    if (neu) ausserhalbAktualisieren(fenster); else fenster.close();
-  }
 }
 
-/* Gewählte Tage, die die Tafel gerade nicht zeigt (anderer Zeitraum oder ausgeblendeter Wochentag): in der Leiste nur ein kleiner Hinweis, die Liste
-   steht in einem eigenen Fenster, nach Wochen geordnet, mit Abwählen je Tag und je Woche. */
 function ausserhalbEintraege() {
   const sichtbar = new Set([...document.querySelectorAll("#wochenkarte [data-zeile]")].map((z) => z.dataset.zeile));
   return [...zustand.auswahl].filter((s) => !sichtbar.has(s)).sort((a, b) => a.split("|")[1].localeCompare(b.split("|")[1]) || a.localeCompare(b));
@@ -1071,67 +1065,70 @@ function ausserhalbEintraege() {
 function auswahlHinweis(kinder) {
   const n = ausserhalbEintraege().length;
   if (!n) return null;
-  return el("button", {klasse: "chip-knopf", type: "button", id: "auswahlliste", "aria-haspopup": "dialog", title: "Gewählte Tage außerhalb der Ansicht anzeigen",
-    "aria-label": `${n} gewählte ${n === 1 ? "Tag" : "Tage"} nicht in der Ansicht, anzeigen`, onclick: ausserhalbZeigen}, symbol("ausserhalb"), `${n} außerhalb`);
+  return el("button", {klasse: "chip-knopf", type: "button", id: "auswahlliste", "aria-haspopup": "dialog", title: "Vorschau mit allen gewählten Tagen öffnen",
+    "aria-label": `${n} gewählte ${n === 1 ? "Tag" : "Tage"} nicht in der Ansicht, anzeigen`, onclick: () => aktionStarten(zustand.aktionEff)}, symbol("ausserhalb"), `${n} außerhalb`);
 }
-/* Inhalt des Fensters „Gewählt, nicht in der Ansicht“: Titel, Liste nach Wochen und die Knöpfe unten. */
-function ausserhalbInhalt() {
-  const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
-  const eintraege = ausserhalbEintraege();
-  const je = new Map();
-  for (const schluessel of eintraege) { const m = montagVon(schluessel.split("|")[1]); je.set(m, [...(je.get(m) || []), schluessel]); }
-  const abwaehlen = (liste) => { for (const x of liste) zustand.auswahl.delete(x); auswahlAktualisieren(); };
-  // Was mit dem Tag geschieht: bestellt wird ein Tag ohne Bestellung, abbestellt ein bestellter; ohne gültigen Stand bleibt es offen.
-  const aktion = (schluessel) => zustand.unbekannt ? "Stand unbekannt" : ({nicht_bestellt: "bestellen", bestellt: "abbestellen"})[(zustand.preise[schluessel] || {}).status]
-    || ((zustand.preise[schluessel] || {}).status === "unbekannt" && ungelesenLesbar(schluessel) ? "lesen und bestellen" : "Stand unbekannt");  // nach einem Abruffehler gelten die alten Status nicht mehr
-  const zaehlen = (liste) => {
-    const b = liste.filter((x) => aktion(x) === "bestellen").length, a = liste.filter((x) => aktion(x) === "abbestellen").length, l = liste.filter((x) => aktion(x) === "lesen und bestellen").length;
-    return [b ? `${b} bestellen` : null, l ? `${l} lesen und bestellen` : null, a ? `${a} abbestellen` : null].filter(Boolean).join(" · ");
-  };
-  const wochen = [...je].map(([m, liste]) => el("section", {klasse: "ausserhalb-woche"},
-    el("div", {klasse: "zeile getrennt"}, el("div", {klasse: "woche-titel"}, el("strong", {}, `KW ${kalenderwoche(m)} · ${datumKnapp(m)}–${datumKnapp(isoPlus(m, 4))}`), el("span", {klasse: "muted small"}, zaehlen(liste))),
-      el("button", {klasse: "knopf", type: "button", "aria-label": `KW ${kalenderwoche(m)}: ${liste.length} Tage abwählen`, onclick: () => abwaehlen(liste)}, `Woche abwählen (${liste.length})`)),
-    el("div", {klasse: "chips"}, liste.map((schluessel) => {
-      const [kind, datum] = schluessel.split("|");
-      const was = aktion(schluessel);
-      return el("button", {klasse: `chip tag-chip ${was === "bestellen" ? "zum-bestellen" : was === "abbestellen" ? "zum-abbestellen" : ""}`, type: "button", "aria-label": `${namen[kind] || kind} ${datumKurz(datum)} abwählen (${was})`, onclick: () => abwaehlen([schluessel])},
-        `${namen[kind] || kind} ${datumKurz(datum)}`, el("span", {klasse: "chip-aktion"}, was), symbol("schliessen"));
-    }))));
-  return {
-    titel: `Gewählt, nicht in der Ansicht (${eintraege.length})`,
-    teile: [el("p", {klasse: "muted ausserhalb-summe"}, zaehlen(eintraege) || "Stand unbekannt"), el("div", {klasse: "ausserhalb"}, wochen),
-      el("div", {klasse: "zeile"}, el("button", {klasse: "knopf", type: "button", onclick: () => abwaehlen(eintraege)}, `Alle ${eintraege.length} abwählen`),
-        el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"))],
-  };
-}
-function ausserhalbZeigen() {
-  const inhalt = ausserhalbInhalt();
-  const f = fensterOeffnen(inhalt.titel, ...inhalt.teile);
-  f.dataset.art = "ausserhalb";
-  f.addEventListener("close", () => {
-    delete f.dataset.art;
-    // Der Fokus kehrt zum Hinweis in der Leiste zurück (er bleibt beim Abwählen bestehen); ist er weg, zum nächsten sinnvollen Knopf.
-    const ziel = $("#auswahlliste") || $("#wochenkarte input.gruppenkasten");
-    if (ziel && (!document.activeElement || document.activeElement === document.body)) ziel.focus();
-  }, {once: true});
-}
-/* Beim Abwählen wird das offene Fenster gezielt aktualisiert: die Scrollposition bleibt, und der Fokus wandert zum Eintrag, der an die Stelle des
-   entfernten gerückt ist (sonst fiele er auf die Seite zurück und die Tastaturbedienung finge von vorn an). */
-function ausserhalbAktualisieren(f) {
-  const vorher = [...f.querySelectorAll("button")], stelle = vorher.indexOf(document.activeElement), oben = f.scrollTop;
-  const liste = f.querySelector(".ausserhalb"), listeOben = liste ? liste.scrollTop : 0;  // die Liste scrollt bei vielen Tagen selbst
-  const inhalt = ausserhalbInhalt();
-  f.querySelector("#fenster-titel").textContent = inhalt.titel;
-  for (const knoten of [...f.children].filter((k) => !k.classList.contains("kopf"))) knoten.remove();
-  f.append(...inhalt.teile);
-  f.scrollTop = oben;
-  const neueListe = f.querySelector(".ausserhalb");
-  if (neueListe) neueListe.scrollTop = listeOben;
-  if (stelle >= 0) {  // Fokus auf den nachgerückten Eintrag, ohne die Position zu verschieben, solange er sichtbar bleibt
-    const jetzt = [...f.querySelectorAll("button")], ziel = jetzt[Math.min(stelle, jetzt.length - 1)];
-    ziel.focus({preventScroll: true});
-    ziel.scrollIntoView({block: "nearest"});
+/* Nach der Abwahl prüft der Dienst Preise, Fristen und Guthaben neu. Die alte Bestätigung ist sofort gesperrt. */
+async function vorschauAbwaehlen(tage, aktion) {
+  const f = $("#fenster"), liste = f.querySelector(".v-liste");
+  if (liste.inert) return;
+  const oben = liste.scrollTop, stelle = [...liste.querySelectorAll("button")].indexOf(document.activeElement);
+  for (const s of tage) zustand.auswahl.delete(s);
+  auswahlAktualisieren();
+  if (![...liste.querySelectorAll("tr[data-tag]")].some((z) => zustand.auswahl.has(z.dataset.tag))) {
+    f.close();  // nie automatisch zur Gegenaktion oder zur ganzen Woche wechseln
+    return;
   }
+  $("#bestaetigen").disabled = true;
+  $("#bestaetigen").textContent = "Vorschau wird aktualisiert …";
+  liste.inert = true;
+  if (aktion === "beides") await vorschauBeides();
+  else await vorschau(aktion, !!liste.querySelector("#lesen-tabelle"));  // keine zuvor ausgeschlossenen ungelesenen Tage hinzunehmen
+  const neu = f.querySelector(".v-liste");
+  if (!f.open || !neu || neu === liste) return;
+  neu.scrollTop = oben;
+  const knoepfe = [...neu.querySelectorAll("button")];
+  const ziel = knoepfe[Math.min(stelle, knoepfe.length - 1)];
+  if (ziel) { ziel.focus({preventScroll: true}); ziel.scrollIntoView({block: "nearest"}); }
+}
+
+function vorschauFenster(titel, aktion, ok, ...teile) {
+  const aussen = new Set(ausserhalbEintraege());
+  const liste = el("div", {klasse: "v-liste"}, ...teile);
+  const aktiv = new Set([...liste.querySelectorAll("tr[data-tag]")].map((z) => z.dataset.tag));
+  const weitere = [...aussen].filter((s) => !aktiv.has(s));
+  const entfernen = (tage, text, label, klasse = "textknopf") => el("button", {type: "button", klasse, "aria-label": label,
+    onclick: () => vorschauAbwaehlen(tage, aktion)}, text);
+  if (aussen.size) liste.prepend(entfernen([...aussen], `Alle ${aussen.size} außerhalb abwählen`));
+  if (weitere.length) {
+    const namen = Object.fromEntries(zustand.kinder.map((k) => [k.id, k.name]));
+    liste.append(el("h3", {klasse: "vorschau-teil"}, "Außerhalb · bei dieser Aktion unverändert"),
+      ...weitere.map((s) => {
+        const [id, datum] = s.split("|");
+        const stand = ({bestellt: "bestellt", nicht_bestellt: "nicht bestellt"})[zustand.preise[s]?.status] || "Stand unbekannt";
+        return el("div", {}, entfernen([s], `${namen[id]} ${datumKurz(datum)} · ${stand} · abwählen`));
+      }));
+  }
+  for (const tbody of liste.querySelectorAll("tbody")) {
+    const wochen = new Map();
+    for (const z of [...tbody.rows]) {
+      const s = z.dataset.tag, datum = s.split("|")[1], m = montagVon(datum);
+      if (!wochen.has(m)) wochen.set(m, []);
+      wochen.get(m).push(z);
+      const name = z.querySelector("strong").textContent;
+      if (aussen.has(s)) z.querySelector(".v-tag").append(el("div", {klasse: "muted small"}, "außerhalb"));
+      z.querySelector(".v-preis").append(entfernen([s], "Abwählen", `${name} ${datumKurz(datum)} abwählen`, "textknopf v-abwahl"));
+    }
+    for (const m of [...wochen.keys()].sort()) {
+      const zeilen = wochen.get(m).sort((a, b) => a.dataset.tag.split("|")[1].localeCompare(b.dataset.tag.split("|")[1]));
+      const kw = "KW " + kalenderwoche(m);
+      const woche = entfernen(zeilen.map((z) => z.dataset.tag), `Woche abwählen (${zeilen.length})`, `${kw}: ${zeilen.length} Tage abwählen`);
+      tbody.append(el("tr", {klasse: "v-woche"}, el("th", {colSpan: 4}, el("div", {klasse: "v-gruppe"}, kw, woche))), ...zeilen);
+    }
+  }
+  const abbrechen = el("button", {klasse: "knopf", type: "button", id: liste.querySelector("#lesen-status") ? "lesen-abbrechen" : null, onclick: () => $("#fenster").close()}, "Abbrechen");
+  const f = fensterOeffnen(titel, el("div", {klasse: "zeile v-aktionen"}, ok, abbrechen), liste);
+  f.scrollTop = 0;
 }
 
 /* „Eigener Zeitraum“: Kalender mit zwei Monaten. Der erste Klick wählt den Beginn, der zweite das Ende. Das Ende liegt nie vor dem Beginn (ein früherer Tag
@@ -1292,7 +1289,8 @@ function menueDe(kindId) { const k = zustand.uebersicht && zustand.uebersicht.ki
    (nur mit leerOk: unter den gewählten Tagen ist für diese Aktion keiner) oder null, wenn ein Fenster mit dem Grund gezeigt wurde. */
 async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = null, fest = null} = {}) {
   const marke = zustand.dialogNr, adresse = location.hash;
-  const verfallen = () => zustand.dialogNr !== marke || location.hash !== adresse;  // inzwischen andere Ansicht oder anderes Fenster: Antwort nicht mehr zeigen
+  const offen = $("#fenster").open;
+  const verfallen = () => zustand.dialogNr !== marke || location.hash !== adresse || (offen && !$("#fenster").open);  // inzwischen andere Ansicht oder anderes Fenster: Antwort nicht mehr zeigen
   const aktuell = await api("GET", uebersichtPfad());
   if (verfallen()) return null;
   if (!aktuell.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, "Der aktuelle Stand konnte nicht geladen werden. Es wurde nichts gesendet. " + aktuell.daten.fehler)); return null; }
@@ -1336,7 +1334,7 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
 function lesenTabelle(lesen) {
   const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
   return el("table", {klasse: "vorschau-tabelle", id: "lesen-tabelle"}, el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Kind"), el("th", {scope: "col"}, "Tag"), el("th", {scope: "col"}, "Aktion"), el("th", {scope: "col", klasse: "v-preis"}, "Preis"))),
-    el("tbody", {}, lesen.map((t) => el("tr", {"data-lesen": t.kind + "|" + t.datum},
+    el("tbody", {}, lesen.map((t) => el("tr", {"data-tag": t.kind + "|" + t.datum, "data-lesen": t.kind + "|" + t.datum},
       el("td", {klasse: "v-kind"}, el("strong", {}, namen[t.kind] || t.kind)), el("td", {klasse: "v-tag"}, datumKurz(t.datum)),
       el("td", {klasse: "v-aktion"}, "Lesen und bestellen", el("span", {klasse: "muted small"}, "wird gelesen, bestellt nur wenn offen")),
       el("td", {klasse: "v-preis"}, "Preis nach dem Lesen")))));
@@ -1356,10 +1354,9 @@ function vorschauMitLesen(geladen) {
     title: "Zuerst liest LunchLoop MensaMax für die ungelesenen Tage. Gesendet wird danach nur, was als offen dasteht; ist etwas anders als hier gezeigt, kommt zuerst eine neue Vorschau.",
     onclick: () => lesenDannBestellen(geladen, ok, status)}, text);
   const hatSicher = v && v.kinder.some((k) => k.tage.length);
-  fensterOeffnen("Vorschau: bestellen", hinweis, ...(v ? vorschauHinweise(v, [], "bestellen", geladen.kinder) : []),
+  vorschauFenster("Vorschau: bestellen", "bestellen", ok, status, hinweis, ...(v ? vorschauHinweise(v, [], "bestellen", geladen.kinder) : []),
     hatSicher ? el("h3", {klasse: "vorschau-teil", id: "vorschau-sicher"}, `Sicher (${tage(sicher)})`) : null, hatSicher ? vorschauTabelle(v, "bestellen", []) : null,
-    hatSicher ? el("h3", {klasse: "vorschau-teil", id: "vorschau-lesen"}, `Erst lesen, dann bestellen (${tage(n)})`) : null, lesenTabelle(lesen), status,
-    el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", id: "lesen-abbrechen", onclick: () => $("#fenster").close()}, "Abbrechen")));
+    hatSicher ? el("h3", {klasse: "vorschau-teil", id: "vorschau-lesen"}, `Erst lesen, dann bestellen (${tage(n)})`) : null, lesenTabelle(lesen));
 }
 
 /* Der nachgeladene Stand eines Tages außerhalb des geladenen Fensters (zustand.preise) in der Form eines Tages der Übersicht. */
@@ -1395,9 +1392,11 @@ async function lesenDannBestellen(erst, knopf, status) {
   const verfallen = () => zustand.dialogNr !== marke || !$("#fenster").open;
   const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
   const urspruenglich = knopf.textContent;
-  const melden = (text, schlecht = true) => { status.hidden = false; status.className = "meldung" + (schlecht ? " schlecht" : ""); status.textContent = text; };
+  const melden = (text, schlecht = true) => { status.hidden = false; status.className = "meldung" + (schlecht ? " schlecht" : ""); status.textContent = text; status.scrollIntoView({block: "nearest"}); };
   const aufgeben = (text) => { melden(text + " Es wurde nichts gesendet."); knopf.disabled = true; knopf.textContent = "Nichts gesendet"; };
   if (abrufLaeuft()) { melden("Es läuft gerade ein MensaMax-Abruf. Bitte kurz warten und erneut bestätigen. Es wurde nichts gesendet."); return; }
+  const abwahl = status.closest(".v-liste").querySelectorAll("button");
+  abwahl.forEach((b) => b.disabled = true);
   knopf.disabled = true; knopf.textContent = "MensaMax wird gelesen …";
   melden("MensaMax wird gelesen …", false);
   const montage = erst.lesen.map((t) => montagVon(t.datum)).sort();
@@ -1407,7 +1406,7 @@ async function lesenDannBestellen(erst, knopf, status) {
   let abruf = null;
   try {
     const r = await api("POST", "abruf", {datum, wochen});
-    if (!r.ok) { melden(r.daten.fehler + " Es wurde nichts gesendet."); knopf.disabled = false; knopf.textContent = urspruenglich; return; }  // z. B. „Bitte in 20 Sekunden erneut versuchen“: erneut bestätigen ist erlaubt
+    if (!r.ok) { melden(r.daten.fehler + " Es wurde nichts gesendet."); abwahl.forEach((b) => b.disabled = false); knopf.disabled = false; knopf.textContent = urspruenglich; return; }  // z. B. „Bitte in 20 Sekunden erneut versuchen“: erneut bestätigen ist erlaubt
     const nr = r.daten.nr;
     let fehler = 0;
     for (let i = 0; i < 400; i += 1) {  // höchstens etwa zehn Minuten
@@ -1466,7 +1465,7 @@ async function lesenDannBestellen(erst, knopf, status) {
 function vorschauTabelle(v, aktion, trotz) {
   const zeilen = v.kinder.flatMap((k) => k.tage.map((t) => {
     const menue = t.menue || menueDe(k.kind);
-    return el("tr", {},
+    return el("tr", {"data-tag": k.kind + "|" + t.datum},
       el("td", {klasse: "v-kind"}, el("strong", {}, k.name),
         menue ? el("span", {klasse: "muted small", "data-vorschau-menue": k.kind}, menue) : null,
         t.gericht ? el("span", {klasse: "muted small", "data-vorschau-gericht": k.kind}, t.gericht) : null),
@@ -1487,8 +1486,8 @@ function vorschauHinweise(v, trotz, aktion, kinder) {
   return hinweise;
 }
 
-async function vorschau(aktion) {
-  const geladen = await vorschauLaden(aktion, {lesenOk: true});
+async function vorschau(aktion, lesenOk = true) {
+  const geladen = await vorschauLaden(aktion, {lesenOk});
   if (!geladen) return;
   if (geladen.lesen.length) { vorschauMitLesen(geladen); return; }
   vorschauZeigen(aktion, geladen);
@@ -1500,8 +1499,7 @@ function vorschauZeigen(aktion, geladen, hinweis = null) {
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: v.anzahl === 0 || Boolean(v.pause),
     title: "Gesendet wird nur, was hier mit „" + (aktion === "bestellen" ? "Bestellen" : "Abbestellen") + "“ steht. Danach liest LunchLoop MensaMax erneut.",
     onclick: () => senden(v, aktion, tage, gewaehlt, ok, trotz)}, `${v.anzahl} Essen ${trotz.length ? "trotzdem abbestellen" : verb} (${euro(v.summe_cent)})`);
-  fensterOeffnen(`Vorschau: ${verb}`, hinweis, ...vorschauHinweise(v, trotz, aktion, geladen.kinder), vorschauTabelle(v, aktion, trotz),
-    el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+  vorschauFenster(`Vorschau: ${verb}`, aktion, ok, hinweis, ...vorschauHinweise(v, trotz, aktion, geladen.kinder), vorschauTabelle(v, aktion, trotz));
 }
 
 /* Bestellen und Abbestellen in einem Zug: eine Vorschau mit beiden Teilen und einer Bestätigung. Gesendet wird danach nacheinander, erst das
@@ -1522,14 +1520,13 @@ async function vorschauBeides() {
     return;
   }
   if (ab.leer && be.leer) { fensterOeffnen("Nichts gewählt", el("p", {}, "Unter den gewählten Tagen ist keiner bestellt oder noch nicht bestellt.")); return; }
-  if (ab.leer || be.leer) { vorschau(ab.leer ? "bestellen" : "abbestellen"); return; }  // inzwischen ist nur noch eine der beiden Aktionen möglich: diese zeigen
+  if (ab.leer || be.leer) { return vorschauZeigen(ab.leer ? "bestellen" : "abbestellen", ab.leer ? be : ab); }  // inzwischen ist nur noch eine der beiden Aktionen möglich: diese zeigen
   const ok = el("button", {klasse: "knopf haupt", type: "button", id: "bestaetigen", disabled: ab.v.anzahl === 0 || be.v.anzahl === 0 || Boolean(ab.v.pause || be.v.pause),
     title: "Gesendet wird nur, was hier mit „Abbestellen“ oder „Bestellen“ steht: zuerst das Abbestellen, dann das Bestellen. Danach liest LunchLoop MensaMax erneut.",
     onclick: () => sendenBeides(ab, be, ok)}, `${be.v.anzahl} Essen bestellen und ${ab.v.anzahl} ${ab.trotz.length ? "trotzdem " : ""}abbestellen (${euro(be.v.summe_cent)})`);
-  fensterOeffnen("Vorschau: abbestellen und bestellen", ...vorschauHinweise(ab.v, ab.trotz, "abbestellen", ab.kinder), ...vorschauHinweise(be.v, [], "bestellen", be.kinder),
+  vorschauFenster("Vorschau: abbestellen und bestellen", "beides", ok, ...vorschauHinweise(ab.v, ab.trotz, "abbestellen", ab.kinder), ...vorschauHinweise(be.v, [], "bestellen", be.kinder),
     el("h3", {klasse: "vorschau-teil abbestellen", id: "vorschau-abbestellen"}, `Abbestellen (${ab.v.anzahl} ${ab.v.anzahl === 1 ? "Tag" : "Tage"})`), vorschauTabelle(ab.v, "abbestellen", ab.trotz),
-    el("h3", {klasse: "vorschau-teil", id: "vorschau-bestellen"}, `Bestellen (${be.v.anzahl} ${be.v.anzahl === 1 ? "Tag" : "Tage"})`), vorschauTabelle(be.v, "bestellen", []),
-    el("div", {klasse: "zeile"}, ok, el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+    el("h3", {klasse: "vorschau-teil", id: "vorschau-bestellen"}, `Bestellen (${be.v.anzahl} ${be.v.anzahl === 1 ? "Tag" : "Tage"})`), vorschauTabelle(be.v, "bestellen", []));
 }
 
 /* Die Vorschau ist eine Schätzung aus dem zuletzt abgerufenen Guthaben, keine Zusage von MensaMax. */
@@ -1609,6 +1606,7 @@ function auswahlAbziehen(gewaehlt) {
    wurde der Grund schon gezeigt und die Ansicht aufgefrischt: {ok: false}. Das Ergebnis zeigt der Aufrufer. */
 async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = zustand.dialogNr, stopp = null) {  // stopp: nur bei unklarem Ausgang gezeigt, nennt die dann ungesendete zweite Aktion
   knopf.disabled = true;
+  knopf.closest("dialog")?.querySelectorAll(".v-liste button").forEach((b) => b.disabled = true);
   knopf.textContent = "Wird gesendet …";
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const ctx = {marke, id};  // das Fenster, aus dem bestätigt wurde: nur dort darf das Ergebnis sofort erscheinen, sonst als Hinweis
