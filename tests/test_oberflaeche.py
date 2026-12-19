@@ -1180,8 +1180,8 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(self.anbieter.gesendet, [])  # eine Wahl im Menü sendet nie etwas
         pfeil.click()
         seite.locator("#modus-abbestellen").click()
-        self.assertEqual(haupt.get_attribute("aria-label"), "1 bestellte abbestellen …")
-        self.assertEqual(haupt.locator(".kurz").text_content(), "1 abbestellen …")
+        self.assertEqual(haupt.get_attribute("aria-label"), "1 bestellte abbestellen · +3,80 € …")
+        self.assertEqual(haupt.locator(".kurz").text_content(), "1 abbestellen · +3,80 € …")
 
     def test_menue_des_pfeils_bedienbar_mit_tastatur_und_schliesst_wieder(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
@@ -1230,6 +1230,41 @@ class Oberflaeche(unittest.TestCase):
         expect(haupt).to_be_disabled()  # nichts mehr offen, und der Knopf wechselt nicht still auf Abbestellen
         self.assertFalse(seite.locator("#modus-abbestellen").is_disabled())
 
+    def test_beides_verrechnet_abbestellungen_nur_im_eigenen_konto(self):
+        self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
+        self.kinder_anlegen()
+        konten = self.dienst.speicher.mensamax_kennzeichen()
+        with self.dienst.speicher._verbindung() as db:
+            for kind in ("anna", "ben"):
+                db.execute("INSERT INTO abruf_guthaben VALUES (?, ?, ?, ?)",
+                           (kind, (JETZT + timedelta(seconds=1)).isoformat(), 0, konten[kind]))
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                seite.emulate_media(color_scheme="dark" if breite == "handy" else "light")
+                for tag in ("anna|2026-12-07", "anna|2026-12-08", "anna|2026-12-09", "ben|2026-12-07"):
+                    seite.locator(f'[id="w-{tag}"]').check()
+                seite.locator("#aktion-menue").click()
+                beides = seite.locator("#modus-beides")
+                expect(beides).to_contain_text("2 + 2 Tage · 0,00 €")
+                expect(beides).to_contain_text("Anna +3,80 € · Ben -3,80 €")
+                self.kein_seitwaerts_scrollen(seite)
+                beides.click()
+                expect(seite.locator(".aufgaben")).not_to_contain_text("Guthaben von Anna")
+                expect(seite.locator(".aufgaben")).to_contain_text("Guthaben von Ben")
+                for saldo in ("0,00 €", "+3,80 €"):
+                    expect(seite.locator("#aktion")).to_contain_text("· " + saldo)
+                    seite.locator("#aktion").click()
+                    expect(seite.locator("#bestaetigen")).to_contain_text("(" + saldo + ")")
+                    expect(seite.locator('[data-konto="anna"]')).to_contain_text("danach ca. 3,80 €")
+                    self.assertEqual(seite.locator('[data-guthaben-warnung="anna"]').count(), 0)
+                    if saldo == "0,00 €":
+                        expect(seite.locator('[data-guthaben-warnung="ben"]')).to_be_visible()
+                    self.kein_seitwaerts_scrollen(seite)
+                    seite.get_by_role("button", name="Abbrechen").click()
+                    seite.locator('[id="w-ben|2026-12-07"]').uncheck()
+                self.assertEqual(self.anbieter.gesendet, [])
+
     def test_bestellen_und_abbestellen_in_einem_zug_mit_einer_vorschau(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
@@ -1249,6 +1284,9 @@ class Oberflaeche(unittest.TestCase):
         fenster.get_by_role("heading", name="Ergebnis").wait_for()
         expect(fenster.locator("h3").nth(0)).to_have_text("Abbestellen")
         expect(fenster.locator("h3").nth(1)).to_have_text("Bestellen")
+        expect(fenster).to_contain_text("Guthabenänderung aus bestätigten Essen: 0,00 €")
+        expect(fenster).to_contain_text("Anna +3,80 €")
+        expect(fenster).to_contain_text("Ben -3,80 €")
         self.assertIn("Abbestellung von MensaMax bestätigt", fenster.inner_text())
         self.assertIn("Von MensaMax bestätigt", fenster.inner_text())
         self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen"), ("ben", MONTAG, "bestellen")])  # erst abbestellen, dann bestellen
@@ -1401,13 +1439,13 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.locator('[id="w-anna|2026-12-07"]').check()
         self.aktion_waehlen(seite, "abbestellen")
-        expect(seite.locator("#aktion .lang")).to_have_text("1 abbestellen …")
+        expect(seite.locator("#aktion .lang")).to_have_text("1 abbestellen · +3,80 € …")
         seite.locator('[id="w-anna|2026-12-07"]').uncheck()  # der letzte Haken fällt: die Wahl gehörte zu dieser Auswahl
         expect(seite.locator("#aktion .lang")).to_have_text(re.compile(r"^8 offene bestellen"))
         self.assertIsNone(seite.evaluate("zustand.aktionModus"))
         # Ohne Auswahl ausdrücklich gewählt, bleibt die Zeitraumaktion dagegen bestehen.
         self.aktion_waehlen(seite, "abbestellen")
-        expect(seite.locator("#aktion .lang")).to_have_text("2 bestellte abbestellen …")
+        expect(seite.locator("#aktion .lang")).to_have_text("2 bestellte abbestellen · +7,60 € …")
 
     def test_beides_verwirft_die_vorschau_wenn_sich_die_auswahl_beim_laden_aendert(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
