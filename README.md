@@ -15,6 +15,11 @@ Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 4. Kinder und Tage wählen, Vorschau prüfen, bestellen. LunchLoop liest danach bei Mensahaus nach
    und zeigt je Kind und Tag, ob die Bestellung angekommen ist.
 
+**Neu bei „Bestellen und abbestellen“** – Das Menü zeigt die Änderung des Guthabens insgesamt und
+je Kind. Ein Plus bedeutet mehr Guthaben, ein Minus weniger. Die Vorschau zeigt auch den geschätzten
+Rest je Kind. Erst wenn MensaMax alle Abbestellungen bestätigt hat, sendet LunchLoop die neuen
+Bestellungen. Frei werdendes Guthaben zählt nur für dasselbe Kind.
+
 Reicht das zuletzt abgerufene Guthaben nicht für die Auswahl, warnt die Bestellvorschau je Kind
 und schätzt, bis zu welchem ausgewählten Tag es reicht. Der tatsächliche Kontostand kann sich
 inzwischen geändert haben; MensaMax entscheidet bei jeder einzelnen Bestellung.
