@@ -940,6 +940,29 @@ async function statusZeilenAktualisieren() {
 function sammelnSperren(sperren) {
   for (const k of document.querySelectorAll("#wochenkarte input.gruppenkasten")) k.disabled = sperren;
 }
+// Flexbox bricht die Aktionen um, sobald der tatsächliche Text samt Abständen zu breit ist.
+// Zuerst nur den Knopf kürzen, erst danach die Zahlen je Kind unter die Anzahl setzen.
+function auswahlAnpassen() {
+  const leiste = document.querySelector(".auswahlleiste");
+  if (!leiste) return;
+  leiste.classList.remove("platz-knapp", "zweizeilig");
+  if (matchMedia("(max-width: 560px)").matches) return;  // eigene Knopfzeile am Handy
+  const text = leiste.querySelector(".auswahl-text");
+  const knoepfe = leiste.querySelector(".auswahl-knoepfe");
+  const umgebrochen = () => knoepfe.getBoundingClientRect().top >= text.getBoundingClientRect().bottom;
+  if (umgebrochen()) {
+    leiste.classList.add("platz-knapp");
+    // Bei gemischter Auswahl auch Platz für „abbestellen“ prüfen, damit ein Wechsel die Tabelle nicht verschiebt.
+    const kurz = knoepfe.querySelector(".kurz");
+    const beschriftung = kurz.textContent;
+    if (kurz.dataset.reserve) kurz.textContent = kurz.dataset.reserve;
+    const zweiteZeile = umgebrochen();
+    kurz.textContent = beschriftung;
+    if (zweiteZeile) leiste.classList.add("zweizeilig");
+  }
+}
+window.addEventListener("resize", auswahlAnpassen);
+
 function auswahlAktualisieren() {
   const z = $("#auswahlzahl");
   if (!z) return;
@@ -954,6 +977,7 @@ function auswahlAktualisieren() {
     const offen = $("#fenster");
     if (offen.open && offen.dataset.art === "ausserhalb") { if (ausserhalbEintraege().length) ausserhalbAktualisieren(offen); else offen.close(); }  // das Fenster „außerhalb der Ansicht“ nennt dann auch keine alten Aktionen mehr
     sammelnSperren(true);
+    auswahlAnpassen();
     return;
   }
   sammelnSperren(false);
@@ -1015,6 +1039,7 @@ function auswahlAktualisieren() {
     beides: [`${nb} bestellen · ${na} abbestellen${preisText} …`, `${nb} + ${na} …`, nb && na],
   }[modus];
   haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
+  haupt.querySelector(".kurz").dataset.reserve = na && (nb + nl) ? `${na} abbestellen …` : "";
   haupt.disabled = !anzahl;
   const lesenText = nl ? (nb ? `${nb} bestellen und ${nl} nach dem Lesen bestellen` : `${nl} nach dem Lesen bestellen`) : "";  // für den Vorleser: die Zahlen „9 + 10“ allein sagen das nicht
   haupt.setAttribute("aria-label", modus === "bestellen" && nl ? `${lesenText} …` : lang);
@@ -1056,6 +1081,7 @@ function auswahlAktualisieren() {
     alt.setAttribute("aria-label", neu.getAttribute("aria-label"));
   }
   else platz.replaceChildren(...(neu ? [neu] : []));
+  auswahlAnpassen();
   const fenster = $("#fenster");
   if (fenster.open && fenster.dataset.art === "ausserhalb") {  // das Fenster „außerhalb der Ansicht“ folgt der Auswahl; ohne Rest schließt es
     if (neu) ausserhalbAktualisieren(fenster); else fenster.close();
