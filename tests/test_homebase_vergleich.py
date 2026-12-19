@@ -105,7 +105,7 @@ class Vergleich(unittest.TestCase):
         kern = {str(d) for d in gefunden}
         for pflicht in ("lunchloop/mensamax.py", "lunchloop/buchen.py", "lunchloop/automatik.py", "lunchloop/mensamax_sim.py",
                         "lunchloop/geheim.py", "lunchloop/regeln.py", "lunchloop/ansicht.py", "lunchloop/speicher.py"):
-            self.assertIn(pflicht.replace("/", __import__("os").sep), kern)
+            self.assertIn(pflicht, kern)  # vermerke() liefert auch unter Windows Pfade mit /
 
 
 if __name__ == "__main__":

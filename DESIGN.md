@@ -47,7 +47,10 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Die Bestätigung übernimmt die Abwahl. Beim Schließen mit Änderungen fragt LunchLoop nach der Anzahl der abgewählten Tage.
        Man kann die Abwahl übernehmen, die bisherige Auswahl behalten oder zur Vorschau zurückkehren. Das Schließen sendet keine Buchung.
        Der Fokus bleibt beim Abwählen in der Liste, die Scrollposition bleibt nach Möglichkeit erhalten. Ohne verbleibende Aktion bleibt die Bestätigung gesperrt.
-       Übersteigt die Auswahl 200 zu prüfende Tage oder ergibt die Prüfung mehr als 40 Essen für eine Aktion, kann man die Liste über dieselben Kästchen verkleinern.
+       Übersteigt die Auswahl 200 zu prüfende Tage, kann man die Liste über dieselben Kästchen verkleinern.
+       Bei mehr als 40 Essen pro Aktion zeigt der Bestätigungsknopf den Fortschritt. Eine Bestätigung reicht.
+       Der Dienst verarbeitet die Auswahl chronologisch in Teilen von höchstens 40 Essen und speichert jeden Teil.
+       Fehlt eine Bestätigung von MensaMax, bleiben spätere Teile ungesendet. Bereits bestätigte Essen bleiben gebucht.
        Das gilt auch für Zeitraumvorschläge ohne vorherige Häkchen. Bei gemischten Aktionen bleibt die jeweils andere Auswahl erhalten.
        Das Fenster bietet dann nur „Schließen“ an. Nach Übernahme der Abwahl öffnet man die Vorschau zur erneuten Prüfung. Lehnt der Dienst den Start
        eines Abrufs ab, lässt sich die verbleibende Auswahl direkt ändern.

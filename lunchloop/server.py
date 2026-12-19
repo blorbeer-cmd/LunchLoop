@@ -235,6 +235,9 @@ def handler_bauen(app: Anwendung):
                     return dienst.vorschau(eingabe)
                 if muster == ("POST", "bestellen"):
                     return dienst.bestellen(eingabe)
+                if methode == "GET" and teile[0] == "fortschritt" and len(teile) == 2 and 8 <= len(teile[1]) <= 64:
+                    from . import buchen
+                    return antwort(HTTPStatus.OK, buchen.fortschritt(dienst.speicher, teile[1]))
                 if methode == "GET" and teile[0] == "auftrag" and len(teile) >= 2:  # die Kennung darf einen Schrägstrich enthalten (wie beim Bestellen)
                     return dienst.auftrag_status("/".join(teile[1:]))
                 if muster == ("GET", "automatik"):

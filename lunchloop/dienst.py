@@ -453,7 +453,7 @@ class Dienst:
     def status(self) -> dict:
         """Alles für den Kopf der Oberfläche: Kinder, Pause bei geänderter Seite, offene Hinweise, Abruf, Automatik."""
         pause = self.speicher.seitencheck_laden()
-        return {"kinder": self.kinder_json(), "max_essen": buchen_modul.MAX_ESSEN, "seitencheck": pause, "hinweise": self.speicher.hinweise(),
+        return {"kinder": self.kinder_json(), "max_essen": 200, "seitencheck": pause, "hinweise": self.speicher.hinweise(),
                 "abruf": self.abruf_status()[1], "automatik": self.automatik_als_json(), "einstellungen": self.einstellungen_json(),
                 "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds"),
                 "darstellung": self.speicher.darstellung_laden(), "erststart": not self.erststart_gelesen(), "update": self.update_hinweis(),
@@ -722,11 +722,6 @@ class Dienst:
             vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
                                                 frist_gemeldet=self.frist_gemeldet(), menues=menues)
         vorschau["konto_stand"] = buchen_modul.konto_stand(kennzeichen, [k["kind"] for k in vorschau["kinder"]])
-        if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
-            return antwort(HTTPStatus.BAD_REQUEST, {
-                "max_essen": buchen_modul.MAX_ESSEN,
-                "fehler": f"{vorschau['anzahl']} Essen auf einmal sind zu viel für MensaMax (höchstens "
-                          f"{buchen_modul.MAX_ESSEN} je Auftrag). Bitte den Zeitraum oder die Auswahl verkleinern."})
         pause = automatik_modul.pause_grund(self.speicher)
         vorschau["pause"] = pause
         return antwort(HTTPStatus.OK, vorschau)
@@ -825,8 +820,6 @@ class Dienst:
                             or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
                         return fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet. "
                                       "Bitte die Vorschau neu anzeigen und erneut bestätigen.")
-                    if vorschau["anzahl"] > buchen_modul.MAX_ESSEN:
-                        return fehler(HTTPStatus.BAD_REQUEST, f"Höchstens {buchen_modul.MAX_ESSEN} Essen je Auftrag.")
                     with self.speicher.eine_transaktion():
                         if self.speicher.anfrage_verworfen(anfrage_id):
                             raise AuftragVerworfen(anfrage_id)
