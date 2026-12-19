@@ -268,6 +268,7 @@ button.sq.starr { cursor: default; }
 .auswahlleiste { min-height: calc(var(--knopf) + 2 * var(--space-2) + 2px); }
 .auswahl-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
 .auswahl-text strong { font-size: var(--text-l); }
+.auswahl-knoepfe .kurz { white-space: pre; line-height: 1.15; }
 .auswahl-knoepfe .kurz, .platz-knapp .auswahl-knoepfe .lang { display: none; }
 .platz-knapp .auswahl-knoepfe .kurz { display: inline; }
 /* Wenn auch die Kurzfassung nicht neben den Text passt, teilen sich Anzahl und Hinweis die erste Zeile. */
@@ -302,6 +303,8 @@ button.sq.starr { cursor: default; }
 .teilknopf > .pfeil[aria-expanded="true"] .symbol { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .teilknopf > .pfeil .symbol { transition: none; } }
 .aktionsmenue { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 6; min-width: 16rem; display: grid; padding: var(--space-1); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); }
+.aktionsmenue .muted { white-space: pre-line; overflow-wrap: anywhere; }
+.aktionsmenue { width: min(21rem, calc(100vw - 3 * var(--space-4))); max-height: 60vh; overflow-y: auto; }
 .aktionsmenue[hidden] { display: none; }
 .menue-eintrag { display: grid; justify-items: start; gap: 0; min-height: var(--touch); padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-s); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .menue-eintrag:hover:not(:disabled), .menue-eintrag:focus-visible { background: var(--lilac); }
