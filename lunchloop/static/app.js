@@ -754,9 +754,13 @@ function aufgabenListe(u) {
   }
   for (const k of u.kinder) {
     // Nur die Tage zählen, die jetzt zum Bestellen gewählt sind: das Guthaben muss erst reichen, wenn wirklich bestellt wird.
-    const bedarf = k.tage.filter((t) => t.status === "nicht_bestellt" && zustand.auswahl.has(k.id + "|" + t.datum)).reduce((s, t) => s + (t.preis_cent || 0), 0);
-    if (k.guthaben_cent != null && bedarf > 0 && k.guthaben_cent < bedarf) {
-      zeilen.push(zeile("hinweis", `Guthaben von ${k.name} reicht nicht für die Auswahl`, `${euro(k.guthaben_cent)} für ${euro(bedarf)} · Aufladen geht nur in MensaMax`));
+    if (zustand.aktionEff === "abbestellen") continue;
+    const auswahl = kontoAuswahl([...zustand.auswahl].filter(s => s.startsWith(k.id + "|")), zustand.aktionEff);
+    if (k.guthaben_cent == null || !auswahl.bestellungen || auswahl.erstattung == null) continue;
+    const verfuegbar = k.guthaben_cent + auswahl.erstattung;
+    if (verfuegbar < auswahl.kosten) {
+      const zusatz = auswahl.erstattung ? "Nach Abbestellung voraussichtlich " : "";
+      zeilen.push(zeile("hinweis", `Guthaben von ${k.name} reicht nicht für die Auswahl`, `${zusatz}${euro(verfuegbar)} für ${auswahl.cent == null ? "mindestens " : ""}${euro(auswahl.kosten)} · Aufladen geht nur in MensaMax`));
     }
   }
   if (!zeilen.length) return el("section", {klasse: "aufgaben leer", "aria-label": "Zu erledigen", hidden: true});
@@ -941,6 +945,30 @@ async function statusZeilenAktualisieren() {
 function sammelnSperren(sperren) {
   for (const k of document.querySelectorAll("#wochenkarte input.gruppenkasten")) k.disabled = sperren;
 }
+function kontoAuswahl(schluessel, modus = "bestellen") {
+  let kosten = 0, erstattung = 0, bestellungen = 0, anzahl = 0, offen = false;
+  for (const s of schluessel) {
+    const t = zustand.preise?.[s];
+    const ab = t?.status === "bestellt" && modus !== "bestellen";
+    const be = t?.status === "nicht_bestellt" && modus !== "abbestellen";
+    const lesen = t?.status === "unbekannt" && modus === "bestellen";
+    if (!ab && !be && !lesen) continue;
+    anzahl++;
+    if (ab) {
+      if (t.preis == null) erstattung = null;
+      else if (erstattung != null) erstattung += t.preis;
+    } else if (lesen || t.preis == null) {
+      offen = true;
+    } else {
+      bestellungen++;
+      kosten += t.preis;
+    }
+  }
+  // Bekannte Kosten bleiben für die Warnung relevant, auch wenn der Gesamtbetrag noch offen ist.
+  const cent = offen || erstattung == null ? null : erstattung - kosten;
+  return {cent, anzahl, bestellungen, kosten, erstattung};
+}
+
 // Flexbox bricht die Aktionen um, sobald der tatsächliche Text samt Abständen zu breit ist.
 // Zuerst nur den Knopf kürzen, erst danach die Zahlen je Kind unter die Anzahl setzen.
 function auswahlAnpassen() {
@@ -991,8 +1019,7 @@ function auswahlAktualisieren() {
   // Noch nicht gelesene Tage: Sie werden beim Bestellen erst gelesen und nur bestellt, wenn MensaMax sie dann als offen zeigt.
   const lesen = (zahl ? mitStatus(gewaehlt, "unbekannt") : wochenTage("unbekannt").map((x) => x.schluessel)).filter((st) => ungelesenLesbar(st));
   const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
-  const summe = (schluessel) => schluessel.reduce((s, k) => s + ((preise[k] || {}).preis || 0), 0);
-  const preisBekannt = bestellen.every((s) => (preise[s] || {}).preis != null);
+  const alle = [...bestellen, ...abbestellen, ...lesen];
   // Je Kind: wie viele Tage bestellt, abbestellt und (mit „?“) erst nach dem Lesen bestellt werden („Anna 25 / 12 / 5 ?“). Mit Auswahl zählt die Auswahl,
   // ohne Auswahl der angezeigte Zeitraum: dieselben Tage, die der Hauptknopf bei einem Klick nehmen würde.
   const jeKind = Object.create(null);  // ohne geerbte Schlüssel: ein Kinderkürzel wie „constructor“ ist gültig
@@ -1030,31 +1057,39 @@ function auswahlAktualisieren() {
   if (modus === "bestellen" && !(nb + nl) || modus === "abbestellen" && !na || modus === "beides" && !(nb && na)) modus = null;
   if (!modus) modus = zahl && !(nb + nl) && na ? "abbestellen" : "bestellen";
   zustand.aktionEff = modus;
-  const preisText = preisBekannt && nb && !nl ? " · " + euro(summe(bestellen)) : "";  // mit ungelesenen Tagen steht noch kein Gesamtpreis fest
+  const kosten = kontoAuswahl(bestellen, "bestellen").cent;
+  const preisText = kosten != null && nb && !nl ? " · " + euro(-kosten) : "";
+  const erstattung = saldoText(kontoAuswahl(abbestellen, "abbestellen").cent);
+  const netto = saldoText(kontoAuswahl(alle, "beides").cent);
   const zahlBestellen = nl ? (nb ? `${nb} + ${nl}` : `${nl}`) : `${nb}`;
   const tageText = (n) => `${n} ${n === 1 ? "Tag" : "Tage"}`;
   const haupt = $("#aktion");
   const [lang, kurz, anzahl] = {
     bestellen: [`${zahlBestellen} ${zahl ? "bestellen" : "offene bestellen"}${preisText} …`, `${zahlBestellen} bestellen …`, nb + nl],
-    abbestellen: [`${na} ${zahl ? "abbestellen" : "bestellte abbestellen"} …`, `${na} abbestellen …`, na],
-    beides: [`${nb} bestellen · ${na} abbestellen${preisText} …`, `${nb} + ${na} …`, nb && na],
+    abbestellen: [`${na} ${zahl ? "abbestellen" : "bestellte abbestellen"} · ${erstattung} …`, `${na} abbestellen\n${erstattung} …`, na],
+    beides: [`${nb} bestellen · ${na} abbestellen · ${netto} …`, `${nb} + ${na}\n${netto} …`, nb && na],
   }[modus];
   haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
-  haupt.querySelector(".kurz").dataset.reserve = na && (nb + nl) ? `${na} abbestellen …` : "";
+  haupt.querySelector(".kurz").dataset.reserve = na && (nb + nl) ? `${na} abbestellen\n${erstattung} …` : "";
   haupt.disabled = !anzahl;
   const lesenText = nl ? (nb ? `${nb} bestellen und ${nl} nach dem Lesen bestellen` : `${nl} nach dem Lesen bestellen`) : "";  // für den Vorleser: die Zahlen „9 + 10“ allein sagen das nicht
   haupt.setAttribute("aria-label", modus === "bestellen" && nl ? `${lesenText} …` : lang);
   $("#aktion-menue").disabled = false;
   const eintraege = {
-    bestellen: [nl ? (nb ? `${nb} sicher, ${nl} nach dem Lesen` : `${nl} nach dem Lesen`) : `${tageText(nb)}${preisText}`, nb + nl], abbestellen: [tageText(na), na],
-    beides: [`${nb} + ${na} Tage${preisText}${nl ? ` · ohne ${nl} ungelesene` : ""}`, nb && na],
+    bestellen: [nl ? (nb ? `${nb} sicher, ${nl} nach dem Lesen` : `${nl} nach dem Lesen`) : `${tageText(nb)}${preisText}`, nb + nl], abbestellen: [tageText(na) + " · " + erstattung, na],
+    beides: [`${nb} + ${na} Tage · ${netto}${nl ? ` · ohne ${nl} ungelesene` : ""}`, nb && na],
   };
   for (const [m, [detail, anz]] of Object.entries(eintraege)) {
     const knopf = $("#modus-" + m);
-    knopf.querySelector(".muted").textContent = anz ? detail : (m === "beides" ? "nur wenn beides ansteht" : "keine Tage");
+    const konten = anz ? ids.flatMap(id => {
+      const konto = kontoAuswahl(alle.filter(s => s.startsWith(id + "|")), m);
+      return konto.anzahl ? [`${namen[id] || id} ${saldoText(konto.cent)}`] : [];
+    }) : [];
+    const beschreibung = anz ? [detail, "Änderung: " + konten.join(" · ")].join("\n") : (m === "beides" ? "nur wenn beides ansteht" : "keine Tage");
+    knopf.querySelector(".muted").textContent = beschreibung;
     knopf.disabled = !anz;
     knopf.setAttribute("aria-checked", String(m === modus));
-    knopf.setAttribute("aria-label", `${knopf.querySelector("strong").textContent}: ${anz ? detail : "nicht möglich"}`);
+    knopf.setAttribute("aria-label", `${knopf.querySelector("strong").textContent}: ${anz ? beschreibung : "nicht möglich"}`);
   }
   document.querySelector(".auswahlleiste").classList.toggle("aktiv", zahl > 0);
   $("#auswahl-leeren").hidden = zahl === 0;
@@ -1246,15 +1281,16 @@ function vorschauFenster(ab, be, hinweis = null) {
     hinweise.replaceChildren();
     if (nl) hinweise.append(el("p", {klasse: "meldung", id: "lesen-hinweis"},
       (nb ? `${nb} Essen sicher: ${euro(b.v.summe_cent)}. ` : "") + `${tage(nl)} werden erst beim Bestellen gelesen. LunchLoop bestellt davon nur die, die MensaMax dann als offen zeigt; Preis und Frist stehen danach im Ergebnis.`));
+    if (!nl && (a || b)) hinweise.append(guthabenVorschau((b || a).kinder, a?.v, b?.v));
     if (a) hinweise.append(...vorschauHinweise(a.v, a.trotz, "abbestellen", a.kinder));
-    if (b?.v) hinweise.append(...vorschauHinweise(b.v, [], "bestellen", b.kinder));
+    if (b?.v) hinweise.append(...vorschauHinweise(b.v, [], "bestellen", b.kinder, a?.v));
     $("#fenster-titel").textContent = "Vorschau: " + (a && !b ? "abbestellen" : b && !a ? "bestellen" : titel);
     const verb = a?.trotz.length ? "trotzdem abbestellen" : "abbestellen";
     ok.disabled = Boolean(a?.v.pause || b?.v?.pause || (a && !na) || (b && !nb && !nl) || (!a && !b));
     if (nl) ok.textContent = (nb ? `${nb} bestellen + ` : "") + `${nl} lesen und bestellen`;
-    else if (a && b) ok.textContent = `${nb} Essen bestellen und ${na} ${verb} (${euro(b.v.summe_cent)})`;
-    else if (a) ok.textContent = `${na} Essen ${verb} (${euro(a.v.summe_cent)})`;
-    else if (b) ok.textContent = `${nb} Essen bestellen (${euro(b.v.summe_cent)})`;
+    else if (a && b) ok.textContent = `${nb} Essen bestellen und ${na} ${verb} (${saldoText(saldo(a.v, b.v))})`;
+    else if (a) ok.textContent = `${na} Essen ${verb} (${saldoText(saldo(a.v))})`;
+    else if (b) ok.textContent = `${nb} Essen bestellen (${b.v.ohne_preis ? "Betrag offen" : euro(b.v.summe_cent)})`;
     else ok.textContent = "Keine Tage gewählt";
     ok.title = nl ? "Ungelesene Tage werden zuerst bei MensaMax geprüft." : a && b
       ? "Zuerst abbestellen, danach bestellen. LunchLoop prüft das Ergebnis bei MensaMax."
@@ -1365,6 +1401,13 @@ function zeitraumWochen(von, bis) {
   return Math.round(kalendertage(montag(von), montag(bis)) / 7) + 1;
 }
 
+// Positive Beträge erhöhen das Guthaben. Ein fehlender Preis lässt den Saldo offen.
+function saldoText(cent) {
+  return cent == null ? "Betrag offen" : (cent > 0 ? "+" : "") + euro(cent);
+}
+function saldo(ab, be) {
+  return ab?.ohne_preis || be?.ohne_preis ? null : (ab?.summe_cent || 0) - (be?.summe_cent || 0);
+}
 function guthabenText(kind) { return "Guthaben " + euro(kind.guthaben_cent); }
 function guthabenStand(kind) {
   const stand = kind.guthaben_abgerufen;  // Abrufzeit des Guthabens selbst, nicht der sichtbaren Essenszeilen
@@ -1603,9 +1646,23 @@ function vorschauTabelle(v, aktion, trotz) {
   return el("table", {klasse: "vorschau-tabelle"}, el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Kind"), el("th", {scope: "col"}, "Tag"), el("th", {scope: "col"}, "Aktion"), el("th", {scope: "col", klasse: "v-preis"}, "Preis"))), el("tbody", {}, zeilen));
 }
 
-function vorschauHinweise(v, trotz, aktion, kinder) {
+function guthabenVorschau(kinder, ab, be) {
+  const zeilen = kinder.flatMap(k => {
+    const a = ab?.kinder.find(x => x.kind === k.id && x.abbestellen);
+    const b = be?.kinder.find(x => x.kind === k.id && x.bestellen);
+    if (!a && !b) return [];
+    const cent = saldo(a, b);
+    const stand = k.guthaben_abgerufen ? k.guthaben_cent : null;
+    const rest = stand != null && cent != null ? ` · danach ca. ${euro(stand + cent)}` : "";
+    return [el("div", {"data-konto": k.id}, el("strong", {}, k.name), ` · ${stand == null ? "Stand unbekannt" : euro(stand)} · ${saldoText(cent)}${rest}`)];
+  });
+  return el("div", {klasse: "meldung"}, el("strong", {}, "Guthaben je Kind (geschätzt)"), zeilen,
+    ab && be ? el("div", {}, `Erst abbestellen (${saldoText(saldo(ab))}), dann bestellen (${saldoText(saldo(null, be))}). Insgesamt ${saldoText(saldo(ab, be))}.`) : null);
+}
+
+function vorschauHinweise(v, trotz, aktion, kinder, ab = null) {
   const hinweise = [];
-  if (aktion === "bestellen") hinweise.push(...guthabenHinweise(v, kinder));
+  if (aktion === "bestellen") hinweise.push(...guthabenHinweise(v, kinder, ab));
   if (v.pause) hinweise.push(el("p", {klasse: "meldung schlecht"}, v.pause));  // der Seitencheck stoppt alle Klicks, auch Abbestellungen
   if (v.ohne_preis) hinweise.push(el("p", {klasse: "meldung"}, `${v.ohne_preis} Essen ohne erkennbaren Preis.`));
   if (trotz.length) hinweise.push(fristWarnung(v, trotz));
@@ -1641,7 +1698,7 @@ async function vorschauBeides() {
 }
 
 /* Die Vorschau ist eine Schätzung aus dem zuletzt abgerufenen Guthaben, keine Zusage von MensaMax. */
-function guthabenHinweise(v, kinder) {
+function guthabenHinweise(v, kinder, ab = null) {
   return v.kinder.flatMap((k) => {
     const tage = k.tage.filter((t) => t.art === "bestellen").sort((a, b) => a.datum.localeCompare(b.datum));
     if (!tage.length) return [];
@@ -1650,8 +1707,11 @@ function guthabenHinweise(v, kinder) {
       return [el("p", {klasse: "meldung", "data-guthaben-warnung": k.kind}, `${k.name}: Das Guthaben ist unbekannt. Bitte vor der Bestellung erneut abrufen.`)];
     }
     const summe = tage.reduce((s, t) => s + t.preis_cent, 0);
-    if (summe <= konto.guthaben_cent) return [];
-    let rest = konto.guthaben_cent, letzter = null;
+    const storno = ab?.kinder.find(x => x.kind === k.kind);
+    if (storno?.ohne_preis || tage.some(t => t.preis_cent == null)) return [];
+    const frei = storno?.summe_cent || 0;
+    let rest = konto.guthaben_cent + frei, letzter = null;
+    if (summe <= rest) return [];
     for (const tag of tage) {
       if (tag.preis_cent > rest) break;
       rest -= tag.preis_cent;
@@ -1659,7 +1719,7 @@ function guthabenHinweise(v, kinder) {
     }
     const reichweite = letzter ? `Voraussichtlich reicht es bis einschließlich ${datumKurz(letzter)}.` : "Voraussichtlich reicht es für kein ausgewähltes Essen.";
     return [el("p", {klasse: "meldung schlecht", "data-guthaben-warnung": k.kind},
-      `${k.name}: Das zuletzt abgerufene Guthaben (${euro(konto.guthaben_cent)}, Stand ${zeit(konto.guthaben_abgerufen)}) reicht nicht für alle ausgewählten Essen (${euro(summe)}). ${reichweite} MensaMax entscheidet bei jeder Bestellung; der Kontostand kann sich geändert haben.`)];
+      `${k.name}: Das zuletzt abgerufene Guthaben (${euro(konto.guthaben_cent)}, Stand ${zeit(konto.guthaben_abgerufen)}) reicht${frei ? " auch mit " + euro(frei) + " aus Abbestellungen" : ""} nicht für alle ausgewählten Essen (${euro(summe)}). ${reichweite} MensaMax entscheidet bei jeder Bestellung; der Kontostand kann sich geändert haben.`)];
   });
 }
 
@@ -1804,14 +1864,26 @@ function ergebnisInhalt(e) {
     ergebnisListe(ab ? "Abbestellung nicht bestätigt – bitte in MensaMax prüfen" : "Nicht gebucht", e.nicht_gebucht, "schlecht"),
     ergebnisListe("Unklar – bitte in MensaMax prüfen", e.unklar, ""),
     ergebnisListe("Übersprungen (nichts gesendet)", e.uebersprungen, ""),
-    el("p", {}, "Summe: " + euro(e.summe_cent))];
+    el("p", {}, "Summe: " + (e.ohne_preis ? "Betrag offen" : ab ? saldoText(e.summe_cent) : euro(e.summe_cent)))];
 }
 
 /* Mit zweitem Ergebnis (Abbestellen und Bestellen in einem Zug): je ein Abschnitt, erst das Abbestellen. */
 function ergebnisZeigen(e, zweiter = null, hinweis = null, zusatz = []) {
   const schliessen = el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen");
   if (!zweiter) { fensterOeffnen("Ergebnis", hinweis ? el("p", {klasse: "meldung schlecht", id: "ergebnis-stopp"}, hinweis) : null, ...ergebnisInhalt(e), ...zusatz, schliessen); return; }
-  fensterOeffnen("Ergebnis", el("h3", {}, "Abbestellen"), ...ergebnisInhalt(e), el("h3", {}, "Bestellen"), ...ergebnisInhalt(zweiter), schliessen);
+  const konten = new Map();
+  for (const [teil, faktor] of [[e, 1], [zweiter, -1]]) {
+    for (const tag of teil.gebucht) {
+      const konto = konten.get(tag.kind) || {name: tag.name || tag.kind, cent: 0};
+      if (tag.preis_cent == null) konto.cent = null;
+      else if (konto.cent != null) konto.cent += faktor * tag.preis_cent;
+      konten.set(tag.kind, konto);
+    }
+  }
+  fensterOeffnen("Ergebnis", el("div", {klasse: "meldung"},
+    el("strong", {}, "Guthabenänderung aus bestätigten Essen: " + saldoText(saldo(e, zweiter))),
+    [...konten.values()].map(k => el("div", {}, k.name + " " + saldoText(k.cent)))),
+    el("h3", {}, "Abbestellen"), ...ergebnisInhalt(e), el("h3", {}, "Bestellen"), ...ergebnisInhalt(zweiter), schliessen);
 }
 
 /* --- Kinder und Einrichtung --------------------------------------------------------------------------------------- */
