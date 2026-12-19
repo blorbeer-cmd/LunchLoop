@@ -134,6 +134,8 @@ def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
     b = eingabe.get("bestaetigt") if isinstance(eingabe, dict) else None
     if not isinstance(b, dict) or not isinstance(b.get("tage"), list) or not isinstance(b.get("summe_cent"), int) or isinstance(b.get("summe_cent"), bool):
         raise ValueError("Bitte die Vorschau bestätigen.")
+    if len(b["tage"]) > 200:
+        raise ValueError("Die Bestätigung darf höchstens 200 Essen enthalten.")
     if b.get("aktion") != eingabe.get("aktion", "bestellen"):
         # Die Bestätigung gilt nur für die Aktion der Vorschau: Eine Bestell-Vorschau bestätigt nie ein Abbestellen (und umgekehrt).
         raise ValueError("Die Bestätigung gehört zu einer anderen Aktion. Bitte die Vorschau neu anzeigen und bestätigen.")
@@ -652,7 +654,9 @@ class Dienst:
         felder = set(eingabe) - extra
         if felder == {"tage"}:
             tage = eingabe["tage"]
-            if not isinstance(tage, list) or not 1 <= len(tage) <= 200:
+            if isinstance(tage, list) and len(tage) > 200:
+                raise ValueError("Bitte die Auswahl auf höchstens 200 Tage über alle Kinder verkleinern.")
+            if not isinstance(tage, list) or not tage:
                 raise ValueError("Bitte mindestens einen Tag wählen.")
             paare = []
             for t in tage:
@@ -682,7 +686,10 @@ class Dienst:
             raise ValueError("Bitte einen gültigen Zeitraum angeben (Ende nicht vor Beginn).")
         if (bis - von).days >= ansicht.MAX_BESTELLTAGE:
             raise ValueError(f"Der Zeitraum darf höchstens {ansicht.MAX_BESTELLTAGE} Tage lang sein.")
-        return ansicht.zeitraum_paare([k for k in bekannt if k in kinder], von, bis, wochentage)
+        paare = ansicht.zeitraum_paare([k for k in bekannt if k in kinder], von, bis, wochentage)
+        if len(paare) > 200:
+            raise ValueError("Bitte die Auswahl auf höchstens 200 Tage über alle Kinder verkleinern.")
+        return paare
 
     @staticmethod
     def bestell_menues(eingabe) -> dict[tuple[str, date], str]:
