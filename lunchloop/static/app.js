@@ -768,7 +768,7 @@ function aufgabenListe(u) {
 }
 
 /* Die Aktionsleiste oben im Rahmen. Mit Auswahl: nur die angehakten Tage (Bestellen für die noch nicht bestellten, Abbestellen für die bestellten).
-   Ohne Auswahl: die offenen bzw. bestellten Tage des angezeigten Zeitraums der gewählten Kinder; ein Klick wählt sie an und zeigt die Vorschau. */
+   Ohne Auswahl: die offenen bzw. bestellten Tage des angezeigten Zeitraums der gewählten Kinder; ein Klick schlägt sie nur in der Vorschau vor. */
 function auswahlLeiste(kinder) {
   zustand.kinder = kinder;
   const knopfText = () => [el("span", {klasse: "lang"}), el("span", {klasse: "kurz"})];
@@ -856,14 +856,17 @@ function zuVieleTage(anzahl) {
 }
 function aktionStarten(aktion) {
   if (zustand.laedt) return;  // der gewählte Zeitraum ist noch nicht geladen: nichts aus dem alten Stand wählen oder bestellen
+  let zeitraum = null;
   if (!zustand.auswahl.size) {
     const stati = aktion === "bestellen" ? ["nicht_bestellt", "unbekannt"] : aktion === "abbestellen" ? ["bestellt"] : ["nicht_bestellt", "bestellt"];  // „unbekannt“: nur lesbare, ungelesene Tage (waehlbar)
     const jede = stati.map((st) => wochenTage(st));
     if (jede.some((k) => k.length > MAX_TAGE_AUFTRAG)) { zuVieleTage(Math.max(...jede.map((k) => k.length))); return; }
-    for (const {kind, schluessel} of jede.flat()) { zustand.auswahl.add(schluessel); auswahlMerken(kind); }
-    auswahlAktualisieren();
+    // Die Wochenansicht bleibt bis zur ausdrücklichen Übernahme unberührt, auch bei Abbruch oder Ladefehler.
+    const tage = jede.flat();
+    zeitraum = {stati, auswahl: new Set(tage.map((t) => t.schluessel)), menue: {...zustand.menueTag},
+      konten: Object.fromEntries(tage.map(({kind}) => [kind.id, kind.konto]))};
   }
-  if (aktion === "beides") vorschauBeides(); else vorschau(aktion);
+  if (aktion === "beides") vorschauBeides(zeitraum); else vorschau(aktion, zeitraum);
 }
 
 /* Lässt sich der Stand nicht laden, gilt jede angezeigte Zeile als „Stand unbekannt“ (Eingaben und Fokus bleiben erhalten). */
@@ -1150,7 +1153,7 @@ function abwahlFragen(f, anzahl, uebernehmen) {
   zurueck.focus();
 }
 
-function vorschauFenster(ab, be, hinweis = null, kuerzen = null) {
+function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitraum = null} = {}) {
   const abwahl = new Set(), kaesten = new Map(), aussen = new Set(ausserhalbEintraege());
   const hinweise = el("div", {}), status = el("p", {klasse: "meldung", id: "lesen-status", role: "status", hidden: true});
   const liste = el("div", {klasse: "v-liste"}, status, hinweis, hinweise);
@@ -1159,11 +1162,20 @@ function vorschauFenster(ab, be, hinweis = null, kuerzen = null) {
     onclick: () => f.requestClose()}, kuerzen ? "Schließen" : "Abbrechen");
   const titel = ab && be ? "abbestellen und bestellen" : ab ? "abbestellen" : "bestellen";
   const f = fensterOeffnen(kuerzen ? "Auswahl verkleinern" : "Vorschau: " + titel, liste, el("div", {klasse: "zeile v-aktionen"}, kuerzen ? null : ok, abbrechen));
-  const konten = {...zustand.auswahlKonto};
+  const konten = zeitraum?.konten || {...zustand.auswahlKonto};
   let version = 0;
   function uebernehmen() {
-    if (!abwahl.size) return;
-    for (const tag of abwahl) zustand.auswahl.delete(tag);
+    if (!zeitraum && !abwahl.size) return;
+    if (zeitraum) {
+      for (const tag of aktiv) {
+        if (abwahl.has(tag)) continue;
+        const id = tag.split("|")[0];
+        zustand.auswahl.add(tag);
+        zustand.auswahlKonto[id] = konten[id];
+      }
+    } else {
+      for (const tag of abwahl) zustand.auswahl.delete(tag);
+    }
     abwahl.clear();
     auswahlAktualisieren();
   }
@@ -1499,11 +1511,20 @@ function menueDe(kindId) { const k = zustand.uebersicht && zustand.uebersicht.ki
 async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = null, fest = null} = {}) {
   const marke = zustand.dialogNr, adresse = location.hash;
   const offen = $("#fenster").open;
-  const verfallen = () => zustand.dialogNr !== marke || location.hash !== adresse || (offen && !$("#fenster").open);  // inzwischen andere Ansicht oder anderes Fenster: Antwort nicht mehr zeigen
+  const zeitraum = fest?.konten ? fest : null;
+  const verfallen = () => {
+    if (zustand.dialogNr !== marke || location.hash !== adresse || (offen && !$("#fenster").open)) return true;
+    if (!zeitraum) return false;
+    // Eine zwischenzeitliche manuelle Wahl oder ein anderer Zeitraum hat Vorrang vor dem Vorschlag.
+    if (zustand.laedt || zustand.auswahl.size) return true;
+    const jetzt = zeitraum.stati.flatMap(wochenTage);
+    return jetzt.length !== zeitraum.auswahl.size || jetzt.some(({schluessel: s}) =>
+      !zeitraum.auswahl.has(s) || zustand.menueTag[s] !== zeitraum.menue[s]);
+  };
   const aktuell = await api("GET", uebersichtPfad());
   if (verfallen()) return null;
   if (!aktuell.ok) { fensterOeffnen("Vorschau nicht möglich", el("p", {klasse: "meldung schlecht"}, "Der aktuelle Stand konnte nicht geladen werden. Es wurde nichts gesendet. " + aktuell.daten.fehler)); return null; }
-  const verworfen = auswahlPruefen(aktuell.daten.kinder);
+  const verworfen = auswahlPruefen(aktuell.daten.kinder, zeitraum);
   if (verworfen.length) {
     fensterOeffnen("Auswahl verworfen", el("p", {}, `${verworfen.join(", ")}: Das Kind oder sein MensaMax-Konto wurde geändert oder entfernt. Die Auswahl dafür wurde verworfen. Bitte die Tage neu ankreuzen.`));
     neuLaden();
@@ -1515,7 +1536,7 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
   // Ungelesene Tage (nur beim Bestellen): Der Dienst kennt ihren Stand nicht, sie gehen nie in die Vorschau des Dienstes, sondern werden erst gelesen.
   const lesen = lesenOk && aktion === "bestellen" ? auswahlTage(fest).filter((t) => ((zustand.preise || {})[t.kind + "|" + t.datum] || {}).status === "unbekannt" && ungelesenLesbar(t.kind + "|" + t.datum)) : [];
   function verkleinern(maxEssen) {
-    vorschauFenster(null, null, null, {tage: [...tage, ...lesen], aktion, kinder: aktuell.daten.kinder, maxEssen});
+    vorschauFenster(null, null, null, {zeitraum, kuerzen: {tage: [...tage, ...lesen], aktion, kinder: aktuell.daten.kinder, maxEssen}});
     return null;
   }
   if (tage.length + lesen.length > MAX_TAGE_AUFTRAG) return verkleinern(zustand.status.max_essen);
@@ -1525,7 +1546,7 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
     fensterOeffnen("Nichts gewählt", el("p", {}, aktion === "bestellen" ? "Unter den gewählten Tagen ist keiner noch nicht bestellt." : "Unter den gewählten Tagen ist keiner bestellt."));
     return null;
   }
-  const konten = Object.fromEntries(Object.entries(zustand.auswahlKonto).filter(([id]) => tage.some((t) => t.kind === id)));
+  const konten = Object.fromEntries(Object.entries(zeitraum?.konten || zustand.auswahlKonto).filter(([id]) => tage.some((t) => t.kind === id)));
   const r = await api("POST", "vorschau", {aktion, tage, konten});  // der Dienst prüft die beim Ankreuzen gemerkte Zuordnung
   if (r.status === 409 && r.daten.verworfen) {
     for (const id of r.daten.verworfen) auswahlVerwerfen(id);
@@ -1696,21 +1717,21 @@ function vorschauHinweise(v, trotz, aktion, kinder, ab = null) {
   return hinweise;
 }
 
-async function vorschau(aktion) {
-  const geladen = await vorschauLaden(aktion, {lesenOk: true});
+async function vorschau(aktion, zeitraum) {
+  const geladen = await vorschauLaden(aktion, {lesenOk: true, fest: zeitraum});
   if (!geladen) return;
-  if (aktion === "abbestellen") vorschauFenster(geladen, null);
-  else vorschauFenster(null, geladen);
+  if (aktion === "abbestellen") vorschauFenster(geladen, null, null, {zeitraum});
+  else vorschauFenster(null, geladen, null, {zeitraum});
 }
 
 /* Bestellen und Abbestellen in einem Zug: eine Vorschau mit beiden Teilen und einer Bestätigung. Gesendet wird danach nacheinander, erst das
    Abbestellen, dann das Bestellen (zwei Aufträge mit eigener Kennung). Ist der erste nicht sicher ausgeführt, bleibt der zweite ungesendet. */
-async function vorschauBeides() {
+async function vorschauBeides(zeitraum) {
   // Beide Teile entstehen aus derselben beim Start festgehaltenen Auswahl samt Menüwahl: Ein Hin und Zurück während des Ladens (Tag an, Tag aus) kann so
   // keinen Teil aus einem anderen Stand bauen. Weicht die Auswahl am Ende ab, wird die Vorschau verworfen.
   const stand = () => JSON.stringify([[...zustand.auswahl].sort(), zustand.menueTag]);
   const vorher = stand();
-  const fest = {auswahl: new Set(zustand.auswahl), menue: {...zustand.menueTag}};
+  const fest = zeitraum || {auswahl: new Set(zustand.auswahl), menue: {...zustand.menueTag}};
   const ab = await vorschauLaden("abbestellen", {leerOk: true, fest});
   if (!ab) return;
   const be = await vorschauLaden("bestellen", {leerOk: true, fest});
@@ -1721,7 +1742,7 @@ async function vorschauBeides() {
     return;
   }
   if (ab.leer && be.leer) { fensterOeffnen("Nichts gewählt", el("p", {}, "Unter den gewählten Tagen ist keiner bestellt oder noch nicht bestellt.")); return; }
-  vorschauFenster(ab.leer ? null : ab, be.leer ? null : be);
+  vorschauFenster(ab.leer ? null : ab, be.leer ? null : be, null, {zeitraum});
 }
 
 /* Die Vorschau ist eine Schätzung aus dem zuletzt abgerufenen Guthaben, keine Zusage von MensaMax. */
@@ -2031,19 +2052,20 @@ function auswahlVerwerfen(kindId) {
 
 /* Eine Auswahl gehört zu dem MensaMax-Konto, das beim Ankreuzen zugeordnet war. Hat sich die Zuordnung geändert (auch in einem anderen
    Fenster), verfällt sie, bevor sie zur Vorschau geht. Zurück: Namen der Kinder, deren Auswahl verworfen wurde. */
-function auswahlPruefen(kinder) {
+function auswahlPruefen(kinder, zeitraum = null) {
+  const konten = zeitraum?.konten || zustand.auswahlKonto;
   const verworfen = [];
-  const mitAuswahl = new Set([...zustand.auswahl].map((s) => s.split("|")[0]));
+  const mitAuswahl = new Set([...(zeitraum?.auswahl || zustand.auswahl)].map((s) => s.split("|")[0]));
   const vorhanden = new Set(kinder.map((k) => k.id));
   const frueher = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
   for (const id of mitAuswahl) {  // in einem anderen Fenster entfernte Kinder bleiben nie ausgewählt
     if (!vorhanden.has(id)) { auswahlVerwerfen(id); verworfen.push(frueher[id] || id); mitAuswahl.delete(id); }
   }
-  for (const id of Object.keys(zustand.auswahlKonto)) if (!mitAuswahl.has(id)) delete zustand.auswahlKonto[id];
+  for (const id of Object.keys(konten)) if (!mitAuswahl.has(id)) delete konten[id];
   for (const kind of kinder) {
     if (!mitAuswahl.has(kind.id)) continue;
-    if (zustand.auswahlKonto[kind.id] === undefined) zustand.auswahlKonto[kind.id] = kind.konto;
-    else if (zustand.auswahlKonto[kind.id] !== kind.konto) { auswahlVerwerfen(kind.id); verworfen.push(kind.name); }
+    if (konten[kind.id] === undefined) konten[kind.id] = kind.konto;
+    else if (konten[kind.id] !== kind.konto) { auswahlVerwerfen(kind.id); verworfen.push(kind.name); }
   }
   return verworfen;
 }

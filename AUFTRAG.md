@@ -3,6 +3,7 @@
 **Auftrag vom 19.12.2026:** Die Bestellaktion und „außerhalb“ öffnen dieselbe Vorschau.
 Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand sichtbar. Häkchen ändern zunächst nur die Vorschau.
 Die Abwahl gilt erst beim Bestätigen der Bestellung oder nach einer Rückfrage beim Schließen mit der Anzahl der abgewählten Tage.
+Eine unveränderte Zeitraumvorschau setzt beim Abbrechen keine Häkchen in der Wochenansicht.
 Ein Klick neben ein Dialogfenster schließt es.
 
 ## Früherer Auftrag: Guthaben in der Bestellvorschau
