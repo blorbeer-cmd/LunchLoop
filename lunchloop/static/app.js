@@ -1706,6 +1706,15 @@ function ergebnisZeigen(e, zweiter = null, hinweis = null, zusatz = []) {
 }
 
 /* --- Kinder und Einrichtung --------------------------------------------------------------------------------------- */
+function einstellungenKopf(aktiv) {
+  function reiter(name, text) {
+    return el("a", {href: "#/" + name, "aria-current": aktiv === name ? "page" : null}, text);
+  }
+  return [el("h1", {}, "Einstellungen"),
+    el("nav", {klasse: "einstellungsmenue", "aria-label": "Einstellungen"},
+      reiter("info", "Fristen & MensaMax"), reiter("kinder", "Kinder"))];
+}
+
 async function ansichtKinder(ziel) {
   const r = await api("GET", "kinder");
   const kinder = r.ok ? r.daten.kinder : [];
@@ -1722,7 +1731,7 @@ async function ansichtKinder(ziel) {
     el("div", {klasse: "zeile"},
       el("button", {klasse: "knopf", type: "button", onclick: () => kindFormular(k)}, "Ändern"),
       el("button", {klasse: "knopf gefahr", type: "button", onclick: () => kindEntfernen(k)}, "Entfernen"))));
-  ziel.replaceChildren(el("div", {klasse: "zeile getrennt"}, el("h1", {}, "Kinder und MensaMax-Konten"),
+  ziel.replaceChildren(...einstellungenKopf("kinder"), el("div", {klasse: "zeile getrennt"}, el("h2", {}, "Kinder und MensaMax-Konten"),
     el("button", {klasse: "knopf haupt", type: "button", id: "kind-neu", onclick: () => kindFormular(null)}, "Kind hinzufügen")),
     ...(liste.length ? liste : hinweis));
 }
@@ -1977,11 +1986,11 @@ async function ansichtMeldungen(ziel) {
 }
 
 /* --- MensaMax und Fristen ---------------------------------------------------------------------------------------- */
-async function ansichtInfo(ziel) {
+async function ansichtEinstellungen(ziel) {
   const r = await api("GET", "einstellungen");
   if (!r.ok) {
-    ziel.replaceChildren(el("h1", {}, "MensaMax & Fristen"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
-      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtInfo(ziel)}, "Erneut laden"));
+    ziel.replaceChildren(...einstellungenKopf("info"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
+      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtEinstellungen(ziel)}, "Erneut laden"));
     return;
   }
   const felder = {};
@@ -2010,7 +2019,7 @@ async function ansichtInfo(ziel) {
   }}, el("h2", {}, "Bestellfristen"),
     el("p", {}, "Trage die Fristen deiner Einrichtung ein. Sie gelten für alle Kinder und auch für die Automatik. Tage und Uhrzeit jeweils gemeinsam angeben; leer lassen, wenn keine Frist bekannt ist. Maßgeblich sind die Regeln in MensaMax."),
     ...zeilen, meldung, speichern);
-  ziel.replaceChildren(el("h1", {}, "MensaMax & Fristen"), formular,
+  ziel.replaceChildren(...einstellungenKopf("info"), formular,
     el("section", {klasse: "karte"}, el("h2", {}, "Bestellen in MensaMax"),
       el("p", {}, el("a", {href: "https://mensahaus.de/mensamax/index.aspx", target: "_blank", rel: "noopener noreferrer"}, "MensaMax öffnen")),
       el("p", {}, "Nach der Anmeldung kannst du eine Dauerbestellung in MensaMax unter Meine Daten → Meine Benutzerdaten → Dauerbestellung aufgeben. Dort sind auch Bestellungen mehr als 12 Wochen im Voraus möglich; LunchLoop kann derzeit höchstens 12 Wochen im Voraus buchen."),
@@ -2021,7 +2030,7 @@ async function ansichtInfo(ziel) {
 }
 
 /* --- Ansichten ---------------------------------------------------------------------------------------------------- */
-const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtInfo, meldungen: ansichtMeldungen};
+const ANSICHTEN = {woche: ansichtWoche, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtEinstellungen, meldungen: ansichtMeldungen};
 
 let ladekette = Promise.resolve();
 function neuLaden() {
@@ -2034,8 +2043,9 @@ async function neuLadenEinmal() {
   if (zustand.beendet) return;  // z. B. „Zurück“ nach dem Beenden: kein Verbindungsfehler, der Hinweis bleibt stehen
   const name = (location.hash.replace("#/", "") || "").split("/")[0];
   const ansicht = ANSICHTEN[name] ? name : (zustand.status && zustand.status.kinder.length ? "woche" : "kinder");
+  const bereich = ansicht === "kinder" ? "info" : ansicht;
   for (const a of document.querySelectorAll(".navigation a")) {
-    a.dataset.ansicht === ansicht ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+    a.dataset.ansicht === bereich ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
   await ANSICHTEN[ansicht]($("#inhalt"));
 }
