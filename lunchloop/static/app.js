@@ -755,10 +755,11 @@ function aufgabenListe(u) {
     // Nur die Tage zählen, die jetzt zum Bestellen gewählt sind: das Guthaben muss erst reichen, wenn wirklich bestellt wird.
     if (zustand.aktionEff === "abbestellen") continue;
     const auswahl = kontoAuswahl([...zustand.auswahl].filter(s => s.startsWith(k.id + "|")), zustand.aktionEff);
-    const bedarf = auswahl.mindestbedarf;
-    if (bedarf == null) continue;
-    if (k.guthaben_cent != null && bedarf > 0 && k.guthaben_cent < bedarf) {
-      zeilen.push(zeile("hinweis", `Guthaben von ${k.name} reicht nicht für die Auswahl`, `${euro(k.guthaben_cent)} für ${auswahl.cent == null ? "mindestens " : ""}${euro(bedarf)} · Aufladen geht nur in MensaMax`));
+    if (k.guthaben_cent == null || !auswahl.bestellungen || auswahl.erstattung == null) continue;
+    const verfuegbar = k.guthaben_cent + auswahl.erstattung;
+    if (verfuegbar < auswahl.kosten) {
+      const zusatz = auswahl.erstattung ? "Nach Abbestellung voraussichtlich " : "";
+      zeilen.push(zeile("hinweis", `Guthaben von ${k.name} reicht nicht für die Auswahl`, `${zusatz}${euro(verfuegbar)} für ${auswahl.cent == null ? "mindestens " : ""}${euro(auswahl.kosten)} · Aufladen geht nur in MensaMax`));
     }
   }
   if (!zeilen.length) return el("section", {klasse: "aufgaben leer", "aria-label": "Zu erledigen", hidden: true});
@@ -944,7 +945,7 @@ function sammelnSperren(sperren) {
   for (const k of document.querySelectorAll("#wochenkarte input.gruppenkasten")) k.disabled = sperren;
 }
 function kontoAuswahl(schluessel, modus = "bestellen") {
-  let bekannt = 0, anzahl = 0, offen = false, erstattungOffen = false;
+  let kosten = 0, erstattung = 0, bestellungen = 0, anzahl = 0, offen = false;
   for (const s of schluessel) {
     const t = zustand.preise?.[s];
     const ab = t?.status === "bestellt" && modus !== "bestellen";
@@ -952,13 +953,19 @@ function kontoAuswahl(schluessel, modus = "bestellen") {
     const lesen = t?.status === "unbekannt" && modus === "bestellen";
     if (!ab && !be && !lesen) continue;
     anzahl++;
-    if (t.preis == null || lesen) {
+    if (ab) {
+      if (t.preis == null) erstattung = null;
+      else if (erstattung != null) erstattung += t.preis;
+    } else if (lesen || t.preis == null) {
       offen = true;
-      if (ab) erstattungOffen = true;
-    } else bekannt += ab ? t.preis : -t.preis;
+    } else {
+      bestellungen++;
+      kosten += t.preis;
+    }
   }
-  // Weitere Kosten erhöhen den Bedarf nur. Eine unbekannte Erstattung könnte ihn dagegen decken.
-  return {cent: offen ? null : bekannt, anzahl, mindestbedarf: erstattungOffen ? null : -bekannt};
+  // Bekannte Kosten bleiben für die Warnung relevant, auch wenn der Gesamtbetrag noch offen ist.
+  const cent = offen || erstattung == null ? null : erstattung - kosten;
+  return {cent, anzahl, bestellungen, kosten, erstattung};
 }
 
 // Flexbox bricht die Aktionen um, sobald der tatsächliche Text samt Abständen zu breit ist.
