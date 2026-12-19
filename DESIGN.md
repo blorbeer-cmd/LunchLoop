@@ -40,9 +40,11 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Bei Bedarf stehen die Zahlen je Kind in einer zweiten Zeile. Damit die Tabelle beim Wechsel der Aktion ruhig bleibt, berücksichtigt die Leiste bei gemischter Auswahl auch den Platz für „abbestellen“. Am Handy bleibt Platz für drei Textzeilen. Gewählte, aber gerade
        nicht angezeigte Tage (anderer Zeitraum, Wochentag) meldet der Chip „⇱ n außerhalb“. Er öffnet dieselbe Vorschau wie der Hauptknopf.
        Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand, nur die Liste scrollt. Tage außerhalb der Ansicht sind markiert. Nicht zur Aktion passende Tage außerhalb
-       stehen getrennt als unverändert da. Abwählen geht je Tag, je Kalenderwoche im jeweiligen Abschnitt oder für alle Tage außerhalb.
-       Die Auswahl ändert sich sofort, auch wenn man die Vorschau danach schließt. Vor der nächsten Bestätigung werden Beträge und Hinweise neu berechnet.
-       Der Fokus bleibt beim Abwählen in der Liste, die Scrollposition bleibt nach Möglichkeit erhalten. Ohne verbleibende Aktion schließt sich die Vorschau.
+       stehen getrennt als unverändert da. Kästchen gibt es je Tag, je Kalenderwoche im jeweiligen Abschnitt und für alle Tage außerhalb.
+       Die Häkchen ändern zunächst nur die Vorschau. Abgewählte Einträge bleiben zum erneuten Anhaken sichtbar. Der Dienst berechnet Beträge und Hinweise neu.
+       Die Bestätigung übernimmt die Abwahl. Beim Schließen mit Änderungen fragt LunchLoop nach der Anzahl der abgewählten Tage.
+       Man kann die Abwahl übernehmen, die bisherige Auswahl behalten oder zur Vorschau zurückkehren. Das Schließen sendet keine Buchung.
+       Der Fokus bleibt beim Abwählen in der Liste, die Scrollposition bleibt nach Möglichkeit erhalten. Ohne verbleibende Aktion bleibt die Bestätigung gesperrt.
        Beide Knöpfe öffnen immer zuerst die **Vorschau** (Kind, Tag, Aktion, Preis, Summe); gesendet wird erst nach der Bestätigung. Danach zeigt das
        Ergebnis je Kind und Tag: von MensaMax bestätigt, nicht gebucht oder unklar (mit Grund). Eine gemischte Auswahl bestellt und bestellt ab jeweils
        mit eigener Zahl, die Automatik bestellt nie ab.
