@@ -41,6 +41,8 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        nicht angezeigte Tage (anderer Zeitraum, Wochentag) meldet der Chip „⇱ n außerhalb“. Er öffnet dieselbe Vorschau wie der Hauptknopf.
        Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand, nur die Liste scrollt. Tage außerhalb der Ansicht sind markiert. Nicht zur Aktion passende Tage außerhalb
        stehen getrennt als unverändert da. Kästchen gibt es je Tag, je Kalenderwoche im jeweiligen Abschnitt und für alle Tage außerhalb.
+       Ohne manuelle Auswahl schlägt die Vorschau die passenden Tage des Zeitraums vor. In der Wochenansicht bleiben alle Kästchen leer,
+       bis man eine geänderte Auswahl ausdrücklich übernimmt oder die Aktion bestätigt. Abbrechen ohne Änderung lässt die ursprüngliche Auswahl bestehen.
        Die Häkchen ändern zunächst nur die Vorschau. Abgewählte Einträge bleiben zum erneuten Anhaken sichtbar. Der Dienst berechnet Beträge und Hinweise neu.
        Die Bestätigung übernimmt die Abwahl. Beim Schließen mit Änderungen fragt LunchLoop nach der Anzahl der abgewählten Tage.
        Man kann die Abwahl übernehmen, die bisherige Auswahl behalten oder zur Vorschau zurückkehren. Das Schließen sendet keine Buchung.

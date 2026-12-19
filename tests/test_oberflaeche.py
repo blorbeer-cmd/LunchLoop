@@ -889,23 +889,78 @@ class Oberflaeche(unittest.TestCase):
                 seite.locator("#aktion").click()
                 seite.locator("#bestaetigen").wait_for()  # die Vorschau steht, gesendet ist nichts
                 self.assertEqual(self.anbieter.gesendet, [])
-                woche = {s for s in seite.evaluate("[...zustand.auswahl]")}
-                self.assertEqual({s.split("|")[1] for s in woche}, {"2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"} & {s.split("|")[1] for s in woche})
-                self.assertTrue(all("2026-12-07" <= s.split("|")[1] <= "2026-12-13" for s in woche))  # nur die angezeigte Woche
+                woche = seite.locator("#fenster [data-tag]").evaluate_all("zeilen => zeilen.map(z => z.dataset.tag)")
+                self.assertEqual(set(woche), {f"{kind}|2026-12-{tag:02d}" for kind in ("anna", "ben") for tag in range(7, 12)})
+                self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
                 self.assertEqual(self.anbieter.bestellt, set())
                 self.kein_seitwaerts_scrollen(seite)
 
-    def test_automatische_wochenauswahl_setzt_auch_die_kaestchen(self):
+    def test_zeitraumvorschau_ohne_aenderung_setzt_keine_haekchen(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
         seite = self.seite("pc")
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
+        for aktion, anzahl in (("bestellen", 3), ("abbestellen", 1), ("beides", 4)):
+            with self.subTest(aktion=aktion):
+                self.aktion_waehlen(seite, aktion)
+                seite.locator("#aktion").click()
+                expect(seite.locator("dialog[open] .v-abwahl:checked")).to_have_count(anzahl)
+                seite.get_by_role("button", name="Abbrechen").click()
+                expect(seite.locator("dialog[open]")).to_have_count(0)
+                self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+                expect(seite.locator("#wochenkarte [data-zeile] input:checked")).to_have_count(0)
+                expect(seite.locator("#auswahl-leeren")).to_be_hidden()
+        self.assertFalse(self.anbieter.gesendet)
+
+    def test_zeitraumvorschau_speichert_nur_bestaetigte_aenderungen(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        self.eigener_zeitraum(seite, "2026-12-07", "2026-12-08")
+        for speichern in (False, True):
+            seite.locator("#aktion").click()
+            seite.locator('dialog[open] [data-tag="anna|2026-12-07"] .v-abwahl').uncheck()
+            expect(seite.locator("#bestaetigen")).to_contain_text("3 Essen bestellen")
+            seite.keyboard.press("Escape")
+            self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+            seite.get_by_role("button", name="Abwahl übernehmen" if speichern else "Bisherige Auswahl behalten").click()
+            expect(seite.locator("dialog[open]")).to_have_count(0)
+            expect(seite.locator("#wochenkarte [data-zeile] input:checked")).to_have_count(3 if speichern else 0)
+        self.assertEqual(seite.evaluate("[...zustand.auswahl].sort()"), ["anna|2026-12-08", "ben|2026-12-07", "ben|2026-12-08"])
+        self.assertFalse(self.anbieter.gesendet)
+
+    def test_zeitraumvorschau_ueberschreibt_keine_spaetere_manuelle_wahl(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        gehalten = []
+        seite.route("**/api/vorschau", lambda route: gehalten.append(route), times=1)
+        seite.evaluate("""() => {
+            const original = vorschau;
+            vorschau = (...argumente) => (window.vorschauFertig = original(...argumente));
+        }""")
         seite.locator("#aktion").click()
-        seite.locator("#bestaetigen").wait_for()
-        seite.get_by_role("button", name="Abbrechen").click()  # Vorschau abgebrochen, die Auswahl bleibt stehen
-        gewaehlt = seite.evaluate("zustand.auswahl.size")
-        self.assertGreater(gewaehlt, 0)
-        self.assertEqual(seite.locator('#wochenkarte [data-zeile] input:checked').count(), gewaehlt)  # sichtbar = tatsächlich gewählt
-        seite.locator('#wochenkarte [data-zeile] input:checked').first.uncheck()
-        self.assertEqual(seite.evaluate("zustand.auswahl.size"), gewaehlt - 1)
+        self.warten_auf(seite, gehalten)
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        gehalten[0].continue_()
+        seite.evaluate("window.vorschauFertig")
+        expect(seite.locator("dialog[open]")).to_have_count(0)
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])
+        self.assertFalse(self.anbieter.gesendet)
+
+    def test_zeitraumvorschau_mit_ungelesenem_tag_bestellt_nur_die_bestaetigten(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        self.eigener_zeitraum(seite, "2026-12-11", "2026-12-14")
+        seite.locator("#aktion").click()
+        expect(seite.locator("#bestaetigen")).to_have_text("2 bestellen + 2 lesen und bestellen")
+        seite.mouse.click(2, 2)
+        expect(seite.locator("dialog[open]")).to_have_count(0)
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        seite.locator("#aktion").click()
+        seite.locator('dialog[open] [data-tag="anna|2026-12-14"] .v-abwahl').uncheck()
+        expect(seite.locator("#bestaetigen")).to_have_text("2 bestellen + 1 lesen und bestellen")
+        seite.locator("#bestaetigen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG + timedelta(days=4)), ("ben", MONTAG + timedelta(days=4)), ("ben", MONTAG + timedelta(days=7))})
 
     def test_aufgaben_verschwinden_ohne_gueltigen_stand(self):
         self.kinder_anlegen()
@@ -2670,7 +2725,7 @@ class Oberflaeche(unittest.TestCase):
         text = seite.locator("dialog[open]").text_content()
         self.assertIn("Anna", text)
         self.assertNotIn("Ben", text)
-        self.assertTrue(all(a.startswith("anna|") for a in seite.evaluate("[...zustand.auswahl]")))
+        expect(seite.locator('#fenster [data-tag^="anna|"]')).to_have_count(5)
         self.assertEqual(self.anbieter.gesendet, [])
         seite.get_by_role("button", name="Abbrechen").click()
         seite.locator('[data-kind-chip="ben"]').check()
@@ -2719,7 +2774,8 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#auswahlzahl")).not_to_contain_text("gewählt")  # die Ansicht ist neu aufgebaut
         seite.locator("#aktion").click()  # ohne Auswahl: gilt auch hier nur für die angezeigten Wochentage
         seite.locator("#bestaetigen").wait_for()
-        self.assertFalse(any(a.split("|")[1] == "2026-12-09" for a in seite.evaluate("[...zustand.auswahl]")))
+        expect(seite.locator('#fenster [data-tag$="|2026-12-09"]')).to_have_count(0)
+        expect(seite.locator("#fenster [data-tag]")).to_have_count(8)
 
     def test_entferntes_kind_laesst_das_verbleibende_kind_gewaehlt(self):
         self.kinder_anlegen()
@@ -2788,7 +2844,8 @@ class Oberflaeche(unittest.TestCase):
         self.assertFalse(seite.locator("#aktion").is_disabled())
         self.assertIn("10 bestellen und 10 nach dem Lesen bestellen", seite.locator("#aktion").get_attribute("aria-label"))  # die zweite Woche ist noch nicht gelesen
         seite.locator("#aktion").click()
-        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 20)  # nach dem Laden gilt die Beschriftung wieder
+        expect(seite.locator(".v-abwahl:checked")).to_have_count(20)  # nach dem Laden gilt die Beschriftung wieder
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
 
     def test_lokales_neuzeichnen_behaelt_den_unbekannten_stand(self):
         self.kinder_anlegen()
