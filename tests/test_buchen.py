@@ -203,6 +203,43 @@ class BuchenBasis(unittest.TestCase):
 
 
 class Normalfall(BuchenBasis):
+    def test_speicherfehler_im_letzten_teil_behaelt_bestaetigte_essen(self):
+        wochen = [MONTAG + timedelta(weeks=i) for i in range(5)]
+        self.abrufen(wochen)
+        paare = [(kind, w + timedelta(days=t)) for w in wochen for t in range(5) for kind in ("anna", "ben")][:41]
+        original = speicher_modul.Speicher.bestellanfrage_ersetzen
+
+        def speichern(*args, **kwargs):
+            if len(self.anbieter.aufrufe) == 2:
+                raise speicher_modul.sqlite3.OperationalError("disk full")
+            return original(*args, **kwargs)
+
+        with patch.object(speicher_modul.Speicher, "bestellanfrage_ersetzen", speichern):
+            _, e = self.senden(*paare)
+        self.assertEqual((len(e["gebucht"]), len(e["unklar"]), e["summe_cent"]), (40, 1, 15200))
+        self.assertEqual({(z["kind"], z["datum"]) for z in e["gebucht"] + e["unklar"]},
+                         {(k, t.isoformat()) for k, t in paare})
+
+    def test_drei_bloecke_eine_kennung(self):
+        wochen = [MONTAG + timedelta(weeks=i) for i in range(12)]
+        self.abrufen(wochen)
+        paare = [(kind, w + timedelta(days=t)) for kind in ("anna", "ben") for w in wochen for t in range(5)]
+        for aktion in ("bestellen", "abbestellen"):
+            kennung, e = self.senden(*paare, aktion=aktion)
+            self.assertEqual((len(e["gebucht"]), e["summe_cent"]), (120, 120 * 380))
+            self.assertEqual(buchen.fortschritt(self.speicher, kennung), {"gesamt": 120, "bearbeitet": 120})
+        self.assertEqual(len(self.anbieter.aufrufe), 6)
+        self.assertEqual(len(set(self.anbieter.gesendet)), 240)
+
+    def test_unklarer_erster_block_stoppt_den_rest(self):
+        wochen = [MONTAG + timedelta(weeks=i) for i in range(5)]
+        self.abrufen(wochen)
+        self.anbieter.absturz_nach_senden = True
+        _, e = self.senden(*[(kind, w + timedelta(days=t)) for kind in ("anna", "ben") for w in wochen for t in range(5)])
+        self.assertEqual(len(self.anbieter.aufrufe), 1)
+        self.assertEqual((len(e["unklar"]), len(e["nicht_gebucht"])), (1, 49))
+        self.assertEqual(sum("vorherige Teil" in z["grund"] for z in e["nicht_gebucht"]), 10)
+
     def test_bestellt_nur_das_gewaehlte_kind_und_den_gewaehlten_tag(self):
         self.abrufen()
         _, ergebnis = self.senden(("anna", MONTAG))

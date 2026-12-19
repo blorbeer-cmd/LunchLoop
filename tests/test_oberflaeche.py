@@ -4,6 +4,7 @@
 import json
 import re
 import tempfile
+import threading
 import time
 import unittest
 from datetime import date, timedelta
@@ -80,6 +81,26 @@ class Oberflaeche(unittest.TestCase):
 
     def kein_seitwaerts_scrollen(self, seite):
         self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+
+    def test_fortschritt_grosser_auftrag(self):
+        weiter = threading.Event()
+        self.anbieter.beim_klick = lambda kind, tag: weiter.wait(25) if len(self.anbieter.gesendet) == 40 else None
+        self.kinder_anlegen()
+        wochen = [MONTAG + timedelta(weeks=i) for i in range(12)]
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, wochen)
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="12 Wochen", exact=True).check()
+        expect(seite.locator("tr.wochenzeile")).to_have_count(12)
+        seite.locator("#aktion").click()
+        expect(seite.locator("#bestaetigen")).to_contain_text("120 Essen bestellen")
+        seite.locator("#bestaetigen").click()
+        try:
+            seite.get_by_role("button", name="41 von 120 bearbeitet").wait_for(timeout=20000)
+        finally:
+            weiter.set()
+        seite.get_by_role("heading", name="Ergebnis").wait_for(timeout=30000)
+        self.assertEqual(len(self.anbieter.aufrufe), 3)
+        self.assertEqual(len(set(self.anbieter.gesendet)), 120)
 
     def test_fristen_in_einstellungen_speichern_und_loeschen(self):
         for breite in BREITEN:
@@ -3503,7 +3524,7 @@ class Oberflaeche(unittest.TestCase):
         expect(zaehlung).to_have_text("· Stand unbekannt")  # nie alte Zahlen ohne gültigen Stand
         self.assertNotIn("offen", zaehlung.text_content())
 
-    def test_gemischten_zeitraum_verkleinern_behaelt_die_andere_aktion(self):
+    def test_gemischter_grosser_zeitraum_behaelt_die_andere_aktion(self):
         self.kinder_anlegen()
         ausnahme = ("anna", MONTAG)
         alle = {(kind, MONTAG + timedelta(days=7 * w + t)) for kind in ("anna", "ben") for w in range(8) for t in range(5)}
@@ -3516,10 +3537,9 @@ class Oberflaeche(unittest.TestCase):
                 expect(seite.locator("tr.wochenzeile")).to_have_count(8)
                 self.aktion_waehlen(seite, "beides")
                 seite.locator("#aktion").click()
-                andere = "Abbestellen" if aktion == "bestellen" else "Bestellen"
-                expect(seite.locator("#fenster")).to_contain_text(f"Zum {andere} bleibt 1 Tag ausgewählt.")
+                expect(seite.locator("#bestaetigen")).to_be_enabled()
                 seite.get_by_role("checkbox", name=f"KW 50 · {aktion}").uncheck()
-                seite.get_by_role("button", name="Schließen", exact=True).click()
+                seite.get_by_role("button", name="Abbrechen", exact=True).click()
                 expect(seite.locator("#abwahl-frage")).to_contain_text("9 Tage wirklich abwählen?")
                 seite.get_by_role("button", name="Abwahl übernehmen").click()
                 erwartet = {f"{kind}|{tag}" for kind, tag in alle if tag >= MONTAG + timedelta(days=7)} | {"anna|2026-12-07"}
@@ -3556,11 +3576,10 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name="Abwahl übernehmen").click()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 200)
         seite.locator("#aktion").click()
-        expect(seite.locator("#fenster")).to_contain_text("bis zu 40 Essen")
-        expect(seite.locator("#bestaetigen")).to_have_count(0)
+        expect(seite.locator("#bestaetigen")).to_contain_text("200 Essen bestellen")
         expect(seite.locator(".v-abwahl")).to_have_count(200)
         seite.get_by_role("checkbox", name="Alle außerhalb").uncheck()
-        seite.get_by_role("button", name="Schließen", exact=True).click()
+        seite.get_by_role("button", name="Abbrechen", exact=True).click()
         seite.get_by_role("button", name="Abwahl übernehmen").click()
         seite.locator("#aktion").click()
         expect(seite.locator("#bestaetigen")).to_contain_text("20 Essen bestellen")

@@ -1820,6 +1820,25 @@ function auswahlAbziehen(gewaehlt) {
   for (const g of gewaehlt) { zustand.auswahl.delete(g.kind + "|" + g.datum); delete zustand.menueTag[g.kind + "|" + g.datum]; menueHinweisLoeschen(g.kind + "|" + g.datum); }
 }
 
+function bestellFortschritt(id, anzahl, knopf) {
+  if (!(anzahl > 40)) return () => {};
+  let fertig = false, timer;
+  knopf.textContent = "0 von " + anzahl + " bearbeitet …";
+  async function nachsehen() {
+    try {
+      const r = await api("GET", "fortschritt/" + encodeURIComponent(id));
+      if (!r.ok) return;
+      const stand = r.daten;
+      if (!fertig && stand.gesamt === anzahl) {
+        knopf.textContent = stand.bearbeitet === anzahl ? "Ergebnis wird geprüft …" : stand.bearbeitet + " von " + anzahl + " bearbeitet …";
+      }
+    } catch { /* Nur die Bestellantwort entscheidet über den Ausgang. */ }
+    finally { if (!fertig && knopf.isConnected) timer = setTimeout(nachsehen, 1500); }
+  }
+  timer = setTimeout(nachsehen, 1000);
+  return () => { fertig = true; clearTimeout(timer); };
+}
+
 /* Sendet einen Auftrag. Rückgabe {ok: true, daten, ctx} nur bei einer Antwort des Dienstes; in allen anderen Fällen (nichts gesendet, Ausgang unklar)
    wurde der Grund schon gezeigt und die Ansicht aufgefrischt: {ok: false}. Das Ergebnis zeigt der Aufrufer. */
 async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = zustand.dialogNr, stopp = null) {  // stopp: nur bei unklarem Ausgang gezeigt, nennt die dann ungesendete zweite Aktion
@@ -1828,10 +1847,11 @@ async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = 
   knopf.textContent = "Wird gesendet …";
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const ctx = {marke, id};  // das Fenster, aus dem bestätigt wurde: nur dort darf das Ergebnis sofort erscheinen, sonst als Hinweis
+  const ende = bestellFortschritt(id, gewaehlt.length, knopf);
   const r = await api("POST", "bestellen", {anfrage_id: id, aktion, tage,
     bestaetigt: {aktion: v.aktion, tage: gewaehlt.map(({kind, datum, menue}) => ({kind, datum, ...(menue ? {menue} : {})})), summe_cent: v.summe_cent,
       preise: gewaehlt.map(({kind, datum, preis_cent}) => ({kind, datum, preis_cent})), konto_stand: v.konto_stand},
-    ...(trotz.length ? {trotz_frist: trotz} : {})});
+    ...(trotz.length ? {trotz_frist: trotz} : {})}).finally(ende);
   const sicherNichtGesendet = !r.ok && r.status >= 400 && r.status < 500 && !r.daten.gebucht;
   if (!r.ok && !sicherNichtGesendet) {
     const unklar = "Der Ausgang einer Bestellung ist unklar. ";

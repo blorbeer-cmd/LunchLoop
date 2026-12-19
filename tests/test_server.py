@@ -5,7 +5,8 @@ import http.client
 import json
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from lunchloop import geheim, server
@@ -166,6 +167,18 @@ class Server(unittest.TestCase):
         self.assertFalse(self.anfrage("GET", "/api/automatik")[1]["ein"])
         self.assertEqual(self.anfrage("PUT", "/api/automatik", {"ein": True})[0], 400)
         self.assertEqual(self.anfrage("PUT", "/api/automatik", {"ein": True, "preis_max_cent": 450, "wochen_voraus": 3})[0], 200)
+
+    def test_grosse_menueauswahl_kommt_vollstaendig_an(self):
+        tage = [{"kind": k * 30, "datum": (JETZT.date() + timedelta(days=i)).isoformat(), "menue": "Ä" * 60}
+                for k in "abcd" for i in range(50)]
+        preise = [{"kind": t["kind"], "datum": t["datum"], "preis_cent": 380} for t in tage]
+        for pfad, methode, inhalt in [("vorschau", "vorschau", {"tage": tage}),
+                                      ("bestellen", "bestellen", {"tage": tage, "anfrage_id": "test-200",
+                                       "bestaetigt": {"tage": tage, "preise": preise, "summe_cent": 76000,
+                                                      "aktion": "bestellen", "konto_stand": "test"}})]:
+            with patch.object(self.dienst, methode, return_value=(200, {})) as ziel:
+                self.assertEqual(self.anfrage("POST", "/api/" + pfad, inhalt)[0], 200)
+                ziel.assert_called_once_with(inhalt)
 
     def test_unbekannter_pfad_und_zu_grosse_eingabe(self):
         self.assertEqual(self.anfrage("GET", "/api/gibtsnicht")[0], 404)

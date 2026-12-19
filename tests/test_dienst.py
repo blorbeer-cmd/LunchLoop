@@ -68,6 +68,22 @@ class DienstBasis(unittest.TestCase):
 
 
 class Bestellen(DienstBasis):
+    def test_auswahlgrenze_fuer_tage_und_zeitraum(self):
+        kinder = ["anna", "ben", "caro", "dani"]
+        with patch.object(self.dienst.speicher, "kinder", return_value=[{"id": k} for k in kinder]):
+            for anzahl, n in [(200, 4), (201, 3)]:
+                tage = anzahl // n
+                zeitraum = {"kinder": kinder[:n], "wochentage": ["mo", "di", "mi", "do", "fr", "sa", "so"],
+                            "von": MONTAG.isoformat(), "bis": (MONTAG + timedelta(days=tage - 1)).isoformat()}
+                liste = {"tage": [{"kind": k, "datum": (MONTAG + timedelta(days=i)).isoformat()}
+                                   for k in kinder[:n] for i in range(tage)]}
+                for eingabe in (liste, zeitraum):
+                    if anzahl == 200:
+                        self.assertEqual(len(self.dienst.bestell_paare(eingabe)), 200)
+                    else:
+                        with self.assertRaises(ValueError):
+                            self.dienst.bestell_paare(eingabe)
+
     def test_zwei_kinder_je_ein_tag_nur_diese_werden_bestellt(self):
         self.abrufen()
         status, antwort = self.bestellen(("anna", MONTAG), ("ben", DIENSTAG))

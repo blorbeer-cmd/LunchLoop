@@ -86,12 +86,12 @@ def handler_bauen(app: Anwendung):
             herkunft = self.headers.get("Origin")
             return herkunft is None or herkunft in {f"http://{h}" for h in erlaubte_hosts(app.port)}
 
-        def _eingabe(self):
+        def _eingabe(self, grenze=MAX_KOERPER):
             try:
                 laenge = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 laenge = -1
-            if laenge < 0 or laenge > MAX_KOERPER:
+            if laenge < 0 or laenge > grenze:
                 self.close_connection = True  # Körper wird nicht gelesen
                 return None, fehler(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Die Eingabe ist zu groß.")
             if laenge == 0:
@@ -143,7 +143,11 @@ def handler_bauen(app: Anwendung):
             if not teile.path.startswith("/api/") or not self._token_ok():
                 self._json(HTTPStatus.UNAUTHORIZED, {"fehler": "Bitte LunchLoop über das Symbol neu öffnen."})
                 return
-            eingabe, problem = self._eingabe()
+            # 200 Tage mit bis zu 60 Menüzeichen, auch als JSON-Escapes und nochmals in der Bestätigung.
+            grenze = MAX_KOERPER
+            if methode == "POST" and teile.path in ("/api/vorschau", "/api/bestellen"):
+                grenze = 384 * 1024
+            eingabe, problem = self._eingabe(grenze)
             if problem:
                 self._json(*problem)
                 return
@@ -235,6 +239,9 @@ def handler_bauen(app: Anwendung):
                     return dienst.vorschau(eingabe)
                 if muster == ("POST", "bestellen"):
                     return dienst.bestellen(eingabe)
+                if methode == "GET" and teile[0] == "fortschritt" and len(teile) == 2 and 8 <= len(teile[1]) <= 64:
+                    from . import buchen
+                    return antwort(HTTPStatus.OK, buchen.fortschritt(dienst.speicher, teile[1]))
                 if methode == "GET" and teile[0] == "auftrag" and len(teile) >= 2:  # die Kennung darf einen Schrägstrich enthalten (wie beim Bestellen)
                     return dienst.auftrag_status("/".join(teile[1:]))
                 if muster == ("GET", "automatik"):

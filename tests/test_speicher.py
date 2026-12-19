@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import date, timedelta
 
 from lunchloop import abruf, mensamax, regeln
@@ -51,7 +52,7 @@ class Kinder(unittest.TestCase):
         speicher = Speicher(ordner.name)
         speicher.kind_speichern("anna", "Anna", ANNA)
         import sqlite3
-        with sqlite3.connect(speicher.pfad) as db:  # Stand einer früheren Version: Tabelle ohne Spalte menue
+        with closing(sqlite3.connect(speicher.pfad)) as db, db:  # Stand einer früheren Version: Tabelle ohne Spalte menue
             db.execute("ALTER TABLE kinder DROP COLUMN menue")
         neu = Speicher(ordner.name)
         self.assertEqual(neu.kinder(), [{"id": "anna", "name": "Anna", "wochentage": ["mo", "di", "mi", "do", "fr"], "menue": None}])
@@ -119,10 +120,10 @@ class Stand(unittest.TestCase):
         ordner = tempfile.TemporaryDirectory()
         self.addCleanup(ordner.cleanup)
         speicher = Speicher(ordner.name)
-        with sqlite3.connect(speicher.pfad) as db:  # Stand einer früheren Version
+        with closing(sqlite3.connect(speicher.pfad)) as db, db:  # Stand einer früheren Version
             db.execute("ALTER TABLE abruf_essen DROP COLUMN menues")
         neu = Speicher(ordner.name)
-        with sqlite3.connect(neu.pfad) as db:
+        with closing(sqlite3.connect(neu.pfad)) as db, db:
             self.assertIn("menues", [z[1] for z in db.execute("PRAGMA table_info(abruf_essen)")])
 
     def test_datenbank_ohne_spalte_menue_bei_buchungen_wird_beim_start_ergaenzt(self):
@@ -130,7 +131,7 @@ class Stand(unittest.TestCase):
         ordner = tempfile.TemporaryDirectory()
         self.addCleanup(ordner.cleanup)
         speicher = Speicher(ordner.name)
-        with sqlite3.connect(speicher.pfad) as db:
+        with closing(sqlite3.connect(speicher.pfad)) as db, db:
             db.execute("ALTER TABLE buchungen DROP COLUMN menue")
         neu = Speicher(ordner.name)
         speicher_mit = neu.buchung_planen("m-9", "bestellen", [("anna", "2026-12-07", 380, "Allergikeressen"), ("ben", "2026-12-07", 380)], JETZT, {})
