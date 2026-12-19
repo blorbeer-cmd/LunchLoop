@@ -7,6 +7,10 @@ Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 > (Installer, Aufgabenplanung, Benachrichtigung) sind gebaut und gegen einen Simulator getestet; der Test mit
 > echten Konten und auf echten PCs läuft noch. Was geplant ist, steht in [`KONZEPT.md`](KONZEPT.md).
 
+**Neu in der nächsten Version** – Über „außerhalb“ und den Bestellknopf öffnest du dieselbe Vorschau.
+Dort kannst du Tage abwählen. Die Auswahl bleibt auch nach dem Schließen geändert.
+Bestätigen und Abbrechen bleiben oben sichtbar. Ein Klick daneben schließt das Fenster.
+
 ## So soll es funktionieren
 
 1. LunchLoop auf dem eigenen Windows-PC installieren.

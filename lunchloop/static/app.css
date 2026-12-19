@@ -415,7 +415,7 @@ details.karte summary { cursor: pointer; min-height: var(--touch); display: flex
 .vorschau-tabelle .v-kind span, .vorschau-tabelle .v-aktion span { display: block; }
 .vorschau-tabelle .v-tag { white-space: nowrap; }
 .vorschau-tabelle .v-preis { padding-right: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-@media (max-width: 30rem) {
+@media (max-width: 36rem) {
   .vorschau-tabelle thead { display: none; }
   .vorschau-tabelle tr { display: grid; grid-template-columns: 1fr auto; column-gap: var(--space-3); border-top: 1px solid var(--edge); padding: var(--space-2) 0; }
   .vorschau-tabelle td { padding: 2px 0; border: 0; }
@@ -426,18 +426,21 @@ details.karte summary { cursor: pointer; min-height: var(--touch); display: flex
 }
 .textknopf { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; font: inherit; font-size: var(--text-s); font-weight: 600; color: var(--plum); background: none; border: 0; cursor: pointer; text-align: left; }
 .textknopf .unterstrichen { text-decoration: underline; }
-.ausserhalb { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); max-height: 55vh; overflow: auto; }
-.ausserhalb-woche { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--edge); }
-.tag-chip { min-height: var(--touch); gap: var(--space-2); }
-.tag-chip .symbol { width: 14px; height: 14px; flex: none; }
-/* Jeder Tag im Fenster nennt, was mit ihm geschieht: bestellen (Plum) oder abbestellen (Beere); der Text trägt die Aussage, die Farbe ist nur Zusatz. */
-.woche-titel { display: grid; gap: 2px; }
-.ausserhalb-summe { margin: 0 0 var(--space-2); }
-.chip-aktion { font-size: var(--text-s); font-weight: 650; }
-.tag-chip.zum-bestellen { border-color: var(--plum); }
-.tag-chip.zum-bestellen .chip-aktion { color: var(--plum); }
-.tag-chip.zum-abbestellen { border-color: var(--berry); }
-.tag-chip.zum-abbestellen .chip-aktion { color: var(--berry); }
+/* Nur die Liste scrollt. Auch lange Bestätigungen dürfen am Handy umbrechen. */
+dialog[open]:has(.v-liste) { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100dvh - var(--space-4)); }
+.v-aktionen { flex: none; padding-bottom: var(--space-3); border-bottom: 1px solid var(--edge); }
+.v-aktionen .knopf { white-space: normal; min-width: 0; padding-block: var(--space-2); }
+.v-aktionen .haupt { flex: 1 1 9rem; }
+.v-liste { padding-top: var(--space-2); overflow: auto; overflow-wrap: anywhere; }
+.v-liste .v-abwahl { display: flex; margin-left: auto; }
+.v-liste .v-gruppe { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.v-liste .v-woche th { padding: 0; grid-column: 1 / -1; }
+.v-liste #lesen-tabelle .v-preis { white-space: normal; max-width: 7rem; }
+@media (max-height: 22rem) {
+  dialog[open]:has(.v-liste) { padding-block: var(--space-1); }
+  dialog:has(.v-liste) .kopf { margin-bottom: 0; }
+  .v-aktionen { padding-bottom: var(--space-1); }
+}
 .erklaerung { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--radius-s); }
 .erklaerung summary { cursor: pointer; min-height: var(--touch); display: flex; align-items: center; font-weight: 650; color: var(--plum); }
 .erklaerung ul { margin: 0 0 var(--space-2); padding-left: var(--space-4); display: grid; gap: var(--space-2); font-size: var(--text-s); }
