@@ -353,6 +353,27 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("""() => { for (const d of ['2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11']) zustand.auswahl.add('anna|' + d); auswahlAktualisieren(); }""")
         expect(seite.get_by_text("Guthaben von Anna reicht nicht")).to_be_visible()
 
+    def test_guthabenwarnung_bleibt_bei_zusaetzlichem_ungelesenem_tag(self):
+        self.kinder_anlegen()
+        konten = self.dienst.speicher.mensamax_kennzeichen()
+        with self.dienst.speicher._verbindung() as db:
+            db.execute("INSERT INTO abruf_guthaben VALUES (?, ?, ?, ?)",
+                       ("anna", (JETZT + timedelta(seconds=1)).isoformat(), 0, konten["anna"]))
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        for kind in ("anna", "ben"):
+            seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
+        warnung = seite.get_by_text("Guthaben von Anna reicht nicht")
+        expect(warnung).to_be_visible()
+        for kind in ("anna", "ben"):
+            seite.locator(f'[id="w-{kind}|2026-12-14"]').check()
+        expect(warnung).to_be_visible()
+        expect(seite.locator(".aufgaben")).not_to_contain_text("Guthaben von Ben")
+        expect(seite.locator("#modus-bestellen")).to_contain_text("Anna Betrag offen")
+        seite.locator('[id="w-anna|2026-12-07"]').uncheck()
+        expect(warnung).to_have_count(0)
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_bestellvorschau_warnt_je_kind_mit_bezahlbarem_zeitraum(self):
         self.kinder_anlegen()
         konten = self.dienst.speicher.mensamax_kennzeichen()

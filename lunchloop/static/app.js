@@ -755,10 +755,10 @@ function aufgabenListe(u) {
     // Nur die Tage zählen, die jetzt zum Bestellen gewählt sind: das Guthaben muss erst reichen, wenn wirklich bestellt wird.
     if (zustand.aktionEff === "abbestellen") continue;
     const auswahl = kontoAuswahl([...zustand.auswahl].filter(s => s.startsWith(k.id + "|")), zustand.aktionEff);
-    if (auswahl.cent == null) continue;
-    const bedarf = -auswahl.cent;
+    const bedarf = auswahl.mindestbedarf;
+    if (bedarf == null) continue;
     if (k.guthaben_cent != null && bedarf > 0 && k.guthaben_cent < bedarf) {
-      zeilen.push(zeile("hinweis", `Guthaben von ${k.name} reicht nicht für die Auswahl`, `${euro(k.guthaben_cent)} für ${euro(bedarf)} · Aufladen geht nur in MensaMax`));
+      zeilen.push(zeile("hinweis", `Guthaben von ${k.name} reicht nicht für die Auswahl`, `${euro(k.guthaben_cent)} für ${auswahl.cent == null ? "mindestens " : ""}${euro(bedarf)} · Aufladen geht nur in MensaMax`));
     }
   }
   if (!zeilen.length) return el("section", {klasse: "aufgaben leer", "aria-label": "Zu erledigen", hidden: true});
@@ -944,7 +944,7 @@ function sammelnSperren(sperren) {
   for (const k of document.querySelectorAll("#wochenkarte input.gruppenkasten")) k.disabled = sperren;
 }
 function kontoAuswahl(schluessel, modus = "bestellen") {
-  let cent = 0, anzahl = 0;
+  let bekannt = 0, anzahl = 0, offen = false, erstattungOffen = false;
   for (const s of schluessel) {
     const t = zustand.preise?.[s];
     const ab = t?.status === "bestellt" && modus !== "bestellen";
@@ -952,10 +952,13 @@ function kontoAuswahl(schluessel, modus = "bestellen") {
     const lesen = t?.status === "unbekannt" && modus === "bestellen";
     if (!ab && !be && !lesen) continue;
     anzahl++;
-    if (t.preis == null || lesen) cent = null;
-    else if (cent != null) cent += ab ? t.preis : -t.preis;
+    if (t.preis == null || lesen) {
+      offen = true;
+      if (ab) erstattungOffen = true;
+    } else bekannt += ab ? t.preis : -t.preis;
   }
-  return {cent, anzahl};
+  // Weitere Kosten erhöhen den Bedarf nur. Eine unbekannte Erstattung könnte ihn dagegen decken.
+  return {cent: offen ? null : bekannt, anzahl, mindestbedarf: erstattungOffen ? null : -bekannt};
 }
 function auswahlAktualisieren() {
   const z = $("#auswahlzahl");
