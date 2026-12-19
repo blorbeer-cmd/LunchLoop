@@ -1057,6 +1057,24 @@ class Oberflaeche(unittest.TestCase):
         breit.get_by_text("1 gewählt").wait_for()
         self.assertLess(breit.locator(".auswahlleiste").evaluate("(l) => l.getBoundingClientRect().height"), 75)
 
+    def test_auswahlleiste_nutzt_beim_verkleinern_und_vergroessern_den_platz(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        for kind in ("anna", "ben"):
+            seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        for breite in (1620, 1550, 900, 1280):
+            with self.subTest(breite=breite):
+                seite.set_viewport_size({"width": breite, "height": 800})
+                if breite == 900:
+                    expect(seite.locator("#aktion .kurz")).to_be_visible()
+                else:
+                    expect(seite.locator("#aktion .lang")).to_be_visible()
+                    self.assertIn("€", seite.locator("#aktion").inner_text())
+                    self.assertLess(seite.locator(".auswahlleiste").bounding_box()["height"], 75)
+                self.kein_seitwaerts_scrollen(seite)
+
     def test_auswahlleiste_haelt_hoehe_und_hinweis_beim_wechsel_der_aktion_in_mittleren_fensterbreiten(self):
         self.anbieter.bestellt = {("anna", MONTAG), ("anna", MONTAG + timedelta(days=1))}
         self.kinder_anlegen()
