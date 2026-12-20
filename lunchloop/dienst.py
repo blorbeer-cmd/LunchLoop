@@ -256,6 +256,10 @@ class Dienst:
             with self.schreib_sperre:
                 alt = self.speicher.einstellungen_laden() or {}
                 neu_anbieter = einstellungen.pruefen(self.anbieter, anbieter_felder) if anbieter_felder else self.anbieter
+                if neu_anbieter.als_parameter() != self.anbieter.als_parameter() and self.bestellung_laeuft():
+                    # Adresse und Standardmenü gelten für jeden laufenden Auftrag (Kinder ohne eigenes Menü): erst danach ändern
+                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Adresse und Standardmenü können erst "
+                                                       "danach geändert werden. Bitte in einer Minute erneut speichern.")
                 neu_fristen = einstellungen_pruefen(self.einstellungen, frist_felder) if frist_felder else self.einstellungen
                 self.speicher.einstellungen_speichern({**{k: v for k, v in alt.items() if k not in FRIST_FELDER},
                                                        **neu_anbieter.als_parameter(), **einstellungen_als_json(neu_fristen)})
@@ -542,6 +546,17 @@ class Dienst:
         with self._laufend_sperre:
             versuche = self._laufend.get(anfrage_id, [])
             return bool(versuche) and versuche[0] is versuch
+
+    def _anbieter_geaendert(self, anbieter: dict, kind: str) -> bool:
+        """Vor dem Klick: Gilt für dieses Kind noch dieselbe Adresse und dasselbe Menü wie beim Lesen? Das Menü eines anderen Kindes
+        betrifft den Klick nicht (Review PR #37)."""
+        jetzt = self.speicher.anbieter_parameter()
+        return jetzt["start_url"] != anbieter.get("start_url") or jetzt["menue"].get(kind) != (anbieter.get("menue") or {}).get(kind)
+
+    def bestellung_laeuft(self) -> bool:
+        """Ob gerade irgendein Auftrag (von Hand oder Automatik) läuft."""
+        with self._laufend_sperre:
+            return bool(self._laufend)
 
     def kind_bestellt_gerade(self, kind: str) -> bool:
         """Ob ein laufender Auftrag (von Hand oder Automatik) Tage dieses Kindes enthält."""
@@ -864,7 +879,7 @@ class Dienst:
     def _vor_klick_manuell(self, aktion: str, kind: str, tag: date, anbieter: dict | None = None) -> str | None:
         """Unmittelbar vor jedem Klick: Frist, Pause und (nur beim Bestellen) der aktuelle Wochentag des Kindes. Läuft unter der
         Schreibsperre: Eine gleichzeitig gespeicherte Änderung der Wochentage wirkt entweder vor dem Klick oder danach."""
-        if anbieter is not None and self.speicher.anbieter_parameter() != anbieter:
+        if anbieter is not None and self._anbieter_geaendert(anbieter, kind):
             return ANBIETER_GEAENDERT
         grund = buchen_modul.frist_grund(self.einstellungen, aktion, tag, self.jetzt())
         if grund:
@@ -1238,7 +1253,7 @@ class Dienst:
 
                 def vor_klick(kind: str, tag: date) -> str | None:
                     """Unmittelbar vor jedem Klick: Frist, Einstellung, Pause und Wochentag gelten im Augenblick des Sendens."""
-                    if self.speicher.anbieter_parameter() != anbieter:
+                    if self._anbieter_geaendert(anbieter, kind):
                         return ANBIETER_GEAENDERT
                     grund = buchen_modul.frist_grund(self.einstellungen, "bestellen", tag, self.jetzt())
                     if grund:
