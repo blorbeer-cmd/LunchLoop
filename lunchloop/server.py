@@ -238,10 +238,12 @@ def handler_bauen(app: Anwendung):
                     return dienst.abruf_abbrechen((eingabe or {}).get("nr") if isinstance(eingabe, dict) else None)
                 if muster == ("POST", "vorschau"):
                     return dienst.vorschau(eingabe)
-                if muster == ("POST", "bestellen"):
-                    return dienst.bestellen(eingabe)
-                if muster == ("POST", "bestellen", "beides"):  # erst abbestellen, dann bestellen (Kern: ablauf.beides_weiter)
-                    return dienst.beides(eingabe)
+                if muster in (("POST", "bestellen"), ("POST", "bestellen", "beides")):  # beides: erst abbestellen, dann bestellen
+                    status, daten = (dienst.bestellen if len(teile) == 1 else dienst.beides)(eingabe)
+                    dienst.abschluss_merken((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None, status, daten)
+                    return status, daten
+                if muster == ("POST", "abschluesse", "quittieren"):  # die Oberfläche hat den Ausgang gezeigt
+                    return dienst.abschluss_quittieren((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None)
                 if muster == ("POST", "bestellen", "abbrechen"):  # bricht einen laufenden Auftrag ab; Gesendetes bleibt
                     return dienst.bestellung_abbrechen((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None)
                 if methode == "GET" and teile[0] == "fortschritt" and len(teile) == 2 and 8 <= len(teile[1]) <= 64:

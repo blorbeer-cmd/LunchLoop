@@ -3415,10 +3415,68 @@ class Oberflaeche(unittest.TestCase):
         finally:
             weiter.set()
         seite.get_by_role("heading", name="Ergebnis").wait_for(timeout=15000)
-        expect(seite.locator("#ergebnis-stopp")).to_contain_text("Die Bestellung wurde abgebrochen.")
+        expect(seite.locator("#ergebnis-stopp")).to_contain_text("Die Bestellung wurde abgebrochen: Danach wurde nichts mehr gesendet.")
         expect(seite.locator("#fenster")).to_contain_text("Auf Wunsch abgebrochen – nicht gesendet.")
         self.assertEqual(len(self.anbieter.gesendet), 1)
         expect(seite.get_by_role("button", name="Bestellung abbrechen")).to_have_count(0)
+
+    def test_abbruch_mit_unklarem_tag_fordert_zur_pruefung_auf(self):
+        # Review PR #38: Ein gesendeter Tag mit unklarem Ausgang gilt nie als „nicht gesendet“.
+        self.kinder_anlegen()
+        weiter, erster = threading.Event(), threading.Event()
+        def beim_klick(kind, tag):
+            if not self.anbieter.gesendet:
+                erster.set()
+                weiter.wait(15)
+        self.anbieter.beim_klick = beim_klick
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}  # nach dem ersten Klick ist die Woche nicht lesbar: Ausgang unklar
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-08"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        try:
+            self.assertTrue(erster.wait(15))
+            with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
+                seite.get_by_role("button", name="Bestellung abbrechen").click()
+        finally:
+            weiter.set()
+        stopp = seite.locator("#ergebnis-stopp")
+        stopp.wait_for(timeout=15000)
+        expect(stopp).to_contain_text("Danach wurde nichts mehr gesendet.")
+        expect(stopp).to_contain_text("Tage unter „Unklar“ wurden schon gesendet")
+        expect(seite.locator("#fenster")).to_contain_text("Unklar")
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+
+    def test_ausgang_nach_geschlossenem_app_fenster_erscheint_beim_naechsten_oeffnen(self):
+        # Review PR #38: Das ganze App-Fenster wird während des Lesens geschlossen; der Dienst hält den Ausgang vor.
+        seite = self.ungelesene_woche()
+        begonnen, weiter = threading.Event(), threading.Event()
+        echt = mensamax.lesen
+        def lesen_haelt(*args, **kwargs):
+            begonnen.set()
+            weiter.wait(10)
+            return echt(*args, **kwargs)
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with patch.object(mensamax, "lesen", lesen_haelt):
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(begonnen.wait(10))
+            seite.close()  # App-Fenster zu: niemand empfängt die Antwort
+            self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+            weiter.set()
+            for _ in range(100):  # der Dienst arbeitet ohne Seite weiter; es gibt kein Ereignis im Browser, auf das gewartet werden kann
+                if self.dienst.abschluesse():
+                    break
+                threading.Event().wait(0.1)
+        self.assertEqual(self.anbieter.gesendet, [])
+        neu = self.seite("pc", woche=None)
+        hinweis = neu.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
+        with neu.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):
+            hinweis.get_by_role("button", name="Ansehen").click()
+        expect(neu.locator("#abschluss-text")).to_contain_text("Es wurde nichts gesendet.")
+        self.assertEqual(self.dienst.abschluesse(), [])  # gezeigt: erscheint beim nächsten Öffnen nicht noch einmal
 
     def test_bestellung_abbrechen_bei_beides_sendet_das_bestellen_nie(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
