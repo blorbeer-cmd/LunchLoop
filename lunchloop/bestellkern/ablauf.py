@@ -163,6 +163,10 @@ LESEN_GEAENDERT = ("MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte
                    "bestätigen.")
 LESEN_GESCHEITERT = "Das Lesen bei MensaMax hat nicht alles geliefert. Es wurde nichts gesendet."
 LESEN_ABGEBROCHEN = "Das Lesen wurde abgebrochen. Es wurde nichts gesendet."
+# Abbruch eines laufenden Auftrags auf Wunsch (Entscheidung des Nutzers vom 20.12.2026): Schon gesendete Tage bleiben, jeder weitere Tag
+# bekommt vor seinem Klick diesen Grund und wird nicht gesendet. Das Ergebnis ist der Bericht.
+ABGEBROCHEN_GRUND = "Auf Wunsch abgebrochen – nicht gesendet."
+ABGEBROCHEN_NICHTS = "Die Bestellung wurde abgebrochen. Es wurde nichts gesendet."
 
 
 def lesen_eingabe(eingabe, bekannt: list[str], aktion: str, sicher: list[tuple[str, date]]) -> list[tuple[str, date]]:
@@ -232,6 +236,7 @@ def nach_dem_lesen(bestaetigt: dict[tuple[str, str], tuple[int | None, str | Non
 # --- Bestellen und abbestellen in einem Zug (Paket 2, bisher sendenBeides in lunchloop/static/app.js) --------------------------
 
 BEIDES_GESTOPPT = "Das Bestellen wurde nicht gesendet, weil nicht jedes Abbestellen bestätigt ist. Bitte zuerst in MensaMax prüfen."
+BEIDES_ABGEBROCHEN = "Auf Wunsch abgebrochen: Das Bestellen wurde nicht gesendet."
 BEIDES_ENDUNG_AB, BEIDES_ENDUNG_BE = "-ab", "-be"  # Kennungen der beiden Aufträge: <Kennung>-ab, <Kennung>-be
 
 

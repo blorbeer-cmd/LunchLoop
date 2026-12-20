@@ -3325,11 +3325,34 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertTrue(seite.evaluate("zustand.auswahl.has('anna|2026-12-14')"))  # die Auswahl bleibt
 
-    def test_wird_das_fenster_waehrend_des_lesens_geschlossen_wird_nichts_gesendet(self):
+    def test_schliessen_des_fensters_waehrend_des_lesens_bricht_nichts_ab(self):
+        # Entscheidung des Nutzers vom 20.12.2026: Der Auftrag läuft zu Ende, das Ergebnis kommt als Hinweis.
         seite = self.ungelesene_woche()
         begonnen, weiter = threading.Event(), threading.Event()
         echt = mensamax.lesen
         def lesen_haelt(*args, **kwargs):  # das Lesen im Dienst hängt, bis der Test es freigibt
+            begonnen.set()
+            weiter.wait(10)
+            return echt(*args, **kwargs)
+        abbrueche = []
+        seite.on("request", lambda r: abbrueche.append(r.url) if r.url.endswith("/api/bestellen/abbrechen") else None)
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with patch.object(mensamax, "lesen", lesen_haelt):
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(begonnen.wait(10))
+            seite.evaluate("document.getElementById('fenster').close()")  # Kreuz und Escape schließen das Fenster
+            weiter.set()
+            seite.locator("#ergebnis-hinweis").wait_for(timeout=15000)
+        self.assertEqual(abbrueche, [])
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", date(2026, 12, 14))])
+        self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # kein Fenster öffnet sich von selbst
+
+    def test_bestellung_abbrechen_waehrend_des_lesens_sendet_nichts(self):
+        seite = self.ungelesene_woche()
+        begonnen, weiter = threading.Event(), threading.Event()
+        echt = mensamax.lesen
+        def lesen_haelt(*args, **kwargs):
             begonnen.set()
             weiter.wait(10)
             return echt(*args, **kwargs)
@@ -3338,13 +3361,67 @@ class Oberflaeche(unittest.TestCase):
         with patch.object(mensamax, "lesen", lesen_haelt):
             seite.locator("#bestaetigen").click()
             self.assertTrue(begonnen.wait(10))
-            with seite.expect_request(lambda r: r.url.endswith("/api/bestellen/lesen-abbrechen")):
-                seite.evaluate("document.getElementById('fenster').close()")  # Abbrechen, Kreuz und Escape schließen das Fenster
+            knopf = seite.get_by_role("button", name="Bestellung abbrechen")
+            expect(knopf).to_be_visible()
+            expect(seite.locator(".v-aktionen").get_by_role("button", name="Abbrechen", exact=True)).to_be_hidden()
+            with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
+                knopf.click()
             weiter.set()
-            seite.wait_for_function("() => zustand.abrufLokal === false")  # die Antwort auf den Auftrag ist da
+            seite.locator("#abbruch-nichts").wait_for(timeout=15000)
+        expect(seite.get_by_role("heading", name="Bestellung abgebrochen")).to_be_visible()
         self.assertEqual(self.anbieter.gesendet, [])
-        self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # kein Fenster öffnet sich von selbst
         self.assertTrue(seite.evaluate("zustand.auswahl.has('anna|2026-12-14')"))  # die Auswahl bleibt
+
+    def test_bestellung_abbrechen_behaelt_gesendetes_und_zeigt_den_bericht(self):
+        self.kinder_anlegen()
+        weiter, erster = threading.Event(), threading.Event()
+        def beim_klick(kind, tag):  # der erste Klick hängt, bis der Test die Bestellung abgebrochen hat
+            if not self.anbieter.gesendet:
+                erster.set()
+                weiter.wait(15)
+        self.anbieter.beim_klick = beim_klick
+        seite = self.seite("pc")
+        for kind in ("anna", "ben"):
+            for tag in ("2026-12-07", "2026-12-08"):
+                seite.locator(f'[id="w-{kind}|{tag}"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        try:
+            self.assertTrue(erster.wait(15))
+            with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
+                seite.get_by_role("button", name="Bestellung abbrechen").click()
+            expect(seite.get_by_role("button", name="Wird abgebrochen …")).to_be_disabled()
+        finally:
+            weiter.set()
+        seite.get_by_role("heading", name="Ergebnis").wait_for(timeout=15000)
+        expect(seite.locator("#ergebnis-stopp")).to_contain_text("Die Bestellung wurde abgebrochen.")
+        expect(seite.locator("#fenster")).to_contain_text("Auf Wunsch abgebrochen – nicht gesendet.")
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+        expect(seite.get_by_role("button", name="Bestellung abbrechen")).to_have_count(0)
+
+    def test_bestellung_abbrechen_bei_beides_sendet_das_bestellen_nie(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        weiter, erster = threading.Event(), threading.Event()
+        def beim_klick(kind, tag):
+            erster.set()
+            weiter.wait(15)
+        self.anbieter.beim_klick = beim_klick
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        try:
+            self.assertTrue(erster.wait(15))
+            with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
+                seite.get_by_role("button", name="Bestellung abbrechen").click()
+        finally:
+            weiter.set()
+        seite.locator("#ergebnis-stopp").wait_for(timeout=15000)
+        expect(seite.locator("#ergebnis-stopp")).to_have_text("Auf Wunsch abgebrochen: Das Bestellen wurde nicht gesendet.")
+        self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["abbestellen"])
 
     def test_wird_das_fenster_waehrend_der_neuen_vorschau_nach_dem_lesen_geschlossen_wird_nichts_gesendet(self):
         seite = self.ungelesene_woche()

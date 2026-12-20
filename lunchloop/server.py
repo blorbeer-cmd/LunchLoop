@@ -242,8 +242,8 @@ def handler_bauen(app: Anwendung):
                     return dienst.bestellen(eingabe)
                 if muster == ("POST", "bestellen", "beides"):  # erst abbestellen, dann bestellen (Kern: ablauf.beides_weiter)
                     return dienst.beides(eingabe)
-                if muster == ("POST", "bestellen", "lesen-abbrechen"):  # bricht nur das Lesen vor dem Bestellen ab
-                    return dienst.lesen_abbrechen((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None)
+                if muster == ("POST", "bestellen", "abbrechen"):  # bricht einen laufenden Auftrag ab; Gesendetes bleibt
+                    return dienst.bestellung_abbrechen((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None)
                 if methode == "GET" and teile[0] == "fortschritt" and len(teile) == 2 and 8 <= len(teile[1]) <= 64:
                     return antwort(HTTPStatus.OK, dienst.fortschritt(teile[1]))
                 if methode == "GET" and teile[0] == "auftrag" and len(teile) >= 2:  # die Kennung darf einen Schrägstrich enthalten (wie beim Bestellen)
