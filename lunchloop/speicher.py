@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/speicher.py @ c6956083eb4034806f3462d0a48732bf44a184a1 (Methoden _verbindung, eine_transaktion, protokollieren,
-# protokoll, sim_*, bestellanfrage*, anfrage_*, buchung_*, buchungen, einstellungen_*, automatik_*, bestellanfragen, essen_speichern, Klasse _Transaktion)
+# protokoll, sim_*, bestellanfrage*, anfrage_*, buchung_*, buchungen, einstellungen_*, automatik_*, bestellanfragen, essen_speichern, aufraeumen ohne Kalendertabelle, Klasse _Transaktion)
 # Angepasst für LunchLoop: eigenes, kleineres Schema (Kinder mit MensaMax-Konto statt Familiendatei, kein Wochenrhythmus, keine Kalender
 # und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen und Entwerten eines Abrufs von vor einem offenen Senden; Adresse und Menü gehören zum Kennzeichen der Quelle; daten() liest in einer Transaktion.
 """Dauerhafte Ablage von LunchLoop (SQLite im Datenordner, später %LOCALAPPDATA%\\LunchLoop).
@@ -15,7 +15,7 @@ import json
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager, nullcontext
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import threading
 
@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS verworfene_anfragen (
 
 # Zustände einer Buchung bei MensaMax (Aktionsprotokoll). "geplant", "gesendet" und "unklar" sind offen.
 BUCHUNG_OFFEN = ("geplant", "gesendet", "unklar")
+AUFBEWAHRUNG_TAGE = 365  # Löschfrist für gelesene Stände, Protokolle und abgeschlossene Aufträge (wie homebase, E7)
 BUCHUNG_ZUSTAENDE = BUCHUNG_OFFEN + ("bestaetigt", "nicht_gebucht")
 
 
@@ -351,6 +352,20 @@ class Speicher:
             zeilen = db.execute("SELECT zeit, quelle, ziel, ok, meldung FROM abruf_protokoll ORDER BY zeit DESC, rowid DESC LIMIT ?",
                                 (anzahl,)).fetchall()
         return [{"zeit": z[0], "quelle": z[1], "ziel": z[2], "ok": bool(z[3]), "meldung": z[4]} for z in zeilen]
+
+    def aufraeumen(self, jetzt: datetime) -> int:
+        """Löscht gelesene Stände, Protokoll und Hinweise, die älter als ein Jahr sind, sowie abgeschlossene Aufträge desselben
+        Alters. Offene Einträge des Aktionsprotokolls (geplant, gesendet, unklar) bleiben immer (aus homebase speicher.aufraeumen, E7)."""
+        grenze = (jetzt - timedelta(days=AUFBEWAHRUNG_TAGE)).isoformat(timespec="seconds")
+        with self._verbindung() as db:
+            geloescht = sum(db.execute(f"DELETE FROM {tabelle} WHERE julianday({feld}) < julianday(?)", (grenze,)).rowcount
+                            for tabelle, feld in (("abruf_essen", "abgerufen"), ("abruf_guthaben", "abgerufen"),
+                                                  ("abruf_protokoll", "zeit"), ("hinweise", "zeit")))
+            geloescht += db.execute("DELETE FROM buchungen WHERE zustand NOT IN ('geplant', 'gesendet', 'unklar') "
+                                    "AND julianday(geplant) < julianday(?)", (grenze,)).rowcount
+            db.execute("DELETE FROM bestellanfragen WHERE julianday(erstellt) < julianday(?) AND anfrage_id NOT IN "
+                       "(SELECT anfrage_id FROM buchungen)", (grenze,))
+        return geloescht
 
     def sim_buchen(self, kind: str, datum: str, anfrage_id: str, jetzt: datetime) -> None:
         """Simulationsbuchung; eine zweite Buchung desselben Tages ändert nichts."""
