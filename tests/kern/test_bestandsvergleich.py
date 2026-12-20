@@ -5,7 +5,7 @@ oder unbekanntem Stand."""
 import unittest
 from datetime import date, timedelta
 
-from lunchloop import bestandsvergleich, regeln
+from .app import bestandsvergleich, regeln
 
 from .hilfen import JETZT, speicher_mit_zwei_kindern
 
@@ -113,9 +113,9 @@ class BestandsvergleichTests(unittest.TestCase):
         self.assertIn("3,80 € → 4,20 €", hinweise[0]["text"])
 
     def test_anderes_konto_wird_nicht_mit_dem_alten_verglichen(self):
-        from lunchloop.konto import MensaMaxKonto
+        from .hilfen import MensaMaxKonto, kind_speichern
         self.lesen("anna", woche(bestellt=(0,)), JETZT)
-        self.speicher.kind_speichern("anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-neu"))
+        kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-neu"))
         self.konto = self.speicher.mensamax_kennzeichen()
         self.lesen("anna", woche(), SPAETER)
         self.assertEqual(self.speicher.hinweise(), [])

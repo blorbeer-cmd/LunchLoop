@@ -2,6 +2,7 @@
 # bestell_ergebnis_start, bestellen, frist_regel, _frist_text, uhr
 # Angepasst für LunchLoop: ohne Wochenrhythmus, Ausnahmen und Kalender. Welche Tage bestellt werden, bestimmen die festen
 # Wochentage je Kind (daten["kinder"][..]["wochentage"]); Bestellen gibt es nur bei echtem MensaMax.
+# Paket 2: Teil des gemeinsamen Kerns (bisher lunchloop/ansicht.py); Wort für die Einrichtung aus app.angaben(); Plan-Haken einordnen in bestell_vorschau.
 """Vorschau und Ergebnis von Bestellen und Abbestellen für einen Zeitraum oder einzelne Tage (Kind, Tage, Preis, Frist)."""
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from . import regeln
+from .app import angaben
 from .regeln import Einstellungen
 
 WOCHENTAG_NAMEN = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
@@ -31,7 +33,7 @@ def zeitraum_paare(kinder: list[str], von: date, bis: date, wochentage: list[str
 
 def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
                      aktion: str = "bestellen", echt: bool = True, frist_gemeldet: frozenset = frozenset(),
-                     menues: dict[tuple[str, date], str] | None = None) -> dict:
+                     menues: dict[tuple[str, date], str] | None = None, einordnen=None) -> dict:
     """Welche Essen zu bestellen bzw. abzubestellen wären, je Kind, mit Preis und Grund für Auslassungen.
 
     menues (nur Bestellen): gewähltes Menü je (Kind, Tag). Es muss in den zuletzt gelesenen Angeboten des Tages stehen; Gericht und
@@ -39,11 +41,19 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
     das gelesene bestellte Menü.
 
     echt=True (immer in LunchLoop): Bestellt wird nur, was MensaMax als Gericht mit bekanntem Preis anzeigt; ohne Gericht
-    oder Preis ist ein Klick nicht möglich bzw. nicht prüfbar."""
+    oder Preis ist ein Klick nicht möglich bzw. nicht prüfbar.
+
+    einordnen (Plan-Haken der App, nur Bestellen): einordnen(kind, tag) -> Grund oder None. Mit Grund wird der Tag ausgelassen
+    (homebase: Familienplan und Ausnahmen). Ohne Haken gelten die Wochentage des Kindes (daten["kinder"][..]["wochentage"]).
+    Abbestellen hängt nie vom Plan ab."""
     if aktion == "abbestellen":
         return _abbestell_vorschau(daten, paare, jetzt, einst, frist_gemeldet)
     namen = {k["id"]: k["name"] for k in daten["kinder"]}
-    wochentage = {k["id"]: k["wochentage"] for k in daten["kinder"]}
+    if einordnen is None:
+        wochentage = {k["id"]: k["wochentage"] for k in daten["kinder"]}
+
+        def einordnen(kind: str, tag: date) -> str | None:
+            return None if regeln.wochentag_kuerzel(tag) in wochentage[kind] else "kein gewählter Wochentag"
     reihenfolge = [k["id"] for k in daten["kinder"]]
     ergebnis = []
     for kind_id in [k for k in reihenfolge if any(p[0] == k for p in paare)]:
@@ -61,8 +71,8 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
                     status = regeln.NICHT_BESTELLT  # das Standardmenü gibt es an diesem Tag nicht, das gewählte schon
             if regeln.tag_vergangen(tag_, jetzt):
                 art, text = "pruefen", "Tag liegt in der Vergangenheit – keine Änderung mehr möglich"
-            elif regeln.wochentag_kuerzel(tag_) not in wochentage[kind_id]:
-                art, text = "ausgelassen", "kein gewählter Wochentag"
+            elif (plan_grund := einordnen(kind_id, tag_)) is not None:
+                art, text = "ausgelassen", plan_grund
             elif status == regeln.BESTELLT:
                 art, text = "bestellt", "schon bestellt"
             elif status == regeln.UNBEKANNT:
@@ -223,10 +233,10 @@ def _frist_text(tag_: date, aktion: str, jetzt: datetime, einst: Einstellungen) 
     grenze = regeln.frist(tag_, getattr(einst, f"{aktion}_tage_vorher"), getattr(einst, f"{aktion}_bis"))
     wort = "Abbestellen" if aktion == "abbestellen" else "Bestellen"
     if grenze is None:
-        return f"{wort[:-2]}frist der Kita ist nicht hinterlegt (Profil → Einstellungen)."
+        return f"{wort[:-2]}frist der {angaben().einrichtung} ist nicht hinterlegt (Profil → Einstellungen)."
     zeitpunkt = f"{WOCHENTAG_NAMEN[grenze.weekday()]}, {grenze.day}.{grenze.month}. {uhr(grenze.timetz())}"
     if regeln.frist_abgelaufen(jetzt, grenze):
-        return f"{wort[:-2]}frist abgelaufen ({zeitpunkt}); bitte mit der Kita klären."
+        return f"{wort[:-2]}frist abgelaufen ({zeitpunkt}); bitte mit der {angaben().einrichtung} klären."
     return f"{wort} möglich bis {zeitpunkt}."
 
 
@@ -236,4 +246,4 @@ def frist_regel(aktion: str, einst: Einstellungen) -> str | None:
     if tage is None or bis is None:
         return None
     vorlauf = "am selben Tag" if tage == 0 else "1 Tag vorher" if tage == 1 else f"{tage} Tage vorher"
-    return f"{'Abbestellfrist' if aktion == 'abbestellen' else 'Bestellfrist'} der Kita: {vorlauf} bis {uhr(bis)} Uhr."
+    return f"{'Abbestellfrist' if aktion == 'abbestellen' else 'Bestellfrist'} der {angaben().einrichtung}: {vorlauf} bis {uhr(bis)} Uhr."

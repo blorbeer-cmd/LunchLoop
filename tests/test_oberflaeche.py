@@ -13,8 +13,8 @@ from unittest.mock import patch
 from lunchloop import abruf, geheim, mensamax, server, speicher
 from lunchloop.dienst import Dienst
 
-from .hilfen import JETZT, browser_starten, expect, sync_playwright
-from .test_buchen import Anbieter, MONTAG
+from .kern.hilfen import JETZT, browser_starten, expect, sync_playwright
+from .kern.test_buchen import Anbieter, MONTAG
 
 BREITEN = {"handy": {"width": 375, "height": 760}, "pc": {"width": 1280, "height": 800}}
 

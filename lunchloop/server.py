@@ -15,7 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import einstellungen, mensamax, regeln
+from . import einstellungen
+from .bestellkern import mensamax, regeln
 from .dienst import ERSTES_DATUM, LETZTES_DATUM, Dienst, antwort, fehler
 
 STATISCH = Path(__file__).parent / "static"

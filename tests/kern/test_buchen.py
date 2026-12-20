@@ -3,11 +3,14 @@
 """Buchungsweg: Vorschau, Planen, Senden, erneut Lesen und Klären. Mensamax wird simuliert (Anbieter), nie angesprochen."""
 
 import contextlib
+import sqlite3
 import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
 
-from lunchloop import abruf, ansicht, buchen, einstellungen, mensamax, regeln, speicher as speicher_modul
+from .app import Speicher, abruf, anbieter as anbieter_modul, kind_speichern, mensamax, regeln
+from .app import buchungen as buchen, vorschau as ansicht
+from .hilfen import MensaMaxKonto
 
 from .hilfen import JETZT, speicher_mit_zwei_kindern, woche, woche_geschlossen, zelle
 
@@ -207,14 +210,14 @@ class Normalfall(BuchenBasis):
         wochen = [MONTAG + timedelta(weeks=i) for i in range(5)]
         self.abrufen(wochen)
         paare = [(kind, w + timedelta(days=t)) for w in wochen for t in range(5) for kind in ("anna", "ben")][:41]
-        original = speicher_modul.Speicher.bestellanfrage_ersetzen
+        original = Speicher.bestellanfrage_ersetzen
 
         def speichern(*args, **kwargs):
             if len(self.anbieter.aufrufe) == 2:
-                raise speicher_modul.sqlite3.OperationalError("disk full")
+                raise sqlite3.OperationalError("disk full")
             return original(*args, **kwargs)
 
-        with patch.object(speicher_modul.Speicher, "bestellanfrage_ersetzen", speichern):
+        with patch.object(Speicher, "bestellanfrage_ersetzen", speichern):
             _, e = self.senden(*paare)
         self.assertEqual((len(e["gebucht"]), len(e["unklar"]), e["summe_cent"]), (40, 1, 15200))
         self.assertEqual({(z["kind"], z["datum"]) for z in e["gebucht"] + e["unklar"]},
@@ -298,18 +301,18 @@ class Normalfall(BuchenBasis):
 
     def test_adresse_und_menue_aus_den_einstellungen_gehen_an_den_dienst(self):
         self.abrufen()
-        anbieter = einstellungen.Anbieter(menue="Mittag Kita")
+        anbieter = {"start_url": anbieter_modul.START_URL, "menue": "Mittag Kita"}
         kennung = "auftrag-menue"
         vorschau = self.vorschau([("anna", MONTAG)])
         ergebnis, senden = buchen.planen(self.speicher, kennung, "bestellen", vorschau, ansicht.bestell_auswahl(vorschau)[0], self.jetzt,
                                          self.speicher.mensamax_kennzeichen())
         buchen.ausfuehren(self.speicher, self.geheim, kennung, "bestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter,
-                          anbieter=anbieter.als_parameter())
+                          anbieter=anbieter)
         self.assertEqual((self.anbieter.aufrufe[-1]["start_url"], self.anbieter.aufrufe[-1]["menue"]),
                          ("https://mensahaus.de/Login.aspx", "Mittag Kita"))
 
     def test_nicht_gewaehlter_wochentag_wird_nie_bestellt(self):
-        self.speicher.kind_speichern("anna", "Anna", speicher_modul.MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-test"),
+        kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-test"),
                                      ("mo", "mi"))
         self.abrufen()
         vorschau = self.vorschau([("anna", MONTAG), ("anna", DIENSTAG)])
@@ -503,7 +506,7 @@ class Fehlerfaelle(BuchenBasis):
         vorschau = self.vorschau([("anna", MONTAG)])
         ergebnis, senden = buchen.planen(self.speicher, "konto-0001", "bestellen", vorschau, ansicht.bestell_auswahl(vorschau)[0], self.jetzt,
                                          self.speicher.mensamax_kennzeichen())
-        self.speicher.kind_speichern("anna", "Anna", speicher_modul.MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-neu"))
+        kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-neu"))
         ergebnis = buchen.ausfuehren(self.speicher, self.geheim, "konto-0001", "bestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter)
         self.assertEqual((ergebnis["gebucht"], self.anbieter.gesendet), ([], []))
         self.assertIn("Konto", ergebnis["nicht_gebucht"][0]["grund"])
@@ -545,7 +548,7 @@ class Klaeren(BuchenBasis):
     def test_klaeren_liest_laufende_auftraege_erst_nach_den_zeilen(self):
         # Aus homebase: Sonst könnte ein gerade begonnener Auftrag als „nie gesendet“ abgeschlossen werden.
         self.speicher.buchung_planen("beginnt-0001", "bestellen", [("anna", "2026-12-04", 380)], self.jetzt, self.speicher.mensamax_kennzeichen())
-        original = speicher_modul.Speicher.buchungen
+        original = Speicher.buchungen
         reihenfolge = []
 
         def beobachten(selbst, *args, **kwargs):
@@ -556,7 +559,7 @@ class Klaeren(BuchenBasis):
             reihenfolge.append("laufend")
             return {"beginnt-0001"}
 
-        with patch.object(speicher_modul.Speicher, "buchungen", beobachten):
+        with patch.object(Speicher, "buchungen", beobachten):
             geklaert = buchen.klaeren(self.speicher, self.speicher.daten(), laufend, self.jetzt)
         self.assertEqual((geklaert, reihenfolge[:2]), (0, ["zeilen", "laufend"]))
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "geplant"})
@@ -568,10 +571,10 @@ class Klaeren(BuchenBasis):
         self.abrufen()
 
         def kaputt(*args, **kwargs):
-            raise speicher_modul.sqlite3.OperationalError("disk I/O error")
+            raise sqlite3.OperationalError("disk I/O error")
 
-        with patch.object(speicher_modul.Speicher, "bestellanfrage_ersetzen", kaputt):
-            with self.assertRaises(speicher_modul.sqlite3.OperationalError):
+        with patch.object(Speicher, "bestellanfrage_ersetzen", kaputt):
+            with self.assertRaises(sqlite3.OperationalError):
                 buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt)
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "unklar"})
         self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)

@@ -1,5 +1,6 @@
 # Herkunft: homebase homebase/buchen.py @ 1a04807a7652f0ef2d266e8027fb470547269560
 # Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte; Menü je Tag: ausfuehren gibt das Menü der Zeile (senden["menue"]) als menue_je_tag an mensamax.buchen weiter; klaeren prüft das gesendete Menü und wertet eine Abbestellung auch ohne Standardmenü am Tag nur als bestätigt, wenn der Status dieses Menüs eindeutig „nicht bestellt“ gelesen wurde, sonst bleibt sie offen (an homebase zurückmelden). offene_wochen: bis zwölf statt acht Wochen voraus (in homebase PR #55 übernommen). klaeren schließt Einträge vergangener Wochen ohne Nachweis als „nicht gebucht“ (MensaMax zeigt sie nicht mehr; nur LunchLoop, homebase übernimmt es mit dem gemeinsamen Kern). fortschritt ohne Sonderfall für fehlenden Speicher (LunchLoop hat immer einen).
+# Paket 2: Teil des gemeinsamen Kerns (bisher lunchloop/buchen.py); App-Name in Texten aus app.angaben().
 """Bestellen und Abbestellen bei MensaMax. Ablauf: KONZEPT.md, Abschnitt 4 („Ablauf einer Bestellung“).
 
 Jede Aktion hat eine feste Kennung und je Kind und Tag einen Eintrag im Aktionsprotokoll (speicher.buchungen):
@@ -14,7 +15,9 @@ import hashlib
 import json
 from datetime import date, datetime, timedelta
 
-from . import ansicht, mensamax, regeln
+from . import mensamax, regeln
+from . import vorschau as vorschau_modul
+from .app import angaben
 
 BLOCKGROESSE = 40  # je Browserlauf: Der Browser braucht je Woche einige Sekunden und je Tag einen Klick samt Prüfung.
 
@@ -32,7 +35,7 @@ def konto_stand(konten: dict[str, str], kinder: list[str]) -> str:
 
 def _zeile(daten: dict, b: dict) -> dict:
     name = next((k["name"] for k in daten["kinder"] if k["id"] == b["kind"]), b["kind"])
-    return {"kind": b["kind"], "name": name, "datum": b["datum"], "titel": ansicht.datum_lang(date.fromisoformat(b["datum"]))}
+    return {"kind": b["kind"], "name": name, "datum": b["datum"], "titel": vorschau_modul.datum_lang(date.fromisoformat(b["datum"]))}
 
 
 def ergebnis_erneuern(speicher, daten: dict, anfrage_id: str, grundlage: dict | None, jetzt: datetime) -> dict:
@@ -63,7 +66,7 @@ def planen(speicher, anfrage_id: str, aktion: str, vorschau: dict, nur: frozense
            konten: dict[str, str] | None = None) -> tuple[dict, list[dict]]:
     """Legt für alle zu sendenden Tage der bestätigten Vorschau Einträge "geplant" an (alles oder nichts).
     Zurück: (Ergebnisgrundlage, zu sendende Tage). Wirft BuchungAbgelehnt, wenn ein Tag schon eine offene Aktion hat."""
-    ergebnis, senden = ansicht.bestell_ergebnis_start(vorschau, aktion, nur)
+    ergebnis, senden = vorschau_modul.bestell_ergebnis_start(vorschau, aktion, nur)
     ergebnis["simulation"] = False
     if senden:
         grund = speicher.buchung_planen(anfrage_id, aktion, [(z["kind"], z["datum"], z["preis_cent"], z.get("menue")) for z in senden], jetzt,
@@ -214,7 +217,7 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
         if b["zustand"] == "gesendet":
             return endgueltig.get(schluessel) or (
                 "unklar", "Die Verbindung zu MensaMax ist nach dem Senden abgebrochen – bitte in MensaMax prüfen. "
-                          "LunchLoop liest beim nächsten Abruf nach.", False)
+                          f"{angaben().name} liest beim nächsten Abruf nach.", False)
         return None
 
     def abschliessen() -> dict:
@@ -236,7 +239,7 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
         with speicher.eine_transaktion():  # Zustände, Ergebnis und gelesener Stand gemeinsam oder gar nicht
             return abschliessen()
     except Exception:  # noqa: BLE001 - Speichern gescheitert: Die gesendeten Einträge bleiben offen, der Tag "Stand unbekannt"
-        text = "Das Ergebnis konnte nicht gespeichert werden – bitte in MensaMax prüfen. LunchLoop liest beim nächsten Abruf nach."
+        text = f"Das Ergebnis konnte nicht gespeichert werden – bitte in MensaMax prüfen. {angaben().name} liest beim nächsten Abruf nach."
         for b in zeilen:
             try:
                 if b["zustand"] == "gesendet":
@@ -301,7 +304,7 @@ def klaeren(speicher, daten: dict | None, laufend_fn, jetzt: datetime) -> int:
                 continue
             if b["zustand"] == "geplant":
                 if speicher.buchung_setzen(b["anfrage_id"], b["kind"], b["datum"], "nicht_gebucht",
-                                           "Nicht gesendet (LunchLoop wurde zwischendurch beendet).", jetzt, nur_aus=("geplant",)):
+                                           f"Nicht gesendet ({angaben().name} wurde zwischendurch beendet).", jetzt, nur_aus=("geplant",)):
                     geklaert += 1
                     betroffen[b["anfrage_id"]] = True
                 continue

@@ -42,7 +42,7 @@ class AnbieterEinstellung(unittest.TestCase):
         self.assertEqual(einstellungen.laden({"menue": "Mittag", "fremd": 1}).menue, "Mittag")
 
     def test_menue_gilt_fuer_die_auswertung(self):
-        from .hilfen import MO, woche, zelle
+        from .kern.hilfen import MO, woche, zelle
         snap = woche(zelle(MO, 1, kategorie="Mittag"), zelle(MO, 2, kategorie="Tagesessen Kita"))
         self.assertEqual(mensamax.woche_auswerten(snap, MO, "Mittag")["tage"][0]["status"], "nicht_bestellt")
         with self.assertRaisesRegex(mensamax.MensaMaxFehler, "Menüzeile"):

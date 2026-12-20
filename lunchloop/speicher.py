@@ -19,8 +19,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import threading
 
-from . import bestandsvergleich, einstellungen, regeln
-from .konto import MensaMaxKonto
+from . import einstellungen
+from .bestellkern import bestandsvergleich, regeln
+from .bestellkern.konto import MensaMaxKonto
 
 # Hinweis, den der Lesedienst (mensamax.py, MensaMaxFehler in zeigen) für eine Woche speichert, die das Portal nicht anbietet.
 PORTAL_WOCHE_FEHLT = "Diese Woche ist im Portal nicht verfügbar."

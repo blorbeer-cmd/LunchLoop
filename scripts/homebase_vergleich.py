@@ -16,7 +16,7 @@ dieser Befehl nicht; die Anpassungen stehen im Kopf der jeweiligen Datei.
     python3 scripts/homebase_vergleich.py                       # holt homebase main von GitHub (öffentlich, nur lesen)
     python3 scripts/homebase_vergleich.py --homebase ../homebase  # vorhandenes Repo (Zweig origin/main bzw. main)
     python3 scripts/homebase_vergleich.py --nur-melden            # Abweichung nur melden, nie fehlschlagen
-    python3 scripts/homebase_vergleich.py --uebernommen lunchloop/buchen.py   # Vermerk auf den aktuellen Stand setzen (nach dem Abgleich)
+    python3 scripts/homebase_vergleich.py --uebernommen lunchloop/bestellkern/buchungen.py   # Vermerk auf den aktuellen Stand setzen (nach dem Abgleich)
 
 Ausgang: 0 = keine Abweichung, 1 = Abweichung oder ungültiger Vermerk, 2 = homebase nicht erreichbar.
 Es werden nur Dateien von homebase gelesen; nichts wird dorthin gesendet.
