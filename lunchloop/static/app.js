@@ -1931,7 +1931,8 @@ async function sendenBeides(ab, be, knopf) {
   knopf.textContent = "Wird gesendet …";
   const id = kennung(), ctx = {marke, id};
   const teil = (x, aktion) => ({aktion, tage: x.tage, bestaetigt: bestaetigung(x.v, x.gewaehlt), ...(x.trotz.length ? {trotz_frist: x.trotz} : {})});
-  const r = await api("POST", "bestellen/beides", {anfrage_id: id, abbestellen: teil(ab, "abbestellen"), bestellen: teil(be, "bestellen")});
+  const ende = beidesFortschritt(id, ab.gewaehlt.length, be.gewaehlt.length, knopf);
+  const r = await api("POST", "bestellen/beides", {anfrage_id: id, abbestellen: teil(ab, "abbestellen"), bestellen: teil(be, "bestellen")}).finally(ende);
   if (r.ok && r.status !== 202) {
     const e = r.daten;
     auswahlAbziehen(ab.gewaehlt);
@@ -1962,6 +1963,25 @@ async function sendenBeides(ab, be, knopf) {
   }
   await statusLaden();
   neuLaden();
+}
+
+/* Fortschritt der kombinierten Aktion auf dem Knopf, wenn ein Teil mehr als 40 Essen hat (DESIGN.md): erst das Abbestellen, dann das Bestellen. */
+function beidesFortschritt(id, anzahlAb, anzahlBe, knopf) {
+  if (!(anzahlAb > 40 || anzahlBe > 40)) return () => {};
+  let fertig = false, timer;
+  async function nachsehen() {
+    try {
+      for (const [endung, anzahl, wort] of [["-be", anzahlBe, "Bestellen"], ["-ab", anzahlAb, "Abbestellen"]]) {
+        const r = await api("GET", "fortschritt/" + encodeURIComponent(id + endung));
+        if (fertig || !r.ok || !r.daten.gesamt || r.daten.gesamt !== anzahl) continue;
+        knopf.textContent = `${wort}: ${r.daten.bearbeitet === anzahl ? "Ergebnis wird geprüft" : r.daten.bearbeitet + " von " + anzahl + " bearbeitet"} …`;
+        break;  // der Bestellteil läuft nach dem Abbestellen: sein Stand hat Vorrang
+      }
+    } catch { /* Nur die Antwort auf den Auftrag entscheidet über den Ausgang. */ }
+    finally { if (!fertig && knopf.isConnected) timer = setTimeout(nachsehen, 1500); }
+  }
+  timer = setTimeout(nachsehen, 1000);
+  return () => { fertig = true; clearTimeout(timer); };
 }
 
 /* Liest beide Teile einer kombinierten Aktion nach. Rückgabe {abbestellen, bestellen} (bestellen null, wenn es nie gesendet wurde), null (der Auftrag kam nie
