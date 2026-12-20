@@ -220,6 +220,21 @@ class Loeschfrist(unittest.TestCase):
         self.assertEqual(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG)["status"], regeln.NICHT_BESTELLT)  # neuer Stand bleibt
         self.assertEqual(speicher.aufraeumen(JETZT), 0)  # wiederholt: nichts mehr zu löschen
 
+    def test_teilweise_offener_alter_auftrag_bleibt_ganz(self):
+        # Review PR #37 (P2): Ein Jahr alter Auftrag mit einer bestätigten und einer offenen Zeile. Die bestätigte Zeile darf nicht
+        # verschwinden, sonst verlöre klaeren beim Neuaufbau des Ergebnisses die bestätigten Tage.
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        alt = JETZT - timedelta(days=366)
+        speicher.buchung_planen("alt-gemischt", "bestellen", [("anna", "2025-12-01", 380), ("ben", "2025-12-01", 380)], alt,
+                                speicher.mensamax_kennzeichen())
+        speicher.buchung_setzen("alt-gemischt", "anna", "2025-12-01", "bestaetigt", None, alt)
+        speicher.buchung_senden("alt-gemischt", "ben", "2025-12-01", alt)
+        self.assertEqual(speicher.aufraeumen(JETZT), 0)
+        self.assertEqual(sorted((b["kind"], b["zustand"]) for b in speicher.buchungen()), [("anna", "bestaetigt"), ("ben", "gesendet")])
+        speicher.buchung_setzen("alt-gemischt", "ben", "2025-12-01", "nicht_gebucht", "x", JETZT)
+        self.assertEqual(speicher.aufraeumen(JETZT), 2)  # erst geklärt, dann als Ganzes
+        self.assertEqual(speicher.buchungen(), [])
+
 
 class Aktionsprotokoll(unittest.TestCase):
     def test_zustaende_geplant_gesendet_beendet(self):
