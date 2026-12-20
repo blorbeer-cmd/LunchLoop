@@ -1630,6 +1630,21 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["abbestellen"])  # das Bestellen ging nie raus
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])  # Bens Tag bleibt gewählt, bestellt wurde nichts
 
+    def test_beides_zeigt_bei_mehr_als_40_essen_den_fortschritt(self):
+        # Review PR #38 (Codex, Runde 2): auch die kombinierte Aktion zeigt den Fortschritt ihrer Teile auf dem Knopf.
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        stand = {"-ab": {"bearbeitet": 12, "gesamt": 41}, "-be": {"bearbeitet": 0, "gesamt": 0}}
+        seite.route("**/api/fortschritt/**", lambda route: route.fulfill(json=stand["-be" if route.request.url.endswith("-be") else "-ab"]))
+        seite.evaluate("() => { window.testKnopf = el('button', {}, 'Wird gesendet …'); document.body.append(testKnopf); window.testEnde = beidesFortschritt('auftrag-test-1', 41, 3, testKnopf); }")
+        expect(seite.locator("body > button").last).to_have_text("Abbestellen: 12 von 41 bearbeitet …")
+        stand["-ab"] = {"bearbeitet": 41, "gesamt": 41}
+        expect(seite.locator("body > button").last).to_have_text("Abbestellen: Ergebnis wird geprüft …")
+        stand["-be"] = {"bearbeitet": 1, "gesamt": 3}  # danach läuft der Bestellteil: sein Stand hat Vorrang
+        expect(seite.locator("body > button").last).to_have_text("Bestellen: 1 von 3 bearbeitet …")
+        seite.evaluate("testEnde()")
+        self.assertEqual(seite.evaluate("String(beidesFortschritt('auftrag-test-2', 40, 40, testKnopf))"), "() => {}")  # bis 40 Essen kein Fortschritt
+
     def test_beides_ueberschreibt_kein_inzwischen_geoeffnetes_fenster(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()

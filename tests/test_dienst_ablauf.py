@@ -127,6 +127,23 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertEqual(self.dienst.auftrag_status("auftrag-lesen-1")[1]["status"], "unbekannt")
 
+    def test_paralleler_versuch_entfernt_den_abbruch_des_lesenden_nicht(self):
+        # Review PR #38 (Codex, Runde 2): Eine gleichzeitige Wiederholung derselben Kennung endet mit 202, während der erste liest.
+        echt = abruf.mensamax_abrufen
+        antworten = []
+
+        def wiederholung_dann_abbruch(*args, **kwargs):
+            antworten.append(self.lesen_bestellen(lesen=[("anna", WOCHE3)]))  # derselbe Auftrag noch einmal (läuft schon)
+            antworten.append(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1])
+            return echt(*args, **kwargs)
+
+        with patch.object(abruf, "mensamax_abrufen", wiederholung_dann_abbruch):
+            status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
+        self.assertEqual(antworten[0][0], HTTPStatus.ACCEPTED)
+        self.assertEqual(antworten[1], {"abgebrochen": True})
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_abbruch_nach_dem_bestellen_aendert_nichts(self):
         status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
         self.assertEqual(status, HTTPStatus.CREATED)

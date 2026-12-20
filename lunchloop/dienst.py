@@ -755,13 +755,16 @@ class Dienst:
             return fehler(HTTPStatus.BAD_REQUEST, "Die Bestätigung passt nicht zur Auswahl. Bitte die Vorschau neu anzeigen.")
         alle = list(dict.fromkeys(sicher + lesen))
         # Ab hier ist ein Abbruch wirksam (lesen_abbrechen), auch bevor das Lesen beginnt; er gilt bis zur Entscheidung zum Senden.
+        # Gleichzeitige Versuche derselben Kennung teilen den Eintrag; erst der letzte räumt ihn weg (Review PR #38, Codex Runde 2).
         with self._laufend_sperre:
-            lauf = self._lesen.setdefault(anfrage_id, {"abbruch": threading.Event(), "fortschritt": None})
+            lauf = self._lesen.setdefault(anfrage_id, {"abbruch": threading.Event(), "fortschritt": None, "versuche": 0})
+            lauf["versuche"] += 1
         try:
             return self._lesen_lauf(anfrage_id, lauf, alle, sicher, lesen, kinder, konten, wochen, menues, bestaetigt, bestaetigte_tage)
         finally:
             with self._laufend_sperre:
-                if self._lesen.get(anfrage_id) is lauf:
+                lauf["versuche"] -= 1
+                if not lauf["versuche"] and self._lesen.get(anfrage_id) is lauf:
                     del self._lesen[anfrage_id]
 
     def _lesen_lauf(self, anfrage_id, lauf, alle, sicher, lesen, kinder, konten, wochen, menues, bestaetigt,
