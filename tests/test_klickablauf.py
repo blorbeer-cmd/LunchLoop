@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_buchen.py @ 52c165bbb55ac9fb501442d5a042c523e7c950ce: Klassen LokalerAnbieterPortal und KlickablaufImBrowser
+# Herkunft: homebase tests/test_buchen.py @ 1a04807a7652f0ef2d266e8027fb470547269560: Klassen LokalerAnbieterPortal und KlickablaufImBrowser
 # Angepasst für LunchLoop: Importe, gemeinsame Hilfen in tests/hilfen.py; Test zum Stopp nach unbekannter Bestätigungsfrage; Meldung der fehlenden Markierung als Seitenänderung. Simulator-Modus wie_mensamax und seine Tests aus homebase PR #54 (ohne den Test der Klickskripte aus PR #53).
 """Klickablauf von Bestellen und Abbestellen gegen eine erfundene lokale Wochenseite mit Bestätigungsdialog (nie das echte Portal)."""
 
@@ -56,6 +56,8 @@ class LokalerAnbieterPortal(mensamax.Portal):
         self.hinweis_nach_rueckfrage: str | None = None  # erst die bekannte Rückfrage (confirm), dann nur dieser Hinweis, keine Änderung
         self.hinweis_ort: str | None = None  # CSS-Auswahl des vorhandenen Bereichs, in den der Hinweis kommt (sonst body)
         self.hinweis_schwebend = True
+        self.anfrage_nach_klick = False  # Klick schickt eine Anfrage (POST PlanForm.aspx) an einen erfundenen Server (aus homebase PR #53)
+        self.skriptfehler_nach_klick = False  # Klick löst einen Skriptfehler der Seite aus (Funktion fehlt)
         self.hinweis_fenster_html: str | None = None  # Klick öffnet nur dieses neue Fenster (HTML), ändert nichts  # Hinweis selbst position: fixed (sonst schlichter Text im Bereich)
         self.meldung_text = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich."
                              "<br>Wollen Sie diese Bestellung tatsächlich löschen?")
@@ -190,6 +192,8 @@ class LokalerAnbieterPortal(mensamax.Portal):
               async function klick(knopf) {{
                 const zelle = knopf.closest('.speiseplan-menue');
                 const bestellt = zelle.classList.contains('tdSelected');
+                if ({json.dumps(self.anfrage_nach_klick)}) await fetch('https://mensa.test/sub/PlanForm.aspx?kind=1', {{method: 'POST'}}).catch(() => null);
+                if ({json.dumps(self.skriptfehler_nach_klick)}) setTimeout(() => zeigeMeldung(), 0);
                 const hinweisZeigen = (text) => {{
                   const hinweis = document.createElement('span');
                   if ({json.dumps(self.hinweis_schwebend)}) hinweis.style.position = 'fixed';
@@ -530,7 +534,8 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
         # Nutzer 16.12.2026 (abends): auch ohne jeden Zusatz muss die Meldung sagen, dass der Klick ausgeführt wurde und nichts kam.
         self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* LunchLoop "
-                                                            r"fand danach kein neues Fenster und keinen neuen Hinweis \(gelesen: .*\)\.$")
+                                                            r"fand danach kein neues Fenster und keinen neuen Hinweis \(gelesen: [^)]*\)\. ")
+        self.assertIn("Danach schickte die Seite keine Anfrage an MensaMax.", ergebnis2["tage"][MONTAG]["grund"])
 
     def test_dauerhafte_seitenteile_gelten_nicht_als_hinweis_des_klicks(self):
         # Review-Finding Claude: ein dauerhaft sichtbarer, absolut positionierter Seitenteil (Kopf, Rahmen) steht schon vor dem Klick da
@@ -636,6 +641,35 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual(len(aufrufe), 2)
         self.assertIn("Die Seite war nach dem Klick nicht lesbar, Hinweise wurden nicht verglichen.", grund)
         self.assertNotIn("kein neues Fenster", grund)
+
+    def test_klickskripte_nennen_alle_aufgerufenen_funktionen(self):
+        # Aus homebase PR #53: Echtes MensaMax ruft onclick="showBitteWarten();addMenu(this, …)". Die Diagnose nennt beide Funktionen
+        # und die Anfrage des Neuladens (nur Seitenname und Status).
+        portal = self.wie_mensamax(bestellt={MONTAG})
+        portal.ablehnen = {MONTAG}
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertIn("Klickskripte: der Knopf: „showBitteWarten, addMenu“; die Zelle: kein onclick.", grund)
+        self.assertIn("Anfragen der Seite danach: GET PlanForm.aspx (200).", grund)
+
+    def test_meldung_nennt_klickskripte_anfragen_und_skriptfehler_nach_dem_klick(self):
+        # Aus homebase PR #53 (Nutzer 16.12.2026): Klick ausgeführt, aber weder Fenster noch Änderung erkannt. Die Meldung nennt das
+        # Skript des Knopfs, die Anfragen der Seite danach (nur Seitenname und Status, keine Parameter) und Skriptfehler. Gebucht wird nichts.
+        portal = self.portal(bestellt={MONTAG})
+        portal.page.route("https://mensa.test/**", lambda r: r.fulfill(status=200, body="ok",
+                                                                        headers={"Access-Control-Allow-Origin": "*"}))
+        portal.ablehnen = {MONTAG}
+        portal.anfrage_nach_klick = portal.skriptfehler_nach_klick = True
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
+        self.assertIn("Klickskripte: der Knopf: „klick“; die Zelle: kein onclick.", grund)
+        self.assertIn("Anfragen der Seite danach: POST PlanForm.aspx (200).", grund)
+        self.assertNotIn("kind=1", grund)
+        self.assertIn("Skriptfehler der Seite: „zeigeMeldung is not defined“.", grund)
+        self.assertEqual(portal.bestellt, {MONTAG})
 
     def test_verdeckter_knopf_steht_als_nicht_ausgefuehrter_klick_in_der_meldung(self):
         # Nutzer 16.12.2026 (abends): „keine Änderung“ ohne jeden Zusatz. Scheitert der Klick selbst (hier liegt ein unsichtbares

@@ -1,5 +1,5 @@
-# Herkunft: homebase homebase/quellen/mensamax.py @ 8992995f8b05a3a8a94b32131ab6f118d0f7f2a6
-# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50 und #51: ob der Klick lief, Hinweise in allen Rahmen; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick); die Diagnose aus homebase PR #53 ist nicht übernommen. Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“). Menü je Tag: tag_auswerten liefert zusätzlich angebote (alle Mittagsmenüs des Tages mit Gericht und Preis) und bestellt_menue; ein anderes ausgewähltes Mittagsmenü zählt als bestellt (mit dessen Gericht und Preis); buchen_woche und buchen nehmen menues bzw. menue_je_tag (Menü je Tag), klicken die Zelle dieses Menüs, stornieren nur das bestellte Menü und bestätigen nur dieses Menü; bei unbekanntem Tagesstand (auch einer Zelle in einer weiteren Menüzeile) wird nie geklickt, jedes Angebot trägt den eindeutig gelesenen Bestellstatus (stand); eine Woche, deren sichtbare Standardzeile an jedem Tag „Keine Ausgabe“ zeigt, bleibt mit anderen Menüzeilen lesbar (an homebase zurückmelden). Wartezeit nach dem Klick als Konstante NACH_KLICK_SEKUNDEN (homebase PR #56, Tests verkürzen sie; Betrieb unverändert).
+# Herkunft: homebase homebase/quellen/mensamax.py @ 1a04807a7652f0ef2d266e8027fb470547269560
+# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50, #51 und #53: ob der Klick lief, Hinweise in allen Rahmen, Klickskripte, Anfragen und Skriptfehler der Seite; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick). Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“). Menü je Tag: tag_auswerten liefert zusätzlich angebote (alle Mittagsmenüs des Tages mit Gericht und Preis) und bestellt_menue; ein anderes ausgewähltes Mittagsmenü zählt als bestellt (mit dessen Gericht und Preis); buchen_woche und buchen nehmen menues bzw. menue_je_tag (Menü je Tag), klicken die Zelle dieses Menüs, stornieren nur das bestellte Menü und bestätigen nur dieses Menü; bei unbekanntem Tagesstand (auch einer Zelle in einer weiteren Menüzeile) wird nie geklickt, jedes Angebot trägt den eindeutig gelesenen Bestellstatus (stand); eine Woche, deren sichtbare Standardzeile an jedem Tag „Keine Ausgabe“ zeigt, bleibt mit anderen Menüzeilen lesbar (an homebase zurückmelden). Wartezeit nach dem Klick als Konstante NACH_KLICK_SEKUNDEN (homebase PR #56, Tests verkürzen sie; Betrieb unverändert).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -427,6 +427,53 @@ _KLICK_MARKIEREN = """(knopf) => {
 }"""
 
 
+# Welche Skripte lösen Knopf und Zelle beim Klick aus? Nur Funktionsnamen aus onclick und die Ereignisarten, die jQuery daran
+# gebunden hat (Nutzer 16.12.2026: Klick ausgeführt, aber MensaMax zeigt im Browser der App kein Fenster).
+_AUFRUFER = """(knopf) => {
+  const lesen = (el) => {
+    if (!el) return null;
+    const roh = el.getAttribute('onclick') || '';
+    // Alle aufgerufenen Funktionen in Reihenfolge (echtes MensaMax: „showBitteWarten();addMenu(…)“, Nutzer 16.12.2026).
+    const namen = [...roh.matchAll(/(?:^|[;{}\\s(])(?:javascript:\\s*)?(?:return\\s+)?([A-Za-z_$][\\w$.]*)\\s*\\(/g)].map((m) => m[1])
+      .filter((n) => !['if', 'for', 'while', 'switch', 'function', 'return'].includes(n));
+    let arten = [];
+    try { const ev = window.jQuery && window.jQuery._data && window.jQuery._data(el, 'events'); if (ev) arten = Object.keys(ev); } catch (e) {}
+    return {onclick: namen.length ? [...new Set(namen)].slice(0, 4).join(', ') : (roh ? '(Skript)' : ''), jquery: arten};
+  };
+  return {knopf: lesen(knopf), zelle: lesen(knopf.closest('.speiseplan-menue'))};
+}"""
+
+
+def _bereinigt(text: str, laenge: int = 120) -> str:
+    """Kurzer Text für eine Diagnose: nur Buchstaben, Ziffern und einfache Satzzeichen, gekürzt."""
+    return re.sub(r"[^\w .,:;()'$/-]", "", " ".join(str(text).split()))[:laenge].strip()
+
+
+def _seitenname(adresse: str) -> str:
+    """Nur der Dateiname einer Adresse (ohne Rechner, Pfad, Parameter): z. B. „PlanForm.aspx“."""
+    from urllib.parse import urlsplit
+    try:
+        name = urlsplit(adresse).path.rsplit("/", 1)[-1]
+    except ValueError:
+        name = ""
+    return re.sub(r"[^\w.-]", "", name)[:40] or "/"
+
+
+def _aufrufer_text(aufrufer: dict | None) -> str:
+    """„Knopf ruft …, Zelle …“ aus _AUFRUFER, nur bereinigte Namen."""
+    if not aufrufer:
+        return ""
+    teile = []
+    for wer, el in (("der Knopf", aufrufer.get("knopf")), ("die Zelle", aufrufer.get("zelle"))):
+        if not el:
+            continue
+        name = re.sub(r"[^\w$.(), ]", "", str(el.get("onclick") or ""))[:80]
+        arten = [re.sub(r"[^\w]", "", str(a))[:20] for a in (el.get("jquery") or [])[:5]]
+        beschreibung = (f"„{name}“" if name else "kein onclick") + (f" (jQuery: {', '.join(arten)})" if arten else "")
+        teile.append(f"{wer}: {beschreibung}")
+    return f"Klickskripte: {'; '.join(teile)}." if teile else ""
+
+
 def _klick_grund(fehler: Exception) -> str:
     """Kurzer, datenfreier Grund, warum ein Klick nicht ausgeführt wurde (nur aus festen Mustern der Playwright-Meldung)."""
     text = str(fehler)
@@ -718,7 +765,7 @@ class Portal:
 
     @staticmethod
     def _klick_diagnose(tag, klick_fehler, geklickt, rueckfrage_bestaetigt, hinweise_vorher, sonstige_hinweise,
-                        nachher_unlesbar=frozenset()) -> str:
+                        nachher_unlesbar=frozenset(), beobachtet=None) -> str:
         """Zusatz zu „keine Änderung“ ohne erkannte Meldung, nur zur Fehlersuche: Wurde geklickt, kam eine bekannte Rückfrage, war
         die Seite vorher lesbar, und was erschien danach neu? Feste Texte; Seitentext nur aus sichtbare_hinweise (bereinigt)."""
         teile = []
@@ -737,6 +784,17 @@ class Portal:
         elif tag in geklickt:
             teile.append("LunchLoop fand danach kein neues Fenster und keinen neuen Hinweis (gelesen: schwebende Fenster, "
                          "Dialoge und Hinweise aller Rahmen).")
+        # Was geschah im Browser? Nur Seitennamen, Statuscodes, Funktionsnamen und bereinigte Skriptfehler (Nutzer 16.12.2026:
+        # Klick ausgeführt, aber kein Fenster und keine Änderung).
+        b = (beobachtet or {}).get(tag)
+        if b and tag in geklickt:
+            if b.get("aufrufer"):
+                teile.append(b["aufrufer"])
+            anfragen = b.get("anfragen") or []
+            teile.append(f"Anfragen der Seite danach: {', '.join(anfragen)}." if anfragen
+                         else "Danach schickte die Seite keine Anfrage an MensaMax.")
+            if b.get("fehler"):
+                teile.append("Skriptfehler der Seite: " + "; ".join(f"„{f}“" for f in b["fehler"]) + ".")
         return "".join(" " + t for t in teile)
 
     def _hinweise_roh(self) -> list[str] | None:
@@ -845,6 +903,53 @@ class Portal:
         rueckfrage_bestaetigt: set[date] = set()  # bekannte Rückfrage des Browsers bestätigt (für die Meldung bei „keine Änderung“)
         sonstige_hinweise: dict[date, list[str]] = {}  # sichtbare Fenster/Hinweise nach dem Klick ohne bekannte Meldung (Diagnose)
         rueckfrage_offen = [False]  # eine Rückfrage blieb vor einem Klick offen: ab dann nichts mehr senden
+        beobachtet: dict[date, dict] = {}  # je Tag: Klickskripte, Anfragen und Skriptfehler nach dem Klick (Diagnose)
+        beobachtung: list[dict | None] = [None]  # Eintrag des Klicks, der gerade beobachtet wird
+
+        def antwort_merken(antwort) -> None:
+            b = beobachtung[0]
+            try:
+                if b is None or len(b["anfragen"]) >= 8 or antwort.request.resource_type not in ("document", "xhr", "fetch"):
+                    return
+                b["anfragen"].append(f"{antwort.request.method} {_seitenname(antwort.url)} ({antwort.status})")
+            except Exception:  # noqa: BLE001 - reine Diagnose
+                pass
+
+        def anfrage_gescheitert(anfrage) -> None:
+            b = beobachtung[0]
+            try:
+                if b is None or len(b["anfragen"]) >= 8 or anfrage.resource_type not in ("document", "xhr", "fetch"):
+                    return
+                b["anfragen"].append(f"{anfrage.method} {_seitenname(anfrage.url)} (gescheitert)")
+            except Exception:  # noqa: BLE001 - reine Diagnose
+                pass
+
+        def fehler_merken(text) -> None:
+            b = beobachtung[0]
+            if b is not None and len(b["fehler"]) < 3 and (t := _bereinigt(text)) and t not in b["fehler"]:
+                b["fehler"].append(t)
+
+        def skriptfehler(fehler) -> None:
+            fehler_merken(getattr(fehler, "message", None) or fehler)
+
+        def konsole(nachricht) -> None:
+            try:
+                if nachricht.type == "error":
+                    fehler_merken(nachricht.text)
+            except Exception:  # noqa: BLE001 - reine Diagnose
+                pass
+
+        navigationen = [0]  # gestartete Seitenwechsel (auch in Rahmen): Neuladen nach einem Klick erkennen
+
+        def anfrage_zaehlen(anfrage) -> None:
+            try:
+                if anfrage.is_navigation_request():
+                    navigationen[0] += 1
+            except Exception:  # noqa: BLE001 - ohne Zählung wird nur kürzer gewartet
+                pass
+
+        lauscher = (("response", antwort_merken), ("requestfailed", anfrage_gescheitert), ("pageerror", skriptfehler),
+                    ("console", konsole), ("request", anfrage_zaehlen))
 
         def dialog_pruefen(dialog) -> None:
             # Nur eine bekannte Einzelfrage wird bestätigt (Positivliste, siehe DIALOG_WOERTER), höchstens eine je Klick. Jeder andere
@@ -858,17 +963,9 @@ class Portal:
                 unbekannte_dialoge.append(" ".join(dialog.message.split())[:120])
             dialog.accept() if passend else dialog.dismiss()
 
-        navigationen = [0]  # gestartete Seitenwechsel (auch in Rahmen): Neuladen nach einem Klick erkennen
-
-        def anfrage_zaehlen(anfrage) -> None:
-            try:
-                if anfrage.is_navigation_request():
-                    navigationen[0] += 1
-            except Exception:  # noqa: BLE001 - ohne Zählung wird nur kürzer gewartet
-                pass
-
         self.page.on("dialog", dialog_pruefen)
-        self.page.on("request", anfrage_zaehlen)
+        for art, f in lauscher:
+            self.page.on(art, f)
         try:
             for tag in sorted(tage):
                 preis = tage[tag]
@@ -962,6 +1059,11 @@ class Portal:
                     ergebnis[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
                     dialoge.clear()  # höchstens ein Dialog je Klick
                     hinweise_vorher[tag] = self._hinweise_roh()  # Stand vor dem Klick: nur Neues gilt als Hinweis des Klicks
+                    try:
+                        aufrufer = _aufrufer_text(knopf.evaluate(_AUFRUFER, timeout=1000))
+                    except Exception:  # noqa: BLE001 - reine Diagnose
+                        aufrufer = ""
+                    beobachtet[tag] = beobachtung[0] = {"aufrufer": aufrufer, "anfragen": [], "fehler": []}
                     try:  # Markiert die Zelle der alten Seite: Erst wenn sie verschwunden ist, ist ein Neuladen fertig.
                         knopf.evaluate(_KLICK_MARKIEREN, timeout=1000)
                     except Exception:  # noqa: BLE001 - ohne Markierung wird nur nicht auf das Neuladen gewartet
@@ -1006,6 +1108,7 @@ class Portal:
                         nachher_unlesbar.add(tag)
                     elif weitere:
                         sonstige_hinweise[tag] = weitere  # nur lesen: erscheint die Zeile später in der Meldung, ist sie zu prüfen
+                beobachtung[0] = None  # Anfragen späterer Klicks oder des Neuladens gehören nicht mehr zu diesem Tag
         except Exception:  # noqa: BLE001 - nach einem Fehler mitten in der Woche entscheidet allein das erneute Lesen
             if not gesendet:
                 raise
@@ -1014,10 +1117,12 @@ class Portal:
             if rueckfrage_offen[0] and not self.unbekannte_frage:  # gilt ebenso für übrige Wochen und Kinder des Laufs
                 self.unbekannte_frage, self.stopp_grund = True, OFFENE_RUECKFRAGE
             self.page.remove_listener("dialog", dialog_pruefen)
-            try:
-                self.page.remove_listener("request", anfrage_zaehlen)
-            except Exception:  # noqa: BLE001
-                pass
+            beobachtung[0] = None
+            for art, f in lauscher:
+                try:
+                    self.page.remove_listener(art, f)
+                except Exception:  # noqa: BLE001 - reine Diagnose
+                    pass
         for tag in tage:
             if tag not in ergebnis:
                 nein(tag, "Nicht verarbeitet (Fehler im Browser) – nichts gesendet.")
@@ -1075,7 +1180,7 @@ class Portal:
                 hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge
                            else f" MensaMax zeigte: „{seitenmeldungen[tag]['text'][:200]}“ (nicht bestätigt)." if tag in seitenmeldungen
                            else self._klick_diagnose(tag, klick_fehler, geklickt, rueckfrage_bestaetigt, hinweise_vorher,
-                                                     sonstige_hinweise, nachher_unlesbar))
+                                                     sonstige_hinweise, nachher_unlesbar, beobachtet))
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
                                      grund="MensaMax zeigt nach dem Senden keine Änderung (Frist, Guthaben oder Portalhinweis?) – "
                                            f"bitte dort prüfen.{hinweis}")
