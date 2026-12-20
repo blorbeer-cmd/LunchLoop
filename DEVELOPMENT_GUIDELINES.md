@@ -38,7 +38,9 @@ Zustimmung des Nutzers.
   „Stand unbekannt“. Ein Abruffehler erzeugt nie „nicht bestellt“.
 - Kostenpflichtige oder ändernde Aktionen: vorher Vorschau mit Kind, Tagen und Preis; „gesendet“
   wird vor dem Klick gespeichert; danach erneut lesen; wiederholte Ausführung erzeugt keine zweite
-  Buchung.
+  Buchung. Ausnahme ungelesene Tage (Entscheidung des Nutzers vom 21.12.2026): Die Vorschau nennt Kind
+  und Tage mit „Preis laut MensaMax“; bestellt wird in einem Durchgang zum Preis, den MensaMax beim
+  Klick zeigt, und das Ergebnis meldet jede Abweichung.
 - Unbekannte Seitenstruktur stoppt alle Klicks, pausiert die Automatik und meldet, was fehlt.
 - Die Automatik bestellt nur, nie ab, und ist standardmäßig aus.
 
