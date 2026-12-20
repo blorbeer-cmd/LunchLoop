@@ -355,17 +355,22 @@ class Speicher:
 
     def aufraeumen(self, jetzt: datetime) -> int:
         """Löscht gelesene Stände, Protokoll und Hinweise, die älter als ein Jahr sind, sowie abgeschlossene Aufträge desselben
-        Alters. Offene Einträge des Aktionsprotokolls (geplant, gesendet, unklar) bleiben immer (aus homebase speicher.aufraeumen, E7)."""
+        Alters (ab ihrer letzten Änderung, Zeilen und Ergebnis gemeinsam). Offene Einträge des Aktionsprotokolls (geplant, gesendet,
+        unklar) bleiben immer, mit allen Zeilen ihres Auftrags (aus homebase speicher.aufraeumen, E7)."""
         grenze = (jetzt - timedelta(days=AUFBEWAHRUNG_TAGE)).isoformat(timespec="seconds")
         with self._verbindung() as db:
             geloescht = sum(db.execute(f"DELETE FROM {tabelle} WHERE julianday({feld}) < julianday(?)", (grenze,)).rowcount
                             for tabelle, feld in (("abruf_essen", "abgerufen"), ("abruf_guthaben", "abgerufen"),
                                                   ("abruf_protokoll", "zeit"), ("hinweise", "zeit")))
-            # Ein Auftrag wird nur als Ganzes gelöscht: erst wenn keine seiner Zeilen mehr offen ist (sonst baut klaeren sein
-            # Ergebnis aus den übrigen Zeilen neu auf und verlöre die bestätigten Tage) und alle Zeilen älter als ein Jahr sind.
-            geloescht += db.execute("DELETE FROM buchungen WHERE anfrage_id IN (SELECT anfrage_id FROM buchungen GROUP BY anfrage_id "
-                                    "HAVING SUM(zustand IN ('geplant', 'gesendet', 'unklar')) = 0 "
-                                    "AND MAX(julianday(geplant)) < julianday(?))", (grenze,)).rowcount
+            # Ein Auftrag (Buchungszeilen und gespeichertes Ergebnis) wird nur als Ganzes gelöscht: erst wenn keine seiner Zeilen mehr
+            # offen ist (sonst baut klaeren sein Ergebnis aus den übrigen Zeilen neu auf und verlöre die bestätigten Tage) und seine
+            # letzte Änderung (geplant, gesendet oder beendet, die späteste Zeile) älter als ein Jahr ist. So zählt ein spät geklärter
+            # Auftrag ab seiner Klärung, und Meldungen und Ergebnis verschwinden gemeinsam (Review PR #37).
+            fertig = ("SELECT anfrage_id FROM buchungen GROUP BY anfrage_id HAVING SUM(zustand IN ('geplant', 'gesendet', 'unklar')) = 0 "
+                      "AND MAX(julianday(COALESCE(beendet, gesendet, geplant))) < julianday(?)")
+            db.execute(f"DELETE FROM bestellanfragen WHERE anfrage_id IN ({fertig})", (grenze,))
+            geloescht += db.execute(f"DELETE FROM buchungen WHERE anfrage_id IN ({fertig})", (grenze,)).rowcount
+            # Ergebnisse ohne Buchungszeilen (z. B. ein Automatik-Lauf ohne Klick) nach ihrem eigenen Alter.
             db.execute("DELETE FROM bestellanfragen WHERE julianday(erstellt) < julianday(?) AND anfrage_id NOT IN "
                        "(SELECT anfrage_id FROM buchungen)", (grenze,))
         return geloescht
