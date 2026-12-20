@@ -157,6 +157,16 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual([z["grund"] for z in antwort["nicht_gebucht"]], [ablauf.ABGEBROCHEN_GRUND])
         self.assertEqual(self.dienst._stopp, set())
 
+    def test_falsche_summe_der_bekannten_tage_sendet_nichts(self):
+        # Review PR #38: Die bestätigte Summe der bekannten Tage muss zu ihren Einzelpreisen passen.
+        self.abrufen()
+        tage, b = self.bestaetigung(("anna", MONTAG))
+        vorher = len(self.anbieter.lesen_aufrufe)
+        status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3)], bestaetigt={**b, "summe_cent": 0})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(len(self.anbieter.lesen_aufrufe), vorher)  # abgelehnt, bevor gelesen wird
+
     def test_abbruch_nach_dem_bestellen_aendert_nichts(self):
         status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
         self.assertEqual(status, HTTPStatus.CREATED)
@@ -317,10 +327,19 @@ class Beides(DienstBasis):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.abrufen()
         self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", self.dienst.jetzt())
-        status, antwort = self.beides()
+        teile = {"abbestellen": self.teil("abbestellen", ("anna", MONTAG)), "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
+        status, antwort = self.dienst.beides({"anfrage_id": "auftrag-beides-1", **teile})
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
-        self.assertEqual(self.dienst.auftrag_status("auftrag-beides-1" + ablauf.BEIDES_ENDUNG_BE)[1]["status"], "unbekannt")
+        # Review PR #38: Nach Freigabe der Seite sendet dieselbe Anfrage nie, auch nicht nur das Abbestellen. (Vor jedem Nachlesen
+        # geprüft: Das Nachlesen einer unbekannten Kennung verwirft sie selbst.)
+        self.dienst.speicher.seitencheck_setzen(None, self.dienst.jetzt())
+        self.assertIsNone(automatik_pause(self.dienst))
+        status, antwort = self.dienst.beides({"anfrage_id": "auftrag-beides-1", **teile})
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        for endung in (ablauf.BEIDES_ENDUNG_AB, ablauf.BEIDES_ENDUNG_BE):
+            self.assertEqual(self.dienst.auftrag_status("auftrag-beides-1" + endung)[1]["status"], "unbekannt")
 
     def test_bestellteil_gilt_bis_zum_senden_als_laufend(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
@@ -447,6 +466,29 @@ class Beides(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_unvollstaendiger_bestellteil_storniert_nie(self):
+        # Review PR #38: Beide Teile werden vor dem ersten Klick geprüft.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        ab = self.teil("abbestellen", ("anna", MONTAG))
+        for bestellen in ({}, {"tage": [{"kind": "ben", "datum": DIENSTAG.isoformat()}]}):
+            with self.subTest(bestellen=bestellen):
+                status, antwort = self.dienst.beides({"anfrage_id": "auftrag-beides-7", "abbestellen": ab, "bestellen": bestellen})
+                self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertIn(("anna", MONTAG), self.anbieter.bestellt)
+
+    def test_zusammen_hoechstens_200_tage(self):
+        def teil(aktion, kind, start, anzahl):
+            tage = [{"kind": kind, "datum": (start + timedelta(days=i)).isoformat()} for i in range(anzahl)]
+            return {"tage": tage, "bestaetigt": {"aktion": aktion, "summe_cent": 0, "konto_stand": "x", "tage": tage,
+                                                 "preise": [{**t, "preis_cent": None} for t in tage]}}
+        status, antwort = self.dienst.beides({"anfrage_id": "auftrag-beides-8", "abbestellen": teil("abbestellen", "anna", MONTAG, 101),
+                                              "bestellen": teil("bestellen", "ben", MONTAG, 100)})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
+        self.assertIn("200", antwort["fehler"])
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_ungueltige_angaben(self):
         teil = self.teil("bestellen", ("ben", DIENSTAG))
         faelle = [
@@ -462,6 +504,11 @@ class Beides(DienstBasis):
                 status, _ = self.dienst.beides(eingabe)
                 self.assertEqual(status, HTTPStatus.BAD_REQUEST)
         self.assertEqual(self.anbieter.gesendet, [])
+
+
+def automatik_pause(dienst):
+    from lunchloop import automatik
+    return automatik.pause_grund(dienst.speicher)
 
 
 class BestellungAbbrechen(DienstBasis):
@@ -521,6 +568,16 @@ class BestellungAbbrechen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
         self.assertEqual(len(self.anbieter.gesendet), 2)
         self.assertNotIn("abgebrochen", antwort)
+
+    def test_abschluss_ohne_eintrag_wird_vorgehalten_bis_er_gezeigt_ist(self):
+        # Review PR #38: Ein Ausgang ohne Eintrag unter „Meldungen“ geht nach dem Schließen des App-Fensters nicht verloren.
+        self.dienst.abschluss_merken("auftrag-zu-1", HTTPStatus.CONFLICT, {"fehler": ablauf.LESEN_GESCHEITERT, "gelesen": True})
+        self.dienst.abschluss_merken("auftrag-zu-2", HTTPStatus.BAD_REQUEST, {"fehler": "Ungültige Auswahl."})  # Eingabefehler: nicht
+        self.dienst.abschluss_merken("auftrag-zu-3", HTTPStatus.ACCEPTED, {"status": "laeuft"})  # läuft noch: nicht
+        self.assertEqual([(a["id"], a["text"]) for a in self.dienst.status()["abschluesse"]], [("auftrag-zu-1", ablauf.LESEN_GESCHEITERT)])
+        self.assertEqual(self.dienst.abschluss_quittieren("auftrag-zu-1")[0], HTTPStatus.OK)
+        self.assertEqual(self.dienst.abschluesse(), [])
+        self.assertEqual(self.dienst.abschluss_quittieren(None)[0], HTTPStatus.BAD_REQUEST)
 
     def test_ungueltige_kennung(self):
         for kennung in (None, "kurz", "x" * 65, 12345678):
