@@ -19,6 +19,7 @@ Vor Analyse, Planung oder Änderung vollständig lesen:
 Bei Arbeiten am Bestellweg, an der Automatik oder am MensaMax-Kern zusätzlich lesen
 
 - [Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) (Entscheidung vom 20.12.2026). Die Umstellung erfolgt in eigenen Arbeitspaketen.
+- [Abgleich des Bestellprozesses und Plan der Pakete 2 bis 6](docs/bestellkern-abgleich.md) (Arbeitspaket 1): verbleibende Unterschiede mit Grund.
 
 ## Prüfbefehl
 
@@ -33,7 +34,8 @@ bei jedem PR aus.
   `ansicht.py` (nur Fristen und Status), `speicher.py` (SQLite), `einstellungen.py` (Anbieter und Menü), `konto.py`, `abruf.py`.
   Neu ab Etappe 3: `seitencheck.py` (Was fehlt auf einer geänderten Mensahaus-Seite? Pause der Automatik) und `bestandsvergleich.py`
   (Änderungen zwischen zwei Abrufen, Hinweise im Speicher).
-  Jede aus homebase übernommene Datei hat einen Herkunftsvermerk (homebase-Commit) und nennt ihre Anpassungen im Kopf.
+  Jede aus homebase übernommene Datei hat einen Herkunftsvermerk (homebase-Commit) und nennt ihre Anpassungen im Kopf; `seitencheck.py` und
+  `bestandsvergleich.py` tragen einen Gegenstück-Vermerk (homebase hat sie übernommen).
 - `tests/`: Tests gegen Simulator und erfundene lokale Seiten (Browsertests mit Microsoft Edge)
 - `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`)
 - `scripts/`: Prüfbefehl, `homebase_vergleich.py` (Vergleich der übernommenen Dateien mit homebase `main`)
