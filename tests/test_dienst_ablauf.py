@@ -4,7 +4,7 @@ Mensahaus wird simuliert, nie angesprochen. Erfundene Daten für zwei Kinder."""
 
 import threading
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
 
@@ -93,7 +93,7 @@ class LesenDannBestellen(DienstBasis):
         echt = abruf.mensamax_abrufen
 
         def abbrechen_dann_lesen(*args, **kwargs):
-            self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
+            self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
             self.assertIn("lesen", self.dienst.fortschritt("auftrag-lesen-1"))
             return echt(*args, **kwargs)
 
@@ -102,7 +102,7 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(antwort["fehler"], ablauf.LESEN_ABGEBROCHEN)
         self.assertEqual(self.anbieter.gesendet, [])
-        self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})  # bleibt verworfen, sendet nie
+        self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})  # bleibt verworfen, sendet nie
         self.assertNotIn("lesen", self.dienst.fortschritt("auftrag-lesen-1"))
 
     def test_abbruch_vor_beginn_des_lesens_sendet_nichts(self):
@@ -110,7 +110,7 @@ class LesenDannBestellen(DienstBasis):
         echt = abruf.playwright_pruefen
 
         def abbrechen_dann_pruefen():
-            self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
+            self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
             return echt()
 
         with patch.object(abruf, "playwright_pruefen", abbrechen_dann_pruefen):
@@ -121,7 +121,7 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(self.anbieter.lesen_aufrufe, [])
 
     def test_abbruch_vor_dem_eintreffen_des_auftrags_verwirft_die_kennung(self):
-        self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
+        self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
         status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3)])  # kommt später an
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
@@ -134,7 +134,7 @@ class LesenDannBestellen(DienstBasis):
 
         def wiederholung_dann_abbruch(*args, **kwargs):
             antworten.append(self.lesen_bestellen(lesen=[("anna", WOCHE3)]))  # derselbe Auftrag noch einmal (läuft schon)
-            antworten.append(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1])
+            antworten.append(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1])
             return echt(*args, **kwargs)
 
         with patch.object(abruf, "mensamax_abrufen", wiederholung_dann_abbruch):
@@ -144,12 +144,25 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
 
+
+    def test_abbruch_nach_dem_lesen_stoppt_die_weiteren_klicks(self):
+        def abbrechen(kind, tag):
+            self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
+
+        self.anbieter.beim_klick = abbrechen
+        status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+        self.assertTrue(antwort["abgebrochen"])
+        self.assertEqual([z["grund"] for z in antwort["nicht_gebucht"]], [ablauf.ABGEBROCHEN_GRUND])
+        self.assertEqual(self.dienst._stopp, set())
+
     def test_abbruch_nach_dem_bestellen_aendert_nichts(self):
         status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
         self.assertEqual(status, HTTPStatus.CREATED)
-        self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": False})
+        self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": False})
         self.assertEqual(self.dienst.auftrag_status("auftrag-lesen-1")[1]["status"], "fertig")
-        self.assertEqual(self.dienst.lesen_abbrechen("x")[0], HTTPStatus.BAD_REQUEST)
+        self.assertEqual(self.dienst.bestellung_abbrechen("x")[0], HTTPStatus.BAD_REQUEST)
 
     def test_anderer_preis_eines_sicheren_tages_verlangt_neue_bestaetigung(self):
         self.abrufen()
@@ -365,6 +378,55 @@ class Beides(DienstBasis):
         self.assertEqual(status, HTTPStatus.ACCEPTED, antwort)
         self.assertEqual(antwort, {"status": "laeuft", "anfrage_id": "auftrag-beides-1"})
 
+
+    def test_abbruch_waehrend_des_abbestellens_sendet_das_bestellen_nie(self):
+        # Entscheidung des Nutzers vom 20.12.2026: Gesendetes bleibt, danach wird weder bestellt noch abbestellt.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+
+        def abbrechen(kind, tag):
+            self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-beides-1"), (HTTPStatus.OK, {"abgebrochen": True}))
+
+        self.anbieter.beim_klick = abbrechen
+        status, antwort = self.beides()
+        self.assertIn(status, (HTTPStatus.CREATED, HTTPStatus.OK), antwort)
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen")])  # der laufende Klick bleibt
+        self.assertIsNone(antwort["bestellen"])
+        self.assertEqual(antwort["stopp"], ablauf.BEIDES_ABGEBROCHEN)
+        self.assertTrue(antwort["abgebrochen"])
+        self.assertEqual(self.dienst.auftrag_status("auftrag-beides-1" + ablauf.BEIDES_ENDUNG_BE)[1]["status"], "unbekannt")
+        self.anbieter.beim_klick = None
+        status, antwort = self.beides()  # eine Wiederholung holt das Bestellen nie nach
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen")])
+        self.assertEqual(self.dienst._stopp, set())
+
+    def test_abbruch_waehrend_des_bestellteils_behaelt_das_gesendete(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        klicks = []
+
+        def abbrechen(kind, tag):
+            klicks.append((kind, tag))
+            if kind == "ben":
+                self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-beides-1")[1], {"abgebrochen": True})
+
+        self.anbieter.beim_klick = abbrechen
+        status, antwort = self.dienst.beides({"anfrage_id": "auftrag-beides-1", "abbestellen": self.teil("abbestellen", ("anna", MONTAG)),
+                                              "bestellen": self.teil("bestellen", ("ben", MONTAG), ("ben", DIENSTAG))})
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG), ("ben", MONTAG)])
+        self.assertTrue(antwort["abgebrochen"])
+        self.assertEqual([(z["kind"], z["grund"]) for z in antwort["bestellen"]["nicht_gebucht"]], [("ben", ablauf.ABGEBROCHEN_GRUND)])
+        self.assertEqual(self.dienst._stopp, set())
+
+    def test_abbruch_vor_dem_eintreffen_verwirft_beide_teile(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-beides-1")[1], {"abgebrochen": True})
+        status, antwort = self.beides()
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_ungueltige_angaben(self):
         teil = self.teil("bestellen", ("ben", DIENSTAG))
         faelle = [
@@ -380,6 +442,70 @@ class Beides(DienstBasis):
                 status, _ = self.dienst.beides(eingabe)
                 self.assertEqual(status, HTTPStatus.BAD_REQUEST)
         self.assertEqual(self.anbieter.gesendet, [])
+
+
+class BestellungAbbrechen(DienstBasis):
+    """Abbruch eines laufenden Auftrags von Hand (Entscheidung des Nutzers vom 20.12.2026): Schon gesendete Tage bleiben, jeder weitere
+    Tag wird nicht gesendet, und das Ergebnis ist der Bericht. Schließen des Fensters bricht nichts ab (dafür gibt es keinen Weg)."""
+
+    def test_gesendetes_bleibt_und_danach_wird_nichts_mehr_gesendet_zwei_kinder(self):
+        self.abrufen()
+        mittwoch = MONTAG + timedelta(days=2)
+
+        def abbrechen(kind, tag):
+            if not self.anbieter.gesendet:
+                self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-stopp-1")[1], {"abgebrochen": True})
+
+        self.anbieter.beim_klick = abbrechen
+        status, antwort = self.bestellen(("anna", MONTAG), ("anna", mittwoch), ("ben", MONTAG), ("ben", DIENSTAG), kennung="auftrag-stopp-1")
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+        self.assertEqual(len(antwort["gebucht"]), 1)
+        self.assertEqual({z["grund"] for z in antwort["nicht_gebucht"]}, {ablauf.ABGEBROCHEN_GRUND})
+        self.assertEqual(len(antwort["nicht_gebucht"]), 3)
+        self.assertTrue(antwort["abgebrochen"])
+        self.assertEqual(self.dienst._stopp, set())
+        self.anbieter.beim_klick = None
+        status, antwort = self.bestellen(("anna", MONTAG), kennung="auftrag-stopp-1")  # dieselbe Kennung: Bericht, kein zweites Senden
+        self.assertEqual(status, HTTPStatus.OK, antwort)
+        self.assertTrue(antwort["wiederholt"])
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+        self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-stopp-1")[1], {"abgebrochen": False})  # fertig: bleibt unberührt
+
+    def test_abbruch_vor_dem_ersten_klick_sendet_nichts_und_verwirft_die_kennung(self):
+        self.abrufen()
+        echt = abruf.playwright_pruefen
+
+        def abbrechen_dann_pruefen():
+            self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-stopp-2")[1], {"abgebrochen": True})
+            return echt()
+
+        with patch.object(abruf, "playwright_pruefen", abbrechen_dann_pruefen):
+            status, antwort = self.bestellen(("anna", MONTAG), ("ben", MONTAG), aktion="bestellen", kennung="auftrag-stopp-2")
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(antwort, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.dienst.auftrag_status("auftrag-stopp-2")[1]["status"], "unbekannt")
+        status, _ = self.bestellen(("anna", MONTAG), kennung="auftrag-stopp-2")  # kommt später noch einmal: sendet nie
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_abbruch_gilt_nur_fuer_den_eigenen_auftrag(self):
+        self.abrufen()
+
+        def fremden_abbrechen(kind, tag):
+            self.dienst.bestellung_abbrechen("auftrag-fremd-1")  # ein anderer, nie eingetroffener Auftrag
+
+        self.anbieter.beim_klick = fremden_abbrechen
+        status, antwort = self.bestellen(("anna", MONTAG), ("ben", MONTAG), kennung="auftrag-stopp-3")
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(len(self.anbieter.gesendet), 2)
+        self.assertNotIn("abgebrochen", antwort)
+
+    def test_ungueltige_kennung(self):
+        for kennung in (None, "kurz", "x" * 65, 12345678):
+            with self.subTest(kennung):
+                self.assertEqual(self.dienst.bestellung_abbrechen(kennung)[0], HTTPStatus.BAD_REQUEST)
 
 
 if __name__ == "__main__":
