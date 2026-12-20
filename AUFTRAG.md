@@ -4,7 +4,7 @@
 [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5: Die gemeinsamen Funktionen kommen in den Ordner
 `lunchloop/bestellkern/` ohne Abhängigkeit von Windows oder der Oberfläche, mit Schnittstellen zur App, Version und gemeinsamen Tests
 (`tests/kern/`). Der Bestellablauf mit ungelesenen Tagen und die kombinierte Aktion laufen danach auf dem Server, die Oberfläche löst sie
-nur noch aus. Umgesetzt in zwei PRs: zuerst der Kernordner ohne Änderung im Verhalten, danach der Bestellablauf. homebase wird erst in
+nur noch aus. Umgesetzt in zwei Schritten im selben PR: zuerst der Kernordner ohne Änderung im Verhalten, danach der Bestellablauf. homebase wird erst in
 Paket 3 umgestellt; es bekommt keine Menüwahl. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Früherer Auftrag: Bestellprozess angleichen (Arbeitspaket 1), erledigt (PR #37)
