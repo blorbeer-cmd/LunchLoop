@@ -1,4 +1,4 @@
-# Herkunft: homebase tests/test_buchen.py @ 52c165bbb55ac9fb501442d5a042c523e7c950ce: Funktion auswertung und Klasse Anbieter (simulierter MensaMax-Dienst)
+# Herkunft: homebase tests/test_buchen.py @ 7183be85ea73ad5f394b61692d779ea577dc9793: Funktion auswertung und Klasse Anbieter (simulierter MensaMax-Dienst)
 # Neu für LunchLoop: Tests von Planen, Ausführen und Klären ohne Server, mit zwei erfundenen Kindern gegen den Simulator.
 """Buchungsweg: Vorschau, Planen, Senden, erneut Lesen und Klären. Mensamax wird simuliert (Anbieter), nie angesprochen."""
 
@@ -219,6 +219,39 @@ class Normalfall(BuchenBasis):
         self.assertEqual((len(e["gebucht"]), len(e["unklar"]), e["summe_cent"]), (40, 1, 15200))
         self.assertEqual({(z["kind"], z["datum"]) for z in e["gebucht"] + e["unklar"]},
                          {(k, t.isoformat()) for k, t in paare})
+
+    def test_fehler_beim_41_essen_behaelt_bestaetigungen_und_stoppt_letzten_block(self):
+        # Aus homebase PR #57: Bricht die Verbindung beim ersten Essen des zweiten Browserlaufs ab, bleiben die 40 bestätigten Essen
+        # samt Kosten im Ergebnis; der Rest dieses Laufs wird nicht mehr gesendet.
+        wochen = [MONTAG + timedelta(weeks=i) for i in range(9)]
+        self.abrufen(wochen)
+        paare = [(kind, w + timedelta(days=t)) for kind in ("anna", "ben") for w in wochen for t in range(5)]
+
+        def unterbrechen(kind, tag):
+            if len(self.anbieter.gesendet) == 40:
+                self.anbieter.absturz_nach_senden = True
+
+        self.anbieter.beim_klick = unterbrechen
+        _, e = self.senden(*paare)
+        self.assertEqual((len(e["gebucht"]), len(e["unklar"]), len(e["nicht_gebucht"])), (40, 1, 49))
+        self.assertEqual(e["summe_cent"], 40 * 380)
+        self.assertEqual(len(self.anbieter.aufrufe), 2)
+
+    def test_grosser_auftrag_wiederholt_sendet_nichts(self):
+        # Aus homebase PR #57: 50 Essen laufen unter einer Kennung in zwei Browserläufen; dieselbe Kennung noch einmal sendet nichts.
+        wochen = [MONTAG + timedelta(weeks=i) for i in range(5)]
+        self.abrufen(wochen)
+        paare = [(kind, w + timedelta(days=t)) for kind in ("anna", "ben") for w in wochen for t in range(5)]
+        vorschau = self.vorschau(paare)
+        auswahl = ansicht.bestell_auswahl(vorschau)[0]
+        konten = self.speicher.mensamax_kennzeichen()
+        ergebnis, senden = buchen.planen(self.speicher, "gross-0001", "bestellen", vorschau, auswahl, self.jetzt, konten)
+        e = buchen.ausfuehren(self.speicher, self.geheim, "gross-0001", "bestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter)
+        self.assertEqual((len(e["gebucht"]), e["summe_cent"], len(self.anbieter.aufrufe)), (50, 50 * 380, 2))
+        with self.assertRaisesRegex(buchen.BuchungAbgelehnt, "schon verwendet"):
+            buchen.planen(self.speicher, "gross-0001", "bestellen", vorschau, auswahl, self.jetzt, konten)
+        self.assertEqual((len(self.anbieter.gesendet), len(self.anbieter.aufrufe)), (50, 2))
+        self.assertEqual(buchen.fortschritt(self.speicher, "gross-0001"), {"gesamt": 50, "bearbeitet": 50})
 
     def test_drei_bloecke_eine_kennung(self):
         wochen = [MONTAG + timedelta(weeks=i) for i in range(12)]
@@ -508,6 +541,42 @@ class Klaeren(BuchenBasis):
         self.senden(("anna", FREITAG))
         self.anbieter.nach_senden_defekt = set()
         self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "unklar"})
+
+    def test_klaeren_liest_laufende_auftraege_erst_nach_den_zeilen(self):
+        # Aus homebase: Sonst könnte ein gerade begonnener Auftrag als „nie gesendet“ abgeschlossen werden.
+        self.speicher.buchung_planen("beginnt-0001", "bestellen", [("anna", "2026-12-04", 380)], self.jetzt, self.speicher.mensamax_kennzeichen())
+        original = speicher_modul.Speicher.buchungen
+        reihenfolge = []
+
+        def beobachten(selbst, *args, **kwargs):
+            reihenfolge.append("zeilen")
+            return original(selbst, *args, **kwargs)
+
+        def laufend():
+            reihenfolge.append("laufend")
+            return {"beginnt-0001"}
+
+        with patch.object(speicher_modul.Speicher, "buchungen", beobachten):
+            geklaert = buchen.klaeren(self.speicher, self.speicher.daten(), laufend, self.jetzt)
+        self.assertEqual((geklaert, reihenfolge[:2]), (0, ["zeilen", "laufend"]))
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "geplant"})
+
+    def test_klaeren_speichert_zeile_und_ergebnis_gemeinsam(self):
+        # Aus homebase: Scheitert das Speichern des Ergebnisses, bleibt auch der Eintrag offen; der nächste Versuch klärt beides.
+        self.offen_machen()
+        self.jetzt += timedelta(minutes=5)
+        self.abrufen()
+
+        def kaputt(*args, **kwargs):
+            raise speicher_modul.sqlite3.OperationalError("disk I/O error")
+
+        with patch.object(speicher_modul.Speicher, "bestellanfrage_ersetzen", kaputt):
+            with self.assertRaises(speicher_modul.sqlite3.OperationalError):
+                buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "unklar"})
+        self.assertEqual(buchen.klaeren(self.speicher, self.speicher.daten(), set, self.jetzt), 1)
+        self.assertEqual(self.zustaende(), {("anna", "2026-12-04"): "bestaetigt"})
+        self.assertEqual(len(self.speicher.bestellanfrage_laden("auftrag-0001")["gebucht"]), 1)
 
     def test_ohne_neuen_abruf_bleibt_der_eintrag_offen(self):
         self.offen_machen()
