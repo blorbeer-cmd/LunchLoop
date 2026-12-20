@@ -231,9 +231,17 @@ class Loeschfrist(unittest.TestCase):
         speicher.buchung_senden("alt-gemischt", "ben", "2025-12-01", alt)
         self.assertEqual(speicher.aufraeumen(JETZT), 0)
         self.assertEqual(sorted((b["kind"], b["zustand"]) for b in speicher.buchungen()), [("anna", "bestaetigt"), ("ben", "gesendet")])
+        speicher.bestellanfrage_speichern("alt-gemischt", {"gebucht": []}, alt)
         speicher.buchung_setzen("alt-gemischt", "ben", "2025-12-01", "nicht_gebucht", "x", JETZT)
-        self.assertEqual(speicher.aufraeumen(JETZT), 2)  # erst geklärt, dann als Ganzes
+        speicher.bestellanfrage_ersetzen("alt-gemischt", {"gebucht": ["anna"]}, JETZT)  # wie ergebnis_erneuern beim Klären
+        # Review PR #37 (P2): Ein spät geklärter Auftrag zählt ab seiner Klärung; Zeilen und Ergebnis bleiben gemeinsam ...
+        self.assertEqual(speicher.aufraeumen(JETZT + timedelta(days=1)), 0)
+        self.assertEqual(len(speicher.buchungen()), 2)
+        self.assertIsNotNone(speicher.bestellanfrage_laden("alt-gemischt"))
+        # ... und verschwinden gemeinsam ein Jahr nach der Klärung.
+        self.assertEqual(speicher.aufraeumen(JETZT + timedelta(days=366)), 2)
         self.assertEqual(speicher.buchungen(), [])
+        self.assertIsNone(speicher.bestellanfrage_laden("alt-gemischt"))
 
 
 class Aktionsprotokoll(unittest.TestCase):
