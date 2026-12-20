@@ -13,6 +13,8 @@ Mit den Häkchen kannst du Tage abwählen und wieder auswählen. Beim Bestellen 
 Schließt du die Vorschau vorher, fragt LunchLoop, ob du die abgewählten Tage aus der Auswahl entfernen möchtest.
 Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand sichtbar. Ein Klick daneben schließt das Fenster.
 
+[Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) · Zielbild und geplante Umsetzung in sechs Schritten.
+
 ## So soll es funktionieren
 
 1. LunchLoop auf dem eigenen Windows-PC installieren.
