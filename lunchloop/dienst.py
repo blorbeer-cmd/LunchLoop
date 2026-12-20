@@ -19,16 +19,20 @@ from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from http import HTTPStatus
 
-from . import abruf as abruf_modul
-from . import ansicht, automatik as automatik_modul, buchen as buchen_modul, einstellungen, geheim as geheim_modul, mensamax, regeln
+from . import einstellungen, geheim as geheim_modul
 from . import speicher as speicher_modul
 from . import update as update_modul
-from .konto import KontoFehler, pruefen as konto_pruefen
-from .regeln import Einstellungen
+from .bestellkern import abruf as abruf_modul
+from .bestellkern import automatik as automatik_modul, buchungen as buchen_modul, mensamax, regeln
+from .bestellkern import ablauf, vorschau as ansicht
+from .bestellkern.ablauf import (  # noqa: F401 - bisherige Namen des Dienstes
+    ANBIETER_GEAENDERT, ERSTES_DATUM, FRIST_NEIN_ANFANG, LETZTES_DATUM, bestaetigte_menues, bestaetigte_preise, bestaetigung_eingabe,
+    bestell_aktion, ist_automatik_kennung, menue_name, trotz_frist_eingabe)
+from .bestellkern.konto import KontoFehler, pruefen as konto_pruefen
+from .bestellkern.regeln import Einstellungen
 from .speicher import _BLEIBT, Speicher
 
 ABRUF_PAUSE = 60  # Sekunden zwischen zwei Abrufen per Knopf
-ERSTES_DATUM, LETZTES_DATUM = date(2020, 1, 1), date(2100, 12, 31)
 AUTO_KENNUNG = "Kennungen, die mit „auto-“ beginnen, sind dem automatischen Bestellen vorbehalten."
 FRIST_TAGE = ("bestellen_tage_vorher", "abbestellen_tage_vorher")
 FRIST_ZEIT = ("bestellen_bis", "abbestellen_bis")
@@ -102,87 +106,6 @@ def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
     for tage, uhr in zip(FRIST_TAGE, FRIST_ZEIT):
         if (getattr(ergebnis, tage) is None) != (getattr(ergebnis, uhr) is None):
             raise ValueError("Frist: Tage vorher und Uhrzeit gemeinsam angeben oder beides leer lassen.")
-    return ergebnis
-
-
-def bestell_aktion(eingabe) -> str:
-    aktion = eingabe.get("aktion", "bestellen") if isinstance(eingabe, dict) else None
-    if aktion not in ("bestellen", "abbestellen"):
-        raise ValueError("Aktion: bestellen oder abbestellen.")
-    return aktion
-
-
-def trotz_frist_eingabe(eingabe, aktion: str, bestaetigt: frozenset) -> frozenset[date]:
-    """Tage, für die die Person „Trotzdem abbestellen“ nach Ablauf der Bestellfrist bestätigt hat (Liste von Daten, nur beim
-    Abbestellen, nur bestätigte Tage). Nur für diese Tage darf das Portal die Fristmeldung mit „Ja“ beantworten."""
-    roh = eingabe.get("trotz_frist", [])
-    if not isinstance(roh, list) or len(roh) > 62 or not all(isinstance(d, str) and len(d) == 10 for d in roh):
-        raise ValueError("Ungültige Angabe zu „Trotzdem abbestellen“.")
-    if roh and aktion != "abbestellen":
-        raise ValueError("„Trotzdem abbestellen“ gilt nur beim Abbestellen.")
-    try:
-        tage = frozenset(date.fromisoformat(d) for d in roh)
-    except ValueError:
-        raise ValueError("Ungültige Angabe zu „Trotzdem abbestellen“.") from None
-    if not {d.isoformat() for d in tage} <= {datum for _, datum in bestaetigt}:
-        raise ValueError("„Trotzdem abbestellen“ nennt einen Tag, der nicht bestätigt ist.")
-    return tage
-
-
-def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
-    """Die bestätigte Vorschau: Kind-Tag-Paare und Summe (muss zur aktuellen Vorschau passen)."""
-    b = eingabe.get("bestaetigt") if isinstance(eingabe, dict) else None
-    if not isinstance(b, dict) or not isinstance(b.get("tage"), list) or not isinstance(b.get("summe_cent"), int) or isinstance(b.get("summe_cent"), bool):
-        raise ValueError("Bitte die Vorschau bestätigen.")
-    if len(b["tage"]) > 200:
-        raise ValueError("Die Bestätigung darf höchstens 200 Essen enthalten.")
-    if b.get("aktion") != eingabe.get("aktion", "bestellen"):
-        # Die Bestätigung gilt nur für die Aktion der Vorschau: Eine Bestell-Vorschau bestätigt nie ein Abbestellen (und umgekehrt).
-        raise ValueError("Die Bestätigung gehört zu einer anderen Aktion. Bitte die Vorschau neu anzeigen und bestätigen.")
-    paare = []
-    for t in b["tage"]:
-        if not isinstance(t, dict) or set(t) not in ({"kind", "datum"}, {"kind", "datum", "menue"}) or not all(isinstance(t[k], str) for k in t):
-            raise ValueError("Ungültige Bestätigung.")
-        paare.append((t["kind"], t["datum"]))
-    return frozenset(paare), b["summe_cent"]
-
-
-def menue_name(wert) -> str:
-    """Name einer Menüzeile aus einer Eingabe (Text, 1 bis 60 Zeichen); ob der Tag sie anbietet, prüft die Vorschau."""
-    if not isinstance(wert, str) or not 1 <= len(wert.strip()) <= 60 or wert != wert.strip():
-        raise ValueError("Ungültige Menüwahl.")
-    return wert
-
-
-def bestaetigte_menues(eingabe) -> dict[tuple[str, str], str]:
-    """Menü je (Kind, ISO-Datum) der bestätigten Vorschau (nur Tage mit ausdrücklich genanntem Menü)."""
-    return {(t["kind"], t["datum"]): menue_name(t["menue"]) for t in eingabe["bestaetigt"]["tage"] if "menue" in t}
-
-
-def ist_automatik_kennung(kennung: str) -> bool:
-    """Der Präfix der Automatik ist für die Oberfläche reserviert, unabhängig von Groß- und Kleinschreibung."""
-    return kennung.lower().startswith(automatik_modul.PRAEFIX)
-
-
-ANBIETER_GEAENDERT = "Adresse oder Menü wurden inzwischen geändert – nichts gesendet."
-# Anfang des Grundes, wenn LunchLoop die Rückfrage von MensaMax zur abgelaufenen Bestellfrist mit „Nein“ beantwortet hat
-# (mensamax.FRIST_NEIN; aus homebase server.py übernommen).
-FRIST_NEIN_ANFANG = "Bestellfrist in MensaMax abgelaufen"
-
-
-def bestaetigte_preise(eingabe) -> dict | None:
-    preise = eingabe["bestaetigt"].get("preise") if isinstance(eingabe.get("bestaetigt"), dict) else None
-    if not isinstance(preise, list):
-        return None
-    ergebnis = {}
-    for p in preise:
-        if not isinstance(p, dict) or set(p) != {"kind", "datum", "preis_cent"}:
-            return None
-        preis = p["preis_cent"]
-        preis_ok = preis is None or (isinstance(preis, int) and not isinstance(preis, bool))  # null: MensaMax zeigt keinen Preis (Abbestellen)
-        if not preis_ok or not isinstance(p["kind"], str) or not isinstance(p["datum"], str):
-            return None
-        ergebnis[(p["kind"], p["datum"])] = p["preis_cent"]
     return ergebnis
 
 
@@ -674,63 +597,10 @@ class Dienst:
         return antwort(HTTPStatus.OK, {"status": status, **({"ergebnis": ergebnis} if status == "fertig" else {})})
 
     def bestell_paare(self, eingabe, extra: set[str] = frozenset()) -> list[tuple[str, date]]:
-        """Kind-Tag-Paare aus einem Zeitraum (kinder, von, bis, wochentage) oder einer Auswahl (tage)."""
-        bekannt = [k["id"] for k in self.speicher.kinder()]
-        if not isinstance(eingabe, dict):
-            raise ValueError("Bitte Kinder und Tage angeben.")
-        felder = set(eingabe) - extra
-        if felder == {"tage"}:
-            tage = eingabe["tage"]
-            if isinstance(tage, list) and len(tage) > 200:
-                raise ValueError("Bitte die Auswahl auf höchstens 200 Tage über alle Kinder verkleinern.")
-            if not isinstance(tage, list) or not tage:
-                raise ValueError("Bitte mindestens einen Tag wählen.")
-            paare = []
-            for t in tage:
-                try:
-                    if (not isinstance(t, dict) or set(t) not in ({"kind", "datum"}, {"kind", "datum", "menue"}) or t["kind"] not in bekannt
-                            or len(t["datum"]) != 10):
-                        raise ValueError
-                    tag = date.fromisoformat(t["datum"])
-                except (ValueError, TypeError):
-                    raise ValueError("Ungültige Auswahl.") from None
-                if not ERSTES_DATUM <= tag <= LETZTES_DATUM:
-                    raise ValueError("Datum liegt außerhalb des erlaubten Bereichs.")
-                paare.append((t["kind"], tag))
-            return list(dict.fromkeys(paare))
-        if felder != {"kinder", "von", "bis", "wochentage"}:
-            raise ValueError("Bitte Kinder, Zeitraum und Wochentage angeben.")
-        kinder, wochentage = eingabe["kinder"], eingabe["wochentage"]
-        if not isinstance(kinder, list) or not kinder or any(k not in bekannt for k in kinder) or len(set(kinder)) != len(kinder):
-            raise ValueError("Bitte mindestens ein Kind wählen.")
-        if not isinstance(wochentage, list) or not wochentage or any(t not in regeln.WOCHENTAGE for t in wochentage):
-            raise ValueError("Bitte mindestens einen Wochentag wählen.")
-        try:
-            von, bis = (date.fromisoformat(w) if isinstance(w, str) and len(w) == 10 else None for w in (eingabe["von"], eingabe["bis"]))
-        except ValueError:
-            von = bis = None
-        if von is None or bis is None or not ERSTES_DATUM <= von <= bis <= LETZTES_DATUM:
-            raise ValueError("Bitte einen gültigen Zeitraum angeben (Ende nicht vor Beginn).")
-        if (bis - von).days >= ansicht.MAX_BESTELLTAGE:
-            raise ValueError(f"Der Zeitraum darf höchstens {ansicht.MAX_BESTELLTAGE} Tage lang sein.")
-        paare = ansicht.zeitraum_paare([k for k in bekannt if k in kinder], von, bis, wochentage)
-        if len(paare) > 200:
-            raise ValueError("Bitte die Auswahl auf höchstens 200 Tage über alle Kinder verkleinern.")
-        return paare
+        """Kind-Tag-Paare aus einem Zeitraum (kinder, von, bis, wochentage) oder einer Auswahl (tage); Prüfung im Kern."""
+        return ablauf.bestell_paare(eingabe, [k["id"] for k in self.speicher.kinder()], extra)
 
-    @staticmethod
-    def bestell_menues(eingabe) -> dict[tuple[str, date], str]:
-        """Menü je (Kind, Tag) aus einer Auswahl (tage mit optionalem menue). Dasselbe Kind und derselbe Tag mit zwei verschiedenen
-        Menüs ist ungültig. Bei einem Zeitraum gibt es keine Wahl: es gilt das Standardmenü des Kindes."""
-        wahl: dict[tuple[str, date], str] = {}
-        tage = eingabe.get("tage") if isinstance(eingabe, dict) else None
-        for t in tage if isinstance(tage, list) else []:
-            if isinstance(t, dict) and "menue" in t:
-                schluessel = (t["kind"], date.fromisoformat(t["datum"]))
-                menue = menue_name(t["menue"])
-                if wahl.setdefault(schluessel, menue) != menue:
-                    raise ValueError("Ungültige Auswahl: Für einen Tag sind zwei Menüs genannt.")
-        return wahl
+    bestell_menues = staticmethod(ablauf.bestell_menues)
 
     def vorschau(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Nur Vorschau: Kinder, Tage, Preise und Summe; sendet nichts. Die bestätigte Vorschau bindet Einzelpreise und Konto."""

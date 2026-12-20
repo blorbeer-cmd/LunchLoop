@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from lunchloop import mensamax, regeln
+from .app import app, mensamax, regeln
 
 from .hilfen import MO, PFLICHT, browser_starten, sync_playwright
 
@@ -489,7 +489,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal.zeichnen()
         ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen", trotz_frist=True)
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
-        self.assertIn("LunchLoop hat „Ja“ gewählt", ergebnis["tage"][MONTAG]["grund"])
+        self.assertIn(f"{app.angaben().name} hat „Ja“ gewählt", ergebnis["tage"][MONTAG]["grund"])
         self.assertEqual(portal.bestellt, {MONTAG})
 
     def test_wie_mensamax_bestellen_und_abbestellen_vor_der_frist(self):
@@ -539,7 +539,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis2, _ = self.buchen(portal2, {MONTAG: 380}, "abbestellen")
         self.assertNotIn("zeigte nach dem Klick", ergebnis2["tage"][MONTAG]["grund"])
         # Nutzer 16.12.2026 (abends): auch ohne jeden Zusatz muss die Meldung sagen, dass der Klick ausgeführt wurde und nichts kam.
-        self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* LunchLoop "
+        self.assertRegex(ergebnis2["tage"][MONTAG]["grund"], r"Der Klick auf „(Bestellen|Stornieren)“ wurde ausgeführt\..* " + app.angaben().name + r" "
                                                             r"fand danach kein neues Fenster und keinen neuen Hinweis \(gelesen: [^)]*\)\. ")
         self.assertIn("Danach schickte die Seite keine Anfrage an MensaMax.", ergebnis2["tage"][MONTAG]["grund"])
 
@@ -572,7 +572,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
         grund = ergebnis["tage"][MONTAG]["grund"]
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
-        self.assertIn("LunchLoop hat die Rückfrage von MensaMax bestätigt. MensaMax zeigte nach dem Klick: „Eine Stornierung ist an "
+        self.assertIn(f"{app.angaben().name} hat die Rückfrage von MensaMax bestätigt. MensaMax zeigte nach dem Klick: „Eine Stornierung ist an "
                       "diesem Tag nicht mehr möglich.“ (nicht ausgewertet)", grund)
         self.assertEqual((portal.bestellt, len(portal.klicks)), ({MONTAG, DIENSTAG}, 0))
 

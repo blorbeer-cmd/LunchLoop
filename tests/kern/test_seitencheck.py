@@ -5,8 +5,8 @@ import unittest
 
 from datetime import datetime
 
-from lunchloop.mensamax import MensaMaxKonto
-from lunchloop import abruf, regeln, seitencheck
+from .app import abruf, kind_speichern, regeln, seitencheck
+from .hilfen import MensaMaxKonto
 
 from .hilfen import speicher_mit_zwei_kindern
 
@@ -87,7 +87,7 @@ class PauseTests(unittest.TestCase):
         speicher, _ = speicher_mit_zwei_kindern(self)
         abruf.seite_pruefen(speicher, {"anna": {"wochen": {"w": seitencheck.meldung([seitencheck.MARKIERUNG])}}}, self.JETZT)
         vorher = speicher.mensamax_kennzeichen()
-        speicher.kind_speichern("anna", "Anna", MensaMaxKonto("anna", "Anderes", "Einrichtung", "neu"))  # Zuordnung wechselt
+        kind_speichern(speicher, "anna", "Anna", MensaMaxKonto("anna", "Anderes", "Einrichtung", "neu"))  # Zuordnung wechselt
         lesbar = {"anna": {"wochen": {"w": {"tage": []}}}}
         abruf.seite_pruefen(speicher, lesbar, self.JETZT, vorher)  # verspätetes Ergebnis des alten Kontos
         self.assertIsNotNone(speicher.seitencheck_laden())

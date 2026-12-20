@@ -128,6 +128,9 @@ Freitag) ersetzen Wochenrhythmus und Kalender. Der Lauf der Automatik (Wiederhol
 Eine Prüfung in der CI (`scripts/homebase_vergleich.py`, Ablauf „Vergleich mit homebase“) vergleicht die Kerndateien mit
 homebase `main` und meldet Abweichungen: bei PRs als Warnung, wöchentlich und auf Knopfdruck als Fehler. Nach der geplanten Umstellung bezieht Homebase eine gezielt freigegebene Version aus LunchLoop.
 
+**Stand Paket 2 (gemeinsamer Bestellkern):** Die Kerndateien liegen in `lunchloop/bestellkern/` mit Version und Änderungsliste;
+gemeinsame Tests in `tests/kern/`. Plan und Schnittstellen: [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5.
+
 ## 6. Sicherheit, Datenschutz, Haftung
 
 - **Daten bleiben auf dem PC.** Netzverkehr nur zu Mensahaus und zur Update-Prüfung bei GitHub

@@ -1,6 +1,7 @@
 # Herkunft: homebase homebase/automatik.py @ 52c165bbb55ac9fb501442d5a042c523e7c950ce
 # Angepasst für LunchLoop: Importe, Wochenrhythmus und Ausnahmen durch feste Wochentage je Kind ersetzt (in ansicht.bestell_vorschau). Pause bei geänderter Mensahaus-Seite: pause_grund und Parameter pause (Etappe 3). WOCHEN_MAX = 12 statt 8 (in homebase PR #55 übernommen).
 # Der Lauf selbst (in homebase server.py: automatik_pruefen, _automatik_lauf, _automatik_nachbereiten) folgt mit Etappe 4/5.
+# Paket 2: Teil des gemeinsamen Kerns (bisher lunchloop/automatik.py); nur Importe.
 """Automatisch bestellen: einmal je Woche die Essen einer Woche in einigen Wochen bei MensaMax bestellen.
 
 Ablauf (aus homebase, docs/mensamax-buchen.md Abschnitt 7; die Steuerung des Laufs kommt mit der Oberfläche, KONZEPT.md Abschnitt 8):
@@ -20,7 +21,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 
-from . import ansicht, mensamax, regeln
+from . import mensamax, regeln
+from . import vorschau as vorschau_modul
 
 PRAEFIX = "auto-"
 START = time(6, 30)  # Montag: nach dem geplanten MensaMax-Abruf um 6 Uhr
@@ -121,7 +123,7 @@ def paare(daten: dict, kinder: list[str], ziel: date) -> list[tuple[str, date]]:
     """Alle Tage der Zielwoche (Montag bis Sonntag) für die Kinder mit MensaMax-Konto, in der Reihenfolge der Familie.
     Welche davon bestellt werden, entscheiden die festen Wochentage je Kind in der Vorschau."""
     reihenfolge = [k["id"] for k in daten["kinder"] if k["id"] in kinder]
-    return ansicht.zeitraum_paare(reihenfolge, ziel, ziel + timedelta(days=6), list(regeln.WOCHENTAGE))
+    return vorschau_modul.zeitraum_paare(reihenfolge, ziel, ziel + timedelta(days=6), list(regeln.WOCHENTAGE))
 
 
 def pause_grund(speicher) -> str | None:

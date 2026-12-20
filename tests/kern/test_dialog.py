@@ -5,7 +5,9 @@ import unittest
 
 from datetime import date
 
-from lunchloop.mensamax import dialog_passt
+from .app import mensamax
+
+dialog_passt = mensamax.dialog_passt
 
 
 class DialogTests(unittest.TestCase):

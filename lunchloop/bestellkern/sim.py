@@ -1,5 +1,6 @@
 # Herkunft: homebase homebase/mensamax_sim.py @ db3d6a5ace599602f6f680738840e3ea269cd370
 # Angepasst für LunchLoop: nur Kommentare.
+# Paket 2: Teil des gemeinsamen Kerns (bisher lunchloop/mensamax_sim.py), unverändert.
 """MensaMax-Simulator für Beispielbetrieb und Tests.
 
 Spricht keinen echten Dienst an. Eine Bestellung wird in der Datenbank als Simulationsbuchung

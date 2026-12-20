@@ -1,13 +1,14 @@
 # Herkunft: homebase tests/test_quellen.py @ 7183be85ea73ad5f394b61692d779ea577dc9793: zelle, woche, woche_geschlossen, MO
 # Herkunft: homebase tests/test_buchen.py @ 7183be85ea73ad5f394b61692d779ea577dc9793: browser_starten
-# Angepasst für LunchLoop: eigene Datei für gemeinsame Testhilfen, Pflicht-Variable LUNCHLOOP_UI_PFLICHT, Speicher mit zwei Kindern (neu).
+# Angepasst für LunchLoop: eigene Datei für gemeinsame Testhilfen, Pflicht-Variable <APP>_UI_PFLICHT, Speicher mit zwei Kindern (neu).
+# Gemeinsam (Paket 2): liegt byte-gleich in LunchLoop und homebase; App-Spezifisches kommt aus tests/kern/app.py.
 """Gemeinsame Hilfen der Tests: erfundene Wochenseiten (Auswertung) und der Browser. Nur erfundene Daten."""
 
 import os
 import unittest
 from datetime import date, timedelta
 
-from lunchloop import mensamax
+from .app import UMGEBUNG, mensamax
 
 try:
     from playwright.sync_api import expect, sync_playwright
@@ -15,7 +16,7 @@ except ImportError:  # pragma: no cover - abhängig von der Umgebung
     expect = sync_playwright = None
 
 # In der CI sind Playwright und Microsoft Edge Pflicht; lokal werden Browsertests ohne sie übersprungen.
-PFLICHT = os.environ.get("LUNCHLOOP_UI_PFLICHT") == "1"
+PFLICHT = os.environ.get(f"{UMGEBUNG}_UI_PFLICHT") == "1"
 
 def zelle(tag: date, nummer: int, kategorie=mensamax.MENUE, klassen=("speiseplan-menue",), text=("Nudeln",), preis="3,80 €"):
     return {"id": f"td{tag:%Y%m%d}_{nummer}", "category": kategorie, "classes": list(klassen), "text": list(text), "price": preis}
@@ -36,8 +37,8 @@ MO = date(2026, 11, 30)
 
 
 def browser_starten(pw):
-    """Microsoft Edge wie im Betrieb; lokal ersatzweise Chromium von Playwright oder ein angegebener (LUNCHLOOP_TEST_BROWSER)."""
-    eigener = os.environ.get("LUNCHLOOP_TEST_BROWSER")
+    """Microsoft Edge wie im Betrieb; lokal ersatzweise Chromium von Playwright oder ein angegebener (<APP>_TEST_BROWSER)."""
+    eigener = os.environ.get(f"{UMGEBUNG}_TEST_BROWSER")
     versuche = [{"channel": "msedge"}] + ([] if PFLICHT else [{}] + ([{"executable_path": eigener}] if eigener else []))
     letzter = None
     for optionen in versuche:
@@ -54,20 +55,20 @@ def browser_starten(pw):
 import tempfile  # noqa: E402
 from datetime import datetime  # noqa: E402
 
-from lunchloop import geheim, regeln  # noqa: E402
-from lunchloop.konto import MensaMaxKonto  # noqa: E402
-from lunchloop.speicher import Speicher  # noqa: E402
+from .app import Ablage, Speicher, kind_speichern, konto, regeln  # noqa: E402
+
+MensaMaxKonto = konto.MensaMaxKonto
 
 JETZT = datetime(2026, 12, 3, 7, 0, tzinfo=regeln.ZEITZONE)  # Donnerstag
 ANNA = MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-test")
 BEN = MensaMaxKonto("ben", "Testprojekt", "Kita Sonnenschein", "ben-test")
 
 
-def speicher_mit_zwei_kindern(test: unittest.TestCase) -> tuple[Speicher, geheim.Speicherintern]:
+def speicher_mit_zwei_kindern(test: unittest.TestCase) -> tuple[Speicher, Ablage]:
     """Leerer Speicher in einem Wegwerf-Ordner mit Anna und Ben (Montag bis Freitag) und erfundenen Kennwörtern."""
     ordner = tempfile.TemporaryDirectory()
     test.addCleanup(ordner.cleanup)
     speicher = Speicher(ordner.name)
-    speicher.kind_speichern("anna", "Anna", ANNA)
-    speicher.kind_speichern("ben", "Ben", BEN)
-    return speicher, geheim.Speicherintern({ANNA.geheimnis: "kennwort-anna", BEN.geheimnis: "kennwort-ben"})
+    kind_speichern(speicher, "anna", "Anna", ANNA)
+    kind_speichern(speicher, "ben", "Ben", BEN)
+    return speicher, Ablage({ANNA.geheimnis: "kennwort-anna", BEN.geheimnis: "kennwort-ben"})

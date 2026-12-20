@@ -3,10 +3,10 @@
 """MensaMax-Lesedienst Ende zu Ende gegen ein erfundenes, lokales Portal (Anmeldung, Rahmen, Wochenseite, Buchen).
 
 Anders als die übrigen Browsertests startet hier der Lesedienst selbst den Browser (``mensamax.lesen`` und
-``mensamax.buchen`` mit dem Kanal aus ``LUNCHLOOP_BROWSER_KANAL``, Standard Microsoft Edge). Die Tests prüfen Anmeldung,
+``mensamax.buchen`` mit dem Kanal aus ``<APP>_BROWSER_KANAL`` (tests/kern/app.py), Standard Microsoft Edge). Die Tests prüfen Anmeldung,
 Rahmen, Wochenseite, Bestellen und Abbestellen und, dass nie eine andere Adresse als das Testportal erreicht wird.
 
-Das Portal ist frei erfunden und bildet nur die Merkmale nach, auf die sich ``lunchloop/mensamax.py`` stützt.
+Das Portal ist frei erfunden und bildet nur die Merkmale nach, auf die sich ``bestellkern/mensamax.py`` stützt.
 Keine echten Konten, keine Netzwerkzugriffe nach außen.
 """
 from __future__ import annotations
@@ -24,15 +24,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from lunchloop import abruf, automatik, mensamax, regeln, seitencheck
-from lunchloop.konto import MensaMaxKonto
+from .app import UMGEBUNG, abruf, automatik, mensamax, regeln, seitencheck
+from .hilfen import MensaMaxKonto
 
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:  # pragma: no cover - abhängig von der Umgebung
     sync_playwright = None
 
-PFLICHT = os.environ.get("LUNCHLOOP_UI_PFLICHT") == "1"
+PFLICHT = os.environ.get(f"{UMGEBUNG}_UI_PFLICHT") == "1"
 MO = date(2026, 12, 7)
 PREIS = 380
 ANNA = MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-test")
@@ -207,8 +207,8 @@ class Geheim:
 
 
 def browser_kanal() -> str | None:
-    """Standard Microsoft Edge; LUNCHLOOP_BROWSER_KANAL überschreibt ihn (leer = Chromium von Playwright)."""
-    return os.environ.get("LUNCHLOOP_BROWSER_KANAL", "msedge") or None
+    """Standard Microsoft Edge; <APP>_BROWSER_KANAL überschreibt ihn (leer = Chromium von Playwright)."""
+    return os.environ.get(f"{UMGEBUNG}_BROWSER_KANAL", "msedge") or None
 
 
 @unittest.skipIf(sync_playwright is None and not PFLICHT, "Playwright nicht installiert")
@@ -222,7 +222,7 @@ class LesedienstGegenTestportal(unittest.TestCase):
                 cls.ersatz = None
             except Exception:  # noqa: BLE001
                 # Lokal ohne Edge: ersatzweise ein angegebener Chromium (LUNCHLOOP_TEST_BROWSER). Im Image und in der CI Pflicht.
-                eigener = os.environ.get("LUNCHLOOP_TEST_BROWSER")
+                eigener = os.environ.get(f"{UMGEBUNG}_TEST_BROWSER")
                 if PFLICHT or not eigener:
                     if PFLICHT:
                         raise

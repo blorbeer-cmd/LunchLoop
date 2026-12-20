@@ -2,6 +2,7 @@
 # Herkunft: homebase homebase/daten.py @ c6956083eb4034806f3462d0a48732bf44a184a1: MAX_PREIS_CENT
 # Angepasst für LunchLoop: ABBESTELLT zählt als nicht bestellt (an homebase zurückmelden); nur Fristen, Zeitzone und Status. Wochenrhythmus, Ausnahmen, Kalender und Abholung entfallen;
 # dafür eigene, kleine Einstellungen und essensstatus ohne Kita-Plan.
+# Paket 2: Teil des gemeinsamen Kerns (bisher lunchloop/regeln.py), unverändert.
 """Fachliche Regeln von LunchLoop als reine Funktionen: Zeitzone, Fristen und Status des Essens.
 
 Alle Zeitangaben gelten in Europe/Berlin. Grundsatz: Ein fehlender, fehlerhafter oder zu alter Stand ergibt

@@ -1,5 +1,6 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ 7183be85ea73ad5f394b61692d779ea577dc9793
-# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50, #51 und #53: ob der Klick lief, Hinweise in allen Rahmen, Klickskripte, Anfragen und Skriptfehler der Seite, Skriptfehler nur als datenfreie Fehlerart (an homebase zurückmelden); Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick). Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“). Menü je Tag: tag_auswerten liefert zusätzlich angebote (alle Mittagsmenüs des Tages mit Gericht und Preis) und bestellt_menue; ein anderes ausgewähltes Mittagsmenü zählt als bestellt (mit dessen Gericht und Preis); buchen_woche und buchen nehmen menues bzw. menue_je_tag (Menü je Tag), klicken die Zelle dieses Menüs, stornieren nur das bestellte Menü und bestätigen nur dieses Menü; bei unbekanntem Tagesstand (auch einer Zelle in einer weiteren Menüzeile) wird nie geklickt, jedes Angebot trägt den eindeutig gelesenen Bestellstatus (stand); eine Woche, deren sichtbare Standardzeile an jedem Tag „Keine Ausgabe“ zeigt, bleibt mit anderen Menüzeilen lesbar (an homebase zurückmelden). Wartezeit nach dem Klick als Konstante NACH_KLICK_SEKUNDEN (homebase PR #56, Tests verkürzen sie; Betrieb unverändert).
+# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-bestellkern-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50, #51 und #53: ob der Klick lief, Hinweise in allen Rahmen, Klickskripte, Anfragen und Skriptfehler der Seite, Skriptfehler nur als datenfreie Fehlerart (an homebase zurückmelden); Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-bestellkern-klick). Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“). Menü je Tag: tag_auswerten liefert zusätzlich angebote (alle Mittagsmenüs des Tages mit Gericht und Preis) und bestellt_menue; ein anderes ausgewähltes Mittagsmenü zählt als bestellt (mit dessen Gericht und Preis); buchen_woche und buchen nehmen menues bzw. menue_je_tag (Menü je Tag), klicken die Zelle dieses Menüs, stornieren nur das bestellte Menü und bestätigen nur dieses Menü; bei unbekanntem Tagesstand (auch einer Zelle in einer weiteren Menüzeile) wird nie geklickt, jedes Angebot trägt den eindeutig gelesenen Bestellstatus (stand); eine Woche, deren sichtbare Standardzeile an jedem Tag „Keine Ausgabe“ zeigt, bleibt mit anderen Menüzeilen lesbar (an homebase zurückmelden). Wartezeit nach dem Klick als Konstante NACH_KLICK_SEKUNDEN (homebase PR #56, Tests verkürzen sie; Betrieb unverändert).
+# Paket 2: Teil des gemeinsamen Kerns (bisher lunchloop/mensamax.py); Texte mit App-Namen aus app.angaben(), Standardanbieter aus anbieter.py, GeheimFehler aus schnittstellen.py, Markierungen data-bestellkern-… statt data-lunchloop-….
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -18,8 +19,8 @@ Regeln:
 
 Playwright ist nur für diesen Lesedienst nötig (requirements.txt) und wird erst beim Lesen geladen.
 
-LunchLoop: Adresse der Anmeldeseite (start_url) und Name der Menüzeile (menue) kommen aus den Einstellungen
-(einstellungen.py); Standard sind Mensahaus und „Tagesessen Kita“.
+Adresse der Anmeldeseite (start_url) und Name der Menüzeile (menue) gibt die App herein (LunchLoop: Einstellungen);
+Standard sind Mensahaus und „Tagesessen Kita“ (anbieter.py).
 """
 
 from __future__ import annotations
@@ -31,9 +32,10 @@ from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
 from . import regeln, seitencheck
-from .einstellungen import MENUE, MENUE_AUSWAHL, START_URL
-from .geheim import GeheimFehler
+from .anbieter import MENUE, MENUE_AUSWAHL, START_URL
+from .app import angaben
 from .konto import MensaMaxKonto
+from .schnittstellen import GeheimFehler
 from .regeln import MAX_PREIS_CENT
 ZEITLIMIT_MS = 12000
 # Höchstens so lange wird nach einem Klick auf Neuladen, Zielzustand oder Meldung gewartet (Tests verkürzen es).
@@ -160,7 +162,8 @@ SNAPSHOT_JS = """(label) => {
 }"""
 
 
-KENNWORT_FEHLT = "MensaMax-Kennwort fehlt. Bitte in LunchLoop beim Kind neu eingeben."
+_APP = angaben()
+KENNWORT_FEHLT = _APP.kennwort_fehlt
 
 
 class NichtSenden(Exception):
@@ -370,8 +373,8 @@ FRIST_WORTLAUT = ("Die Bestellfrist ist bereits abgelaufen, eine erneute Bestell
 # stehen, „Ja“ und „Nein“. Markiert Fenster und Knöpfe und liefert {fenster: ganzer sichtbarer Text, aussen: [{text, bedien}] für
 # jedes weitere umgebende Dialog- oder schwebende Element}; null, wenn kein solches Fenster eindeutig ist (kein Klick).
 _FENSTER_MARKIEREN = """(el) => {
-  for (const alt of document.querySelectorAll('[data-lunchloop-meldung], [data-lunchloop-wahl]')) {
-    alt.removeAttribute('data-lunchloop-meldung'); alt.removeAttribute('data-lunchloop-wahl');
+  for (const alt of document.querySelectorAll('[data-bestellkern-meldung], [data-bestellkern-wahl]')) {
+    alt.removeAttribute('data-bestellkern-meldung'); alt.removeAttribute('data-bestellkern-wahl');
   }
   const grenze = (n) => n.matches('dialog, [role=dialog], [role=alertdialog]')
     || ['fixed', 'absolute'].includes(getComputedStyle(n).position);
@@ -386,9 +389,9 @@ _FENSTER_MARKIEREN = """(el) => {
   const bedien = bedienelemente(fenster);
   const ja = bedien.filter((k) => wort(k) === 'Ja'), nein = bedien.filter((k) => wort(k) === 'Nein');
   if (bedien.length !== 2 || ja.length !== 1 || nein.length !== 1) return null;
-  fenster.setAttribute('data-lunchloop-meldung', '');
-  ja[0].setAttribute('data-lunchloop-wahl', 'Ja');
-  nein[0].setAttribute('data-lunchloop-wahl', 'Nein');
+  fenster.setAttribute('data-bestellkern-meldung', '');
+  ja[0].setAttribute('data-bestellkern-wahl', 'Ja');
+  nein[0].setAttribute('data-bestellkern-wahl', 'Nein');
   return { fenster: fenster.innerText,
            aussen: grenzen.slice(1).map((n) => ({ text: n.innerText, bedien: bedienelemente(n).length })) };
 }"""
@@ -420,10 +423,10 @@ _SICHTBARE_HINWEISE = """(ganz) => {
 
 # Markiert vor dem Klick die Menüzelle der alten Seite (nur ein Attribut, ändert nichts an Bestellung oder Darstellung). Lädt MensaMax die
 # Seite danach neu, fehlt die Markierung; so unterscheidet LunchLoop die Antwort des Servers von der vorläufigen Färbung durch addMenu.
-_KLICK_MARKE = "[data-lunchloop-klick]"
+_KLICK_MARKE = "[data-bestellkern-klick]"
 _KLICK_MARKIEREN = """(knopf) => {
-  for (const alt of document.querySelectorAll('[data-lunchloop-klick]')) alt.removeAttribute('data-lunchloop-klick');
-  (knopf.closest('.speiseplan-menue') || knopf).setAttribute('data-lunchloop-klick', '');
+  for (const alt of document.querySelectorAll('[data-bestellkern-klick]')) alt.removeAttribute('data-bestellkern-klick');
+  (knopf.closest('.speiseplan-menue') || knopf).setAttribute('data-bestellkern-klick', '');
 }"""
 
 
@@ -539,7 +542,7 @@ def ist_fristmeldung(text: str) -> bool:
     return _meldungskern(text) == FRIST_WORTLAUT
 # Grund, wenn LunchLoop diese Meldung mit „Nein“ geschlossen hat; die Oberfläche bietet daran „Trotzdem abbestellen“ an.
 FRIST_NEIN = ("Bestellfrist in MensaMax abgelaufen: Nach dem Abbestellen ist kein erneutes Bestellen für diesen Tag möglich. "
-              "LunchLoop hat nichts gelöscht. Trotzdem abbestellen: den Tag wählen → „abbestellen …“ → „Trotzdem abbestellen“.")
+              f"{_APP.name} hat nichts gelöscht. Trotzdem abbestellen: {_APP.trotz_frist_weg}.")
 
 # Grund, wenn vor einem Klick noch eine Rückfrage im Fenster der Seite offen war (Lauf gestoppt).
 OFFENE_RUECKFRAGE = "In MensaMax ist noch eine Rückfrage offen – ab dann nichts mehr gesendet. Bitte in MensaMax prüfen."
@@ -708,7 +711,7 @@ class Portal:
             text = " ".join(meldung.inner_text().split())
             fenster = meldung.evaluate(_FENSTER_MARKIEREN)
             # Weitere sichtbare Treffer müssen im selben Meldungsfenster stehen, sonst ist unklar, welche Rückfrage gemeint ist.
-            if fenster is not None and not all(t.evaluate("(el) => !!el.closest('[data-lunchloop-meldung]')") for t in sichtbar[1:]):
+            if fenster is not None and not all(t.evaluate("(el) => !!el.closest('[data-bestellkern-meldung]')") for t in sichtbar[1:]):
                 fenster = None
         except Exception:  # noqa: BLE001 - ohne lesbare Meldung entscheidet allein das erneute Lesen
             return None
@@ -722,7 +725,7 @@ class Portal:
         text = re.sub(r"^Meldung\s+", "", " ".join(str(fenster["fenster"]).split()))
         wahl = "Ja" if trotz_frist and ist_fristmeldung(text) else "Nein"
         try:
-            self.frame.locator(f'[data-lunchloop-meldung] [data-lunchloop-wahl="{wahl}"]').click(timeout=2000)
+            self.frame.locator(f'[data-bestellkern-meldung] [data-bestellkern-wahl="{wahl}"]').click(timeout=2000)
             geklickt = True
         except Exception:  # noqa: BLE001 - Klick unklar: entscheidet allein das erneute Lesen
             geklickt = False
@@ -788,7 +791,7 @@ class Portal:
         elif tag in geklickt:
             teile.append(f"Der Klick auf „{geklickt[tag]}“ wurde ausgeführt.")
         if tag in rueckfrage_bestaetigt:
-            teile.append("LunchLoop hat die Rückfrage von MensaMax bestätigt.")
+            teile.append(f"{_APP.name} hat die Rückfrage von MensaMax bestätigt.")
         if tag in hinweise_vorher and hinweise_vorher[tag] is None:
             teile.append("Die Seite war vor dem Klick nicht lesbar, Hinweise danach wurden nicht verglichen.")
         elif tag in nachher_unlesbar:
@@ -796,7 +799,7 @@ class Portal:
         elif tag in sonstige_hinweise:
             teile.append("MensaMax zeigte nach dem Klick: " + "; ".join(f"„{t}“" for t in sonstige_hinweise[tag]) + " (nicht ausgewertet).")
         elif tag in geklickt:
-            teile.append("LunchLoop fand danach kein neues Fenster und keinen neuen Hinweis (gelesen: schwebende Fenster, "
+            teile.append(f"{_APP.name} fand danach kein neues Fenster und keinen neuen Hinweis (gelesen: schwebende Fenster, "
                          "Dialoge und Hinweise aller Rahmen).")
         # Was geschah im Browser? Nur Seitennamen, Statuscodes, Funktionsnamen und Fehlerarten (kein Text der Seite) (Nutzer 16.12.2026:
         # Klick ausgeführt, aber kein Fenster und keine Änderung).
@@ -1116,10 +1119,10 @@ class Portal:
                         if not ist_fristmeldung(meldung["text"]):  # unbekannte Rückfrage: wie ein unbekannter Dialog den ganzen Lauf stoppen
                             unbekannte_dialoge.append(meldung["text"][:300])
                         if meldung.get("wahl") == "Ja":  # nach „Ja“ verarbeitet MensaMax die Stornierung erst noch
-                            self._nach_klick_abwarten(ziel_feld, alt="[data-lunchloop-meldung]", navigationen=navigationen,
+                            self._nach_klick_abwarten(ziel_feld, alt="[data-bestellkern-meldung]", navigationen=navigationen,
                                                       vorher=vor_antwort)
                         elif meldung.get("geklickt"):  # „Nein“ kann die Seite ebenfalls neu laden: erst danach weiter
-                            self._seitenwechsel_abwarten("[data-lunchloop-meldung]", navigationen, vor_antwort,
+                            self._seitenwechsel_abwarten("[data-bestellkern-meldung]", navigationen, vor_antwort,
                                                          time.monotonic() + NACH_KLICK_SEKUNDEN)
                 if dialoge:
                     rueckfrage_bestaetigt.add(tag)
@@ -1202,7 +1205,7 @@ class Portal:
             elif m and ist_fristmeldung(m["text"]):  # „Ja“ gewählt oder Klick unklar: nie erneut „Trotzdem abbestellen“ empfehlen
                 tat = f"„{m['wahl']}“ gewählt" if m["geklickt"] else f"„{m['wahl']}“ gewählt, der Klick blieb aber unklar"
                 ergebnis[tag].update(ergebnis="nicht_gebucht",
-                                     grund=f"MensaMax fragte nach Ablauf der Bestellfrist; LunchLoop hat {tat}. MensaMax zeigt danach "
+                                     grund=f"MensaMax fragte nach Ablauf der Bestellfrist; {_APP.name} hat {tat}. MensaMax zeigt danach "
                                            "weiter „bestellt“ – bitte dort prüfen.")
             else:
                 hinweis = (f" MensaMax fragte: „{unbekannte_dialoge[0]}“ (nicht bestätigt, Wortlaut unbekannt)." if unbekannte_dialoge
