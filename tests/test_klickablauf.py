@@ -197,6 +197,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
                 if ({json.dumps(self.skriptfehler_nach_klick)}) setTimeout(() => zeigeMeldung(), 0);
                 if ({json.dumps(self.portaltext_fehler_nach_klick)}) {{
                   console.error('Kontostand von Erika Beispiel: 3,20 EUR');
+                  console.error('Moritzbeispiel is not defined');
                   setTimeout(() => {{ throw new TypeError('Moritz Beispiel, Kita Sonnenschein, 12,50 EUR'); }}, 0);
                 }}
                 const hinweisZeigen = (text) => {{
@@ -673,7 +674,21 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertIn("Klickskripte: der Knopf: „klick“; die Zelle: kein onclick.", grund)
         self.assertIn("Anfragen der Seite danach: POST PlanForm.aspx (200).", grund)
         self.assertNotIn("kind=1", grund)
-        self.assertIn("Skriptfehler der Seite: „zeigeMeldung is not defined“.", grund)
+        self.assertIn("Skriptfehler der Seite: „ReferenceError“.", grund)
+        self.assertNotIn("zeigeMeldung", grund.split("Skriptfehler")[1])  # auch kein Bezeichner aus dem Text der Seite
+        self.assertEqual(portal.bestellt, {MONTAG})
+
+    def test_anfrage_ohne_antwort_steht_als_gesendet_in_der_meldung(self):
+        # Review PR #37 (P2): Eine gesendete Anfrage, auf die bis zum Ende der Beobachtung keine Antwort kommt, ist nicht „keine Anfrage“.
+        portal = self.portal(bestellt={MONTAG})
+        portal.page.route("https://mensa.test/**", lambda r: None)  # die Antwort bleibt aus
+        portal.ablehnen = {MONTAG}
+        portal.anfrage_nach_klick = True
+        portal.zeichnen()
+        ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
+        grund = ergebnis["tage"][MONTAG]["grund"]
+        self.assertIn("Anfragen der Seite danach: POST PlanForm.aspx (ohne Antwort).", grund)
+        self.assertNotIn("keine Anfrage", grund)
         self.assertEqual(portal.bestellt, {MONTAG})
 
     def test_skriptfehler_stehen_nur_als_datenfreie_fehlerart_in_der_meldung(self):
@@ -685,7 +700,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         portal.zeichnen()
         ergebnis, _ = self.buchen(portal, {MONTAG: 380}, "abbestellen")
         grund = ergebnis["tage"][MONTAG]["grund"]
-        self.assertTrue(grund.endswith(" Skriptfehler der Seite: „Fehler ohne bekannte Art“; „TypeError“."), grund)
+        self.assertTrue(grund.endswith(" Skriptfehler der Seite: „Fehler ohne bekannte Art“; „ReferenceError“; „TypeError“."), grund)
         for privat in ("Erika", "Moritz", "Beispiel", "Sonnenschein", "Kontostand", "12,50", "3,20"):
             self.assertNotIn(privat, grund)
 
