@@ -1,5 +1,5 @@
 # Herkunft: homebase homebase/quellen/mensamax.py @ 1a04807a7652f0ef2d266e8027fb470547269560
-# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50, #51 und #53: ob der Klick lief, Hinweise in allen Rahmen, Klickskripte, Anfragen und Skriptfehler der Seite; Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick). Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“). Menü je Tag: tag_auswerten liefert zusätzlich angebote (alle Mittagsmenüs des Tages mit Gericht und Preis) und bestellt_menue; ein anderes ausgewähltes Mittagsmenü zählt als bestellt (mit dessen Gericht und Preis); buchen_woche und buchen nehmen menues bzw. menue_je_tag (Menü je Tag), klicken die Zelle dieses Menüs, stornieren nur das bestellte Menü und bestätigen nur dieses Menü; bei unbekanntem Tagesstand (auch einer Zelle in einer weiteren Menüzeile) wird nie geklickt, jedes Angebot trägt den eindeutig gelesenen Bestellstatus (stand); eine Woche, deren sichtbare Standardzeile an jedem Tag „Keine Ausgabe“ zeigt, bleibt mit anderen Menüzeilen lesbar (an homebase zurückmelden). Wartezeit nach dem Klick als Konstante NACH_KLICK_SEKUNDEN (homebase PR #56, Tests verkürzen sie; Betrieb unverändert).
+# Angepasst für LunchLoop: Menüzeile je Kind (menue als Name oder Name je Kind, menue_von), Importe, Anbieter (Adresse und Menü) als Einstellung, Hinweistext bei fehlendem Kennwort; Bestätigungsfrage mit übrigen Zahlen (Mengen), mehreren Daten oder Wochentagen oder fremdem Datum und Wochentag wird abgelehnt; nach einer unbekannten Bestätigungsfrage wird im ganzen Lauf nichts mehr gesendet (an homebase zurückmelden); Seitencheck vor Anmelden, Menüpunkt, Wochenseite und Bestellen (seitencheck.py); Meldungsfenster mit data-lunchloop-Markierung und LunchLoop-Wortwahl (Fristabfrage aus homebase übernommen, Stand siehe Vermerk); Woche ohne Ausgabe auch mit „Keine Ausgabe“ in weiteren Menüzeilen (in homebase PR #52 übernommen); Diagnose nach dem Klick (homebase PR #50, #51 und #53: ob der Klick lief, Hinweise in allen Rahmen, Klickskripte, Anfragen und Skriptfehler der Seite, Skriptfehler nur als datenfreie Fehlerart (an homebase zurückmelden); Meldungstexte mit „LunchLoop“ statt „homebase“). Warten auf das Neuladen der Seite nach dem Klick und nach „Ja“/„Nein“ (homebase PR #54, Markierung data-lunchloop-klick). Text von FRIST_NEIN nennt den Knopf der neuen Oberfläche („abbestellen …“). Menü je Tag: tag_auswerten liefert zusätzlich angebote (alle Mittagsmenüs des Tages mit Gericht und Preis) und bestellt_menue; ein anderes ausgewähltes Mittagsmenü zählt als bestellt (mit dessen Gericht und Preis); buchen_woche und buchen nehmen menues bzw. menue_je_tag (Menü je Tag), klicken die Zelle dieses Menüs, stornieren nur das bestellte Menü und bestätigen nur dieses Menü; bei unbekanntem Tagesstand (auch einer Zelle in einer weiteren Menüzeile) wird nie geklickt, jedes Angebot trägt den eindeutig gelesenen Bestellstatus (stand); eine Woche, deren sichtbare Standardzeile an jedem Tag „Keine Ausgabe“ zeigt, bleibt mit anderen Menüzeilen lesbar (an homebase zurückmelden). Wartezeit nach dem Klick als Konstante NACH_KLICK_SEKUNDEN (homebase PR #56, Tests verkürzen sie; Betrieb unverändert).
 """MensaMax-Bestellstand lesend (lesender Pilot).
 
 Übernimmt den Lesecode des Windows-Prototyps (mensa_portal.py: Anmeldung, Wochenwahl, read_week,
@@ -444,9 +444,21 @@ _AUFRUFER = """(knopf) => {
 }"""
 
 
-def _bereinigt(text: str, laenge: int = 120) -> str:
-    """Kurzer Text für eine Diagnose: nur Buchstaben, Ziffern und einfache Satzzeichen, gekürzt."""
-    return re.sub(r"[^\w .,:;()'$/-]", "", " ".join(str(text).split()))[:laenge].strip()
+_FEHLERARTEN = ("ReferenceError", "TypeError", "SyntaxError", "RangeError", "URIError", "EvalError", "SecurityError",
+                "NetworkError", "AbortError", "NotAllowedError", "InvalidStateError", "DOMException")
+
+
+def _fehlerart(text: str, art: str | None = None) -> str:
+    """Datenfreie Kategorie eines Skript- oder Konsolenfehlers der Seite: Fehlerart aus einer festen Liste und bei einem fehlenden
+    Namen nur dessen Bezeichner (wie bei den Klickskripten). Freier Text der Portalseite (Namen, Beträge, Meldungen) wird nie
+    übernommen, weil der Grund in Protokoll und Auftragsergebnis gespeichert wird."""
+    text = " ".join(str(text or "").split())
+    if m := re.search(r"\b([A-Za-z_$][\w$]{0,40}) is not defined\b", text):
+        return f"{m.group(1)} is not defined"
+    for kandidat in (art, *re.findall(r"\b([A-Za-z]+(?:Error|Exception))\b", text)):
+        if kandidat in _FEHLERARTEN:
+            return kandidat
+    return "Fehler ohne bekannte Art"
 
 
 def _seitenname(adresse: str) -> str:
@@ -784,7 +796,7 @@ class Portal:
         elif tag in geklickt:
             teile.append("LunchLoop fand danach kein neues Fenster und keinen neuen Hinweis (gelesen: schwebende Fenster, "
                          "Dialoge und Hinweise aller Rahmen).")
-        # Was geschah im Browser? Nur Seitennamen, Statuscodes, Funktionsnamen und bereinigte Skriptfehler (Nutzer 16.12.2026:
+        # Was geschah im Browser? Nur Seitennamen, Statuscodes, Funktionsnamen und Fehlerarten (kein Text der Seite) (Nutzer 16.12.2026:
         # Klick ausgeführt, aber kein Fenster und keine Änderung).
         b = (beobachtet or {}).get(tag)
         if b and tag in geklickt:
@@ -924,13 +936,16 @@ class Portal:
             except Exception:  # noqa: BLE001 - reine Diagnose
                 pass
 
-        def fehler_merken(text) -> None:
+        def fehler_merken(text, art=None) -> None:
             b = beobachtung[0]
-            if b is not None and len(b["fehler"]) < 3 and (t := _bereinigt(text)) and t not in b["fehler"]:
+            if b is not None and len(b["fehler"]) < 3 and (t := _fehlerart(text, art)) not in b["fehler"]:
                 b["fehler"].append(t)
 
         def skriptfehler(fehler) -> None:
-            fehler_merken(getattr(fehler, "message", None) or fehler)
+            try:
+                fehler_merken(getattr(fehler, "message", None) or fehler, getattr(fehler, "name", None))
+            except Exception:  # noqa: BLE001 - reine Diagnose
+                pass
 
         def konsole(nachricht) -> None:
             try:
