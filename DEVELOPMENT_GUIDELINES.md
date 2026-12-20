@@ -67,5 +67,5 @@ Zustimmung des Nutzers.
 
 - Nichts, was echte Familien betrifft, ohne Hinweis in den Release-Notizen.
 - Änderungen am MensaMax-Kern nennen im PR den Stand von homebase, mit dem verglichen wurde. Der Ablauf „Vergleich mit homebase“
-  (`scripts/homebase_vergleich.py`) meldet, wenn sich eine übernommene Datei in homebase seit dem Herkunftsvermerk geändert hat.
+  (`scripts/homebase_vergleich.py`) meldet, wenn sich eine übernommene Datei (Herkunftsvermerk) oder ein von homebase übernommenes Gegenstück (Gegenstück-Vermerk) in homebase seit dem Vermerk geändert hat.
   Nach dem Abgleich den Vermerk mit `python3 scripts/homebase_vergleich.py --uebernommen <Datei>` auf den neuen Stand setzen.

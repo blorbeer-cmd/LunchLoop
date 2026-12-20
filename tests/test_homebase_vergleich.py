@@ -52,6 +52,21 @@ class Vergleich(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("Keine Abweichung", text)
 
+    def test_gegenstueck_wird_wie_herkunft_verglichen_und_uebernommen(self):
+        # seitencheck.py und bestandsvergleich.py sind in LunchLoop entstanden; homebase hat sie übernommen. Ändert homebase sie, meldet
+        # der Vergleich das ebenso.
+        self.datei.write_text(f"# Gegenstück: homebase homebase/kern.py @ {self.eins}\na = 1\nb = 2\n", encoding="utf-8")
+        zwei = self.homebase_aendern()
+        code, text = self.lauf()
+        self.assertEqual(code, 1, text)
+        self.assertIn("ABWEICHUNG: lunchloop/kern.py", text)
+        self.assertEqual(self.lauf("--uebernommen", "lunchloop/kern.py")[0], 0)
+        self.assertIn(f"# Gegenstück: homebase homebase/kern.py @ {zwei}", self.datei.read_text(encoding="utf-8"))
+        self.datei.write_text("# Gegenstück: homebase homebase/kern.py\n", encoding="utf-8")
+        code, text = self.lauf()
+        self.assertEqual(code, 1, text)
+        self.assertIn("unvollständig", text)
+
     def test_geaenderte_quelle_wird_gemeldet_und_schlaegt_fehl(self):
         self.homebase_aendern()
         code, text = self.lauf()

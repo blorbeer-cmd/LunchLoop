@@ -1,4 +1,5 @@
-# Neu für LunchLoop (Etappe 3, kein homebase-Gegenstück).
+# Gegenstück: homebase homebase/bestandsvergleich.py @ 1a04807a7652f0ef2d266e8027fb470547269560
+# Neu für LunchLoop (Etappe 3); homebase hat die Datei übernommen (Stand 409585d). Unterschied: nur Wortwahl.
 """Bestandsvergleich: Jeder Abruf wird mit dem letzten verglichen.
 
 Gemeldet wird, wenn ein bestelltes Essen nicht mehr bestellt ist (ohne eigene Abbestellung dazwischen), eine ganze Woche
