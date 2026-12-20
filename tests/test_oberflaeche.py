@@ -3348,6 +3348,27 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", date(2026, 12, 14))])
         self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # kein Fenster öffnet sich von selbst
 
+    def test_neue_bestaetigung_nach_geschlossenem_fenster_kommt_als_hinweis(self):
+        # Review PR #38 (Codex, Runde 4): Schließen bricht nichts ab; auch „bitte neu bestätigen“ darf dann nicht ohne Meldung verschwinden.
+        seite = self.ungelesene_woche()
+        gehalten = []
+        seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
+            seite.locator("#bestaetigen").click()
+        seite.wait_for_function("() => zustand.abrufLokal === true")
+        self.assertEqual(len(gehalten), 1)
+        seite.evaluate("document.getElementById('fenster').close()")
+        gehalten[0].fulfill(status=409, json={"fehler": "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen.",
+                                              "neu_bestaetigen": True, "gelesen": True})
+        hinweis = seite.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
+        self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))
+        hinweis.get_by_role("button", name="Ansehen").click()
+        seite.locator("#lesen-geaendert").wait_for()
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_bestellung_abbrechen_waehrend_des_lesens_sendet_nichts(self):
         seite = self.ungelesene_woche()
         begonnen, weiter = threading.Event(), threading.Event()
