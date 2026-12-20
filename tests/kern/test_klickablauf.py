@@ -16,7 +16,7 @@ from .app import app, mensamax, regeln
 
 from .hilfen import MO, PFLICHT, browser_starten, sync_playwright
 
-MONTAG, DIENSTAG = date(2026, 12, 7), date(2026, 12, 8)
+MONTAG, DIENSTAG, MITTWOCH = date(2026, 12, 7), date(2026, 12, 8), date(2026, 12, 9)
 
 
 class LokalerAnbieterPortal(mensamax.Portal):
@@ -308,7 +308,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.addCleanup(seite.close)
         return LokalerAnbieterPortal(seite, MO + timedelta(weeks=1), **optionen)
 
-    def buchen(self, portal, tage, aktion="bestellen", vor=None, trotz_frist=False, menues=None):
+    def buchen(self, portal, tage, aktion="bestellen", vor=None, trotz_frist=False, menues=None, preis_offen=False):
         gesendet = []
 
         def vor_senden(tag):
@@ -319,6 +319,8 @@ class KlickablaufImBrowser(unittest.TestCase):
         if trotz_frist is True:
             trotz_frist = frozenset(tage)
         zusatz = {"menues": menues} if menues else {}
+        if preis_offen:
+            zusatz["preis_offen"] = True
         ergebnis = portal.buchen_woche(MO + timedelta(weeks=1), tage, aktion, vor_senden, trotz_frist=frozenset(trotz_frist or ()), **zusatz)
         return ergebnis, gesendet
 
@@ -973,6 +975,24 @@ class KlickablaufImBrowser(unittest.TestCase):
         self.assertEqual({t: e["ergebnis"] for t, e in ergebnis["tage"].items()}, {MONTAG: "bestaetigt", DIENSTAG: "nicht_gebucht"})
         self.assertIn("Preis", ergebnis["tage"][DIENSTAG]["grund"])
         self.assertEqual(([t for t, _ in gesendet], portal.bestellt), ([MONTAG], {MONTAG}))
+
+    def test_durchgang_nimmt_jeden_preis_an_und_meldet_ihn(self):
+        # Ungelesene Tage in einem Durchgang (Entscheidung des Nutzers vom 21.12.2026): kein Preis in der Vorschau, ein abweichender
+        # Preis und eine Änderung nach dem ersten Klick werden gesendet; der gelesene Preis steht am Tag. Ein schon bestellter Tag nicht.
+        portal = self.portal(preise={MONTAG: 420}, bestellt={MITTWOCH})
+        portal.preise_nach_klick = {DIENSTAG: 480}
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: None, MITTWOCH: None}, preis_offen=True)
+        tage = ergebnis["tage"]
+        self.assertEqual({t: e["ergebnis"] for t, e in tage.items()}, {MONTAG: "bestaetigt", DIENSTAG: "bestaetigt", MITTWOCH: "nicht_gebucht"})
+        self.assertEqual((tage[MONTAG]["preis_cent"], tage[DIENSTAG]["preis_cent"]), (420, 480))
+        self.assertEqual(tage[MITTWOCH]["grund"], mensamax.SCHON_BESTELLT)
+        self.assertEqual(([t for t, _ in gesendet], portal.bestellt), ([MONTAG, DIENSTAG], {MONTAG, DIENSTAG, MITTWOCH}))
+
+    def test_preis_offen_gilt_nie_beim_abbestellen(self):
+        portal = self.portal(preise={MONTAG: 420}, bestellt={MONTAG})
+        ergebnis, gesendet = self.buchen(portal, {MONTAG: 380}, "abbestellen", preis_offen=True)
+        self.assertEqual((ergebnis["tage"][MONTAG]["ergebnis"], gesendet), ("nicht_gebucht", []))
+        self.assertIn("Preis", ergebnis["tage"][MONTAG]["grund"])
 
     def test_sammeldialog_wird_nie_bestaetigt(self):
         for text in ("Möchten Sie alle Bestellungen dieser Woche stornieren?", "Wollen Sie die Bestellungen der Woche stornieren?",

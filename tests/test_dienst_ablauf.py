@@ -1,5 +1,5 @@
 # Neu für LunchLoop (Paket 2): Bestellablauf im Dienst statt in der Oberfläche (lunchloop/bestellkern/ablauf.py).
-"""Ungelesene Tage erst lesen, dann bestellen, und die kombinierte Aktion (erst abbestellen, dann bestellen) laufen im Dienst.
+"""Ungelesene Tage in einem Durchgang bestellen (je Woche lesen und gleich klicken), und die kombinierte Aktion (erst abbestellen, dann bestellen) laufen im Dienst.
 Mensahaus wird simuliert, nie angesprochen. Erfundene Daten für zwei Kinder."""
 
 import threading
@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from lunchloop import abruf
 from lunchloop import dienst as dienst_modul
-from lunchloop.bestellkern import ablauf
+from lunchloop.bestellkern import ablauf, buchungen
 
 from .test_dienst import DienstBasis
 from .kern.test_buchen import MONTAG, DIENSTAG
@@ -40,73 +40,117 @@ class LesenDannBestellen(DienstBasis):
             eingabe.update(tage=tage, bestaetigt=b)
         return self.dienst.bestellen(eingabe)
 
-    def test_ungelesene_tage_werden_gelesen_und_danach_bestellt_zwei_kinder(self):
+    def test_ungelesene_tage_in_einem_durchgang_zwei_kinder(self):
+        # Entscheidung des Nutzers vom 21.12.2026: je Woche lesen und gleich klicken, kein eigener Lesedurchgang davor.
         self.abrufen()
         vorher = len(self.anbieter.lesen_aufrufe)
         status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("anna", WOCHE3), ("ben", WOCHE3_DI)])
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
-        self.assertEqual(self.anbieter.lesen_aufrufe[vorher], [WOCHE3])  # genau die Woche der ungelesenen Tage
+        self.assertEqual(len(self.anbieter.lesen_aufrufe), vorher)  # nichts vorab gelesen
+        self.assertEqual(len(self.anbieter.aufrufe), 1)
+        self.assertTrue(self.anbieter.aufrufe[0]["preis_offen"])
         self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("anna", WOCHE3), ("ben", WOCHE3_DI)})
-        self.assertEqual({(g["kind"], g["datum"]) for g in antwort["gebucht"]},
-                         {("anna", "2026-12-07"), ("anna", "2026-12-14"), ("ben", "2026-12-15")})
+        self.assertEqual({(g["kind"], g["datum"], g["preis_cent"]) for g in antwort["gebucht"]},
+                         {("anna", "2026-12-07", 380), ("anna", "2026-12-14", 380), ("ben", "2026-12-15", 380)})
+        self.assertFalse(any("grund" in g for g in antwort["gebucht"]))  # gleicher Preis: kein Hinweis
+        self.assertEqual(antwort["ohne_preis"], 0)
+        self.assertEqual(antwort["summe_cent"], 3 * 380)
+        # Der gelesene Stand der Woche ist gespeichert: Die Übersicht kennt WOCHE3 jetzt.
+        status_w3 = {k["id"]: {t["datum"]: t["status"] for t in k["tage"]} for k in self.dienst.uebersicht(WOCHE3)["kinder"]}
+        self.assertEqual(status_w3["anna"]["2026-12-14"], "bestellt")
 
     def test_nur_ungelesene_tage_ohne_bestaetigung(self):
         status, antwort = self.lesen_bestellen(lesen=[("ben", WOCHE3)])
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
         self.assertEqual(self.anbieter.bestellt, {("ben", WOCHE3)})
 
-    def test_gelesener_tag_der_schon_bestellt_ist_wird_nicht_gesendet(self):
+    def test_schon_bestellter_tag_wird_uebersprungen_der_rest_bestellt(self):
         self.anbieter.bestellt = {("anna", WOCHE3)}
         status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3)])
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
         self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("ben", WOCHE3)])
-        self.assertIn(("anna", "2026-12-14"), {(u["kind"], u["datum"]) for u in antwort["uebersprungen"]})
+        self.assertIn(("anna", "2026-12-14", "schon bestellt"), {(u["kind"], u["datum"], u["grund"]) for u in antwort["uebersprungen"]})
+        self.assertEqual(antwort["nicht_gebucht"], [])
 
-    def test_nach_dem_lesen_nichts_zu_bestellen(self):
+    def test_alles_schon_bestellt_sendet_nichts(self):
         self.anbieter.bestellt = {("anna", WOCHE3)}
         status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
         self.assertEqual(antwort["gebucht"], [])
         self.assertEqual(self.anbieter.gesendet, [])
 
-    def test_scheitert_das_lesen_wird_nichts_gesendet_und_die_kennung_verworfen(self):
+    def test_abweichender_preis_wird_bestellt_und_danach_gemeldet(self):
+        # „Preisabweichungen etc. sind akzeptabel, weise nur danach darauf hin.“ Auch für einen schon bestätigten sicheren Tag.
         self.abrufen()
-        self.anbieter.lesen_fehler = "Seite nicht lesbar"
-        status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("anna", WOCHE3)])
-        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
-        self.assertEqual(antwort["fehler"], ablauf.LESEN_GESCHEITERT)
+        tage, b = self.bestaetigung(("anna", MONTAG))
+        self.anbieter.preise[MONTAG] = 410  # MensaMax zeigt beim Klick einen anderen Preis als die Vorschau
+        self.anbieter.preise[WOCHE3_DI] = 395
+        status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3_DI)], bestaetigt=b)
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        gebucht = {(g["kind"], g["datum"]): g for g in antwort["gebucht"]}
+        self.assertEqual(gebucht[("anna", "2026-12-07")]["preis_cent"], 410)
+        self.assertEqual(gebucht[("anna", "2026-12-07")]["grund"], "Bestellt zu 4,10 € statt 3,80 € laut Vorschau.")
+        self.assertEqual(gebucht[("ben", "2026-12-15")]["preis_cent"], 395)
+        self.assertNotIn("grund", gebucht[("ben", "2026-12-15")])  # ungelesener Tag: kein Preis in der Vorschau, also keine Abweichung
+        self.assertEqual(antwort["summe_cent"], 410 + 395)
+        # Wiederholung derselben Kennung liefert dasselbe Ergebnis mit Hinweis, ohne neu zu senden.
+        status, wieder = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3_DI)], bestaetigt=b)
+        self.assertTrue(wieder["wiederholt"])
+        self.assertEqual({g["datum"]: g.get("grund") for g in wieder["gebucht"]}, {g["datum"]: g.get("grund") for g in antwort["gebucht"]})
+        self.assertEqual(len(self.anbieter.gesendet), 2)
+
+    def test_unbekannter_preis_wird_bestellt_und_gemeldet(self):
+        self.anbieter.preise[WOCHE3] = None
+        status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3_DI)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        gebucht = {(g["kind"], g["datum"]): g for g in antwort["gebucht"]}
+        self.assertIsNone(gebucht[("anna", "2026-12-14")]["preis_cent"])
+        self.assertIn("nicht erkennbar", gebucht[("anna", "2026-12-14")]["grund"])
+        self.assertEqual(antwort["ohne_preis"], 1)
+
+    def test_geaenderte_seite_bei_einem_kind_haelt_das_andere_nicht_auf(self):
+        self.anbieter.seitenfehler_kinder = {"anna"}
+        status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("ben", WOCHE3)])
+        self.assertNotIn(("anna", "2026-12-14"), {(g["kind"], g["datum"]) for g in antwort["gebucht"]})
+
+    def test_ausfall_des_browsers_sendet_nichts_und_meldet_keinen_erfolg(self):
+        self.dienst.buchen_fn = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("kaputt"))
+        status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(antwort["gebucht"], [])
         self.assertEqual(self.anbieter.gesendet, [])
-        self.assertEqual(self.dienst.auftrag_status("auftrag-lesen-1")[1]["status"], "unbekannt")
-        self.anbieter.lesen_fehler = None
-        status, _ = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("anna", WOCHE3)])  # dieselbe Kennung sendet nie
-        self.assertEqual(status, HTTPStatus.CONFLICT)
-        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(len(antwort["nicht_gebucht"]) + len(antwort["unklar"]), 2)
 
-    def test_unerwarteter_fehler_beim_lesen_sendet_nichts(self):
-        with patch.object(abruf, "mensamax_abrufen", side_effect=RuntimeError("kaputt")):
-            status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
-        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
-        self.assertEqual(antwort["fehler"], ablauf.LESEN_GESCHEITERT)
-        self.assertEqual(self.anbieter.gesendet, [])
+    def test_uebersprungene_tage_halten_spaetere_teile_nicht_auf(self):
+        self.anbieter.bestellt = {("anna", WOCHE3)}
+        with patch.object(buchungen, "BLOCKGROESSE", 1):
+            status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3_DI)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(len(self.anbieter.aufrufe), 2)
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("ben", WOCHE3_DI)])
 
-    def test_abbruch_waehrend_des_lesens_sendet_nichts(self):
-        echt = abruf.mensamax_abrufen
+    def test_gesendeter_aber_nicht_bestaetigter_tag_stoppt_spaetere_teile(self):
+        self.anbieter.ablehnen = {("anna", WOCHE3)}  # MensaMax zeigt nach dem Klick keine Änderung
+        with patch.object(buchungen, "BLOCKGROESSE", 1):
+            status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3_DI)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", WOCHE3)])
+        # Bens Woche wurde nie gelesen: „Stand unbekannt“ (unklar), mit dem Grund, nie „nicht bestellt“.
+        self.assertIn("vorherige Teil", {z["kind"]: z["grund"] for liste in ("nicht_gebucht", "unklar") for z in antwort[liste]}["ben"])
 
-        def abbrechen_dann_lesen(*args, **kwargs):
-            self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
-            self.assertIn("lesen", self.dienst.fortschritt("auftrag-lesen-1"))
-            return echt(*args, **kwargs)
+    def test_offener_tag_haelt_die_uebrigen_nicht_auf(self):
+        self.dienst.speicher.buchung_planen("auftrag-alt-0001", "bestellen", [("anna", WOCHE3.isoformat(), 380)], dienst_modul.regeln.lokal(
+            self.dienst.jetzt()), self.dienst.speicher.mensamax_kennzeichen())
+        status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("ben", WOCHE3)])
+        alle = {(z["kind"], z["datum"]): z["grund"] for liste in ("nicht_gebucht", "unklar") for z in antwort[liste]}
+        self.assertIn("noch eine Bestellung oder Abbestellung offen", alle[("anna", "2026-12-14")])
 
-        with patch.object(abruf, "mensamax_abrufen", abbrechen_dann_lesen):
-            status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
-        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
-        self.assertEqual(antwort["fehler"], ablauf.LESEN_ABGEBROCHEN)
-        self.assertEqual(self.anbieter.gesendet, [])
-        self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})  # bleibt verworfen, sendet nie
-        self.assertNotIn("lesen", self.dienst.fortschritt("auftrag-lesen-1"))
-
-    def test_abbruch_vor_beginn_des_lesens_sendet_nichts(self):
-        # Review PR #38 (Codex, Runde 1): Das Fenster wird geschlossen, bevor das Lesen beginnt.
+    def test_abbruch_vor_dem_ersten_klick_sendet_nichts(self):
+        # Review PR #38 (Codex, Runde 1): abgebrochen, bevor der Browser startet.
         echt = abruf.playwright_pruefen
 
         def abbrechen_dann_pruefen():
@@ -116,9 +160,12 @@ class LesenDannBestellen(DienstBasis):
         with patch.object(abruf, "playwright_pruefen", abbrechen_dann_pruefen):
             status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3)])
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
-        self.assertEqual(antwort["fehler"], ablauf.LESEN_ABGEBROCHEN)
+        self.assertEqual(antwort["fehler"], ablauf.ABGEBROCHEN_NICHTS)
         self.assertEqual(self.anbieter.gesendet, [])
-        self.assertEqual(self.anbieter.lesen_aufrufe, [])
+        self.assertEqual(self.anbieter.aufrufe, [])
+        status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)])  # dieselbe Kennung sendet nie
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_abbruch_vor_dem_eintreffen_des_auftrags_verwirft_die_kennung(self):
         self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
@@ -127,25 +174,25 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertEqual(self.dienst.auftrag_status("auftrag-lesen-1")[1]["status"], "unbekannt")
 
-    def test_paralleler_versuch_entfernt_den_abbruch_des_lesenden_nicht(self):
-        # Review PR #38 (Codex, Runde 2): Eine gleichzeitige Wiederholung derselben Kennung endet mit 202, während der erste liest.
-        echt = abruf.mensamax_abrufen
+    def test_paralleler_versuch_entfernt_den_abbruch_nicht(self):
+        # Review PR #38 (Codex, Runde 2): Eine gleichzeitige Wiederholung derselben Kennung endet mit 202, während der erste läuft.
+        echt = abruf.playwright_pruefen
         antworten = []
 
-        def wiederholung_dann_abbruch(*args, **kwargs):
+        def wiederholung_dann_abbruch():
             antworten.append(self.lesen_bestellen(lesen=[("anna", WOCHE3)]))  # derselbe Auftrag noch einmal (läuft schon)
             antworten.append(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1])
-            return echt(*args, **kwargs)
+            return echt()
 
-        with patch.object(abruf, "mensamax_abrufen", wiederholung_dann_abbruch):
+        with patch.object(abruf, "playwright_pruefen", wiederholung_dann_abbruch):
             status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
         self.assertEqual(antworten[0][0], HTTPStatus.ACCEPTED)
         self.assertEqual(antworten[1], {"abgebrochen": True})
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.dienst._stopp, set())
 
-
-    def test_abbruch_nach_dem_lesen_stoppt_die_weiteren_klicks(self):
+    def test_abbruch_nach_dem_ersten_klick_stoppt_die_weiteren(self):
         def abbrechen(kind, tag):
             self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
 
@@ -163,23 +210,6 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": False})
         self.assertEqual(self.dienst.auftrag_status("auftrag-lesen-1")[1]["status"], "fertig")
         self.assertEqual(self.dienst.bestellung_abbrechen("x")[0], HTTPStatus.BAD_REQUEST)
-
-    def test_anderer_preis_eines_sicheren_tages_verlangt_neue_bestaetigung(self):
-        self.abrufen()
-        tage, b = self.bestaetigung(("anna", MONTAG))
-        self.anbieter.preise[MONTAG] = 999  # MensaMax zeigt beim Lesen einen anderen Preis
-
-        def lesen_mit_montag(*args, **kwargs):  # die Woche des sicheren Tages wird mitgelesen
-            wochen = args[4]
-            return echt(*args[:4], sorted({*wochen, MONTAG}), **kwargs)
-
-        echt = abruf.mensamax_abrufen
-        with patch.object(abruf, "mensamax_abrufen", lesen_mit_montag):
-            status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3)], bestaetigt=b)
-        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
-        self.assertTrue(antwort["neu_bestaetigen"])
-        self.assertEqual(antwort["fehler"], ablauf.LESEN_GEAENDERT)
-        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_geaendertes_konto_sendet_nichts(self):
         self.abrufen()
@@ -237,25 +267,34 @@ class LesenDannBestellen(DienstBasis):
                                                   [(f"k{i}", date(2026, 12, 7)) for i in range(199)])), 1)
 
 
-class NachDemLesen(unittest.TestCase):
-    """Die reine Regel, ob nach dem Lesen ohne neue Bestätigung gesendet werden darf."""
+class DurchgangRegeln(unittest.TestCase):
+    """Die reinen Regeln des Durchgangs: Plan ohne Stand aus MensaMax und Hinweis bei abweichendem Preis."""
 
-    def neu(self, *tage, pause=None, ohne_preis=0):
-        return {"aktion": "bestellen", "pause": pause, "ohne_preis": ohne_preis,
-                "kinder": [{"kind": k, "tage": [{"datum": d, "art": "bestellen", "preis_cent": p, "menue": "Tagesessen Kita"}]}
-                           for k, d, p in tage]}
+    def test_plan_prueft_nur_regeln_ohne_mensamax_stand(self):
+        from lunchloop.bestellkern import regeln, vorschau
+        from .kern.test_buchen import JETZT
+        daten = {"kinder": [{"id": "anna", "name": "Anna", "wochentage": ["mo", "di", "mi", "do", "fr"]},
+                            {"id": "ben", "name": "Ben", "wochentage": ["mo"]}], "essen": {}}
+        einst = regeln.Einstellungen()
+        vergangen = JETZT.date() - timedelta(days=1)
+        plan = vorschau.durchgang_vorschau(daten, [("anna", WOCHE3), ("ben", WOCHE3), ("ben", WOCHE3_DI), ("anna", vergangen),
+                                                   ("anna", WOCHE3_DI)], JETZT, einst,
+                                           preise={("anna", "2026-12-14"): 380}, offen={("anna", "2026-12-15")})
+        arten = {(k["kind"], t["datum"]): (t["art"], t["preis_cent"]) for k in plan["kinder"] for t in k["tage"]}
+        self.assertEqual(arten[("anna", "2026-12-14")], ("bestellen", 380))
+        self.assertEqual(arten[("ben", "2026-12-14")], ("bestellen", None))  # ungelesen: kein Preis, trotzdem geplant
+        self.assertEqual(arten[("ben", "2026-12-15")][0], "ausgelassen")  # kein gewählter Wochentag
+        self.assertEqual(arten[("anna", vergangen.isoformat())][0], "pruefen")
+        self.assertEqual(arten[("anna", "2026-12-15")][0], "pruefen")  # noch eine Aktion offen
+        self.assertTrue(plan["durchgang"])
 
-    def test_regeln(self):
-        bestaetigt = {("anna", "2026-12-07"): (350, "Tagesessen Kita")}
-        lesen = {("ben", "2026-12-14")}
-        gleich = self.neu(("anna", "2026-12-07", 350), ("ben", "2026-12-14", 350))
-        self.assertEqual(ablauf.nach_dem_lesen(bestaetigt, lesen, gleich), [("anna", "2026-12-07"), ("ben", "2026-12-14")])
-        self.assertIsNone(ablauf.nach_dem_lesen(bestaetigt, lesen, self.neu(("anna", "2026-12-07", 360))))  # anderer Preis
-        self.assertIsNone(ablauf.nach_dem_lesen(bestaetigt, lesen, self.neu(("ben", "2026-12-14", 350))))  # sicherer Tag fehlt
-        self.assertIsNone(ablauf.nach_dem_lesen(bestaetigt, lesen, self.neu(("anna", "2026-12-07", 350), ("ben", "2026-12-15", 350))))
-        self.assertIsNone(ablauf.nach_dem_lesen(bestaetigt, lesen, self.neu(("anna", "2026-12-07", 350), ("ben", "2026-12-14", None))))
-        self.assertIsNone(ablauf.nach_dem_lesen(bestaetigt, lesen, {**gleich, "pause": "Seite geändert"}))
-        self.assertEqual(ablauf.nach_dem_lesen({}, lesen, self.neu()), [])
+    def test_preis_hinweis(self):
+        from lunchloop.bestellkern import buchungen as b
+        self.assertIsNone(b.preis_hinweis(380, 380))
+        self.assertIsNone(b.preis_hinweis(None, 395))  # ungelesener Tag
+        self.assertEqual(b.preis_hinweis(380, 410), "Bestellt zu 4,10 € statt 3,80 € laut Vorschau.")
+        self.assertIn("nicht erkennbar", b.preis_hinweis(380, None))
+        self.assertIn("nicht erkennbar", b.preis_hinweis(None, None))
 
     def test_lesen_wochen(self):
         heute = date(2026, 12, 3)

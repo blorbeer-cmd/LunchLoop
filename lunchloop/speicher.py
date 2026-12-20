@@ -1,7 +1,7 @@
 # Herkunft: homebase homebase/speicher.py @ 7183be85ea73ad5f394b61692d779ea577dc9793 (Methoden _verbindung, eine_transaktion, protokollieren,
 # protokoll, sim_*, bestellanfrage*, anfrage_*, buchung_*, buchungen, einstellungen_*, automatik_*, bestellanfragen, essen_speichern, aufraeumen ohne Kalendertabelle, Klasse _Transaktion)
 # Angepasst für LunchLoop: eigenes, kleineres Schema (Kinder mit MensaMax-Konto statt Familiendatei, kein Wochenrhythmus, keine Kalender
-# und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen und Entwerten eines Abrufs von vor einem offenen Senden; Adresse und Menü gehören zum Kennzeichen der Quelle; daten() liest in einer Transaktion.
+# und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen und Entwerten eines Abrufs von vor einem offenen Senden; Adresse und Menü gehören zum Kennzeichen der Quelle; daten() liest in einer Transaktion. buchung_setzen kann den Preis ersetzen (Durchgang mit ungelesenen Tagen, Kern 1.1.0).
 """Dauerhafte Ablage von LunchLoop (SQLite im Datenordner, später %LOCALAPPDATA%\\LunchLoop).
 
 Kinder mit MensaMax-Konto, gelesener Bestellstand, Aktionsprotokoll der Buchungen, Einstellungen und der Zustand der Automatik.
@@ -431,17 +431,21 @@ class Speicher:
             raise RuntimeError("Buchung nicht im Zustand 'geplant'.")
 
     def buchung_setzen(self, anfrage_id: str, kind: str, datum: str, zustand: str, grund: str | None, jetzt: datetime,
-                       nur_aus: tuple[str, ...] = BUCHUNG_OFFEN, manuell: bool = False) -> bool:
+                       nur_aus: tuple[str, ...] = BUCHUNG_OFFEN, manuell: bool = False,
+                       preis_cent: int | None | object = ...) -> bool:
         """Setzt den Zustand eines offenen Eintrags (nur aus den angegebenen Zuständen). manuell: Der Ausgang ist nur in MensaMax
-        selbst zu klären (z. B. weitere Tage geändert); das Nachlesen bestätigt ihn nie als Erfolg."""
+        selbst zu klären (z. B. weitere Tage geändert); das Nachlesen bestätigt ihn nie als Erfolg. preis_cent (nur angegeben im
+        Durchgang mit ungelesenen Tagen): ersetzt den Preis der Vorschau durch den, den MensaMax vor dem Klick zeigte."""
         if zustand not in BUCHUNG_ZUSTAENDE:
             raise ValueError(zustand)
         platz = ", ".join("?" * len(nur_aus))
         beendet = jetzt.isoformat(timespec="seconds") if zustand not in BUCHUNG_OFFEN else None
         with self.sperre, self._verbindung() as db:
-            return db.execute(f"UPDATE buchungen SET zustand = ?, grund = ?, beendet = ?, manuell = ? WHERE anfrage_id = ? AND kind = ? "
+            preis = () if preis_cent is ... else (preis_cent,)
+            setzen = ", preis_cent = ?" if preis else ""
+            return db.execute(f"UPDATE buchungen SET zustand = ?, grund = ?, beendet = ?, manuell = ?{setzen} WHERE anfrage_id = ? AND kind = ? "
                               f"AND datum = ? AND zustand IN ({platz})",
-                              (zustand, grund, beendet, int(manuell), anfrage_id, kind, datum, *nur_aus)).rowcount == 1
+                              (zustand, grund, beendet, int(manuell), *preis, anfrage_id, kind, datum, *nur_aus)).rowcount == 1
 
     def buchungen(self, anfrage_id: str | None = None, nur_offen: bool = False) -> list[dict]:
         bedingung, werte = [], []

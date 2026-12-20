@@ -37,7 +37,7 @@ def auswertung(start: date, bestellt: set, preise: dict | None = None, kind: str
             klassen = ("speiseplan-menue", "tdselected") if ausgewaehlt else ("speiseplan-menue",)
             if (tag, name) in fremd_markiert:
                 klassen += ("tdwarnung",)
-            zellen.append(zelle(tag, i * 10 + nr + 1, kategorie=name, klassen=klassen, text=(gericht,), preis=f"{preis // 100},{preis % 100:02d} €"))
+            zellen.append(zelle(tag, i * 10 + nr + 1, kategorie=name, klassen=klassen, text=(gericht,), preis="" if preis is None else f"{preis // 100},{preis % 100:02d} €"))
     if all(start + timedelta(days=i) in ohne_standard for i in range(5)):
         # Standardzeile sichtbar, aber die ganze Woche „Keine Ausgabe“; nur die weiteren Zeilen haben Zellen
         return mensamax.woche_auswerten({**woche_geschlossen(start, tage=5), "items": zellen, "zeilen": [menue, *(zeilen or {})]}, start, menue)
@@ -79,8 +79,9 @@ class Anbieter:
         return bool(self.menue_je_kind) and self.menue_je_kind.get(kind, mensamax.MENUE) != mensamax.menue_von(menue if menue is not None else mensamax.MENUE, kind)
 
     def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, start_url=None, menue=None,
-                 trotz_frist=frozenset(), menue_je_tag=None):
-        self.aufrufe.append({"aktion": aktion, "auftraege": auftraege, "start_url": start_url, "menue": menue, "menue_je_tag": menue_je_tag})
+                 trotz_frist=frozenset(), menue_je_tag=None, preis_offen=False):
+        self.aufrufe.append({"aktion": aktion, "auftraege": auftraege, "start_url": start_url, "menue": menue, "menue_je_tag": menue_je_tag,
+                             "preis_offen": preis_offen})
         self.trotz.append(sorted(trotz_frist))
         frist_nein: set[tuple[str, date]] = set()
         ergebnis = {}
@@ -104,12 +105,12 @@ class Anbieter:
                     tagespreis = self.preise.get(tag, 380)
                     aktuell_preis = tagespreis if menue_tag == eigenes else (self.zeilen[menue_tag][1] if menue_tag in self.zeilen and self.zeilen[menue_tag][1] is not None else tagespreis)
                     if bestellt == ziel_bestellt:
-                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
+                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": mensamax.SCHON_BESTELLT if ziel_bestellt else "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
                     elif (menue_tag != eigenes and menue_tag not in self.zeilen) or (menue_tag == eigenes and tag in self.ohne_standard):
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": f"MensaMax bietet „{menue_tag}“ nicht an – nichts gesendet."}
                     elif not ziel_bestellt and self.bestellt_menue.get(schluessel, eigenes) != menue_tag:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "Ein anderes Menü ist bestellt – nichts gesendet."}
-                    elif aktuell_preis != preis:
+                    elif aktuell_preis != preis and not (preis_offen and ziel_bestellt):
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
                                               "grund": "Der Preis hat sich seit der Vorschau geändert – nichts gesendet."}
                     else:
@@ -141,7 +142,8 @@ class Anbieter:
                                     self.bestellt_menue[schluessel] = menue_tag
                                 else:
                                     self.bestellt_menue.pop(schluessel, None)
-                        ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
+                        ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt.",
+                                              **({"preis_cent": aktuell_preis} if preis_offen and ziel_bestellt else {})}
                 woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind, self.zeilen, self.bestellt_menue, eigenes, self.ohne_standard,
                                     self.fremd_markiert)
                 for tag in gesendet:
