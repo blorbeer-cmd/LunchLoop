@@ -5,6 +5,9 @@ Jede übernommene Datei trägt einen Herkunftsvermerk in einer Kommentarzeile:
 
     # Herkunft: homebase homebase/quellen/mensamax.py @ <40-stelliger Commit>
 
+Dateien, die in LunchLoop entstanden sind und die homebase übernommen hat, tragen stattdessen einen Gegenstück-Vermerk
+(„# Gegenstück: homebase <Pfad> @ <Commit>“); sie werden genauso verglichen.
+
 Der Commit ist der Stand von homebase, mit dem die Datei zuletzt abgeglichen wurde. Gemeldet wird, wenn sich die Quelldatei
 in homebase seitdem geändert hat (oder dort fehlt): Dann hat homebase etwas gelernt, das LunchLoop vielleicht auch braucht,
 etwa eine Reaktion auf eine geänderte Mensahaus-Seite (KONZEPT.md, Abschnitt 5). Wie die Datei in LunchLoop aussieht, vergleicht
@@ -33,8 +36,10 @@ from pathlib import Path
 HOMEBASE_URL = "https://github.com/blorbeer-cmd/homebase.git"
 WURZEL = Path(__file__).resolve().parent.parent
 ORDNER = ("lunchloop", "tests")
-VERMERK = re.compile(r"^# Herkunft: homebase (\S+?) @ ([0-9a-f]{40})\b", re.MULTILINE)
-UNVOLLSTAENDIG = re.compile(r"^# Herkunft: homebase\b(?!\s+\S+?\s+@\s+[0-9a-f]{40}\b)", re.MULTILINE)
+# „Herkunft“: aus homebase übernommen. „Gegenstück“: in LunchLoop entstanden und von homebase übernommen (seitencheck.py,
+# bestandsvergleich.py); auch dann meldet der Vergleich, wenn homebase seine Fassung seit dem Abgleich geändert hat.
+VERMERK = re.compile(r"^# (?:Herkunft|Gegenstück): homebase (\S+?) @ ([0-9a-f]{40})\b", re.MULTILINE)
+UNVOLLSTAENDIG = re.compile(r"^# (?:Herkunft|Gegenstück): homebase\b(?!\s+\S+?\s+@\s+[0-9a-f]{40}\b)", re.MULTILINE)
 MAX_DIFF_ZEILEN = 60
 
 

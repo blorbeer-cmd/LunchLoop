@@ -1,4 +1,5 @@
-# Neu für LunchLoop (Etappe 3, kein homebase-Gegenstück).
+# Gegenstück: homebase homebase/quellen/seitencheck.py @ 1a04807a7652f0ef2d266e8027fb470547269560
+# Neu für LunchLoop (Etappe 3); homebase hat die Datei übernommen (Stand 409585d). Unterschied: wochenseite(standardzeile_ohne_ausgabe) gibt es nur hier (Menü je Tag, LunchLoop PR #17); homebase übernimmt es mit dem gemeinsamen Kern (Arbeitspaket 3).
 """Seitencheck: Was fehlt, wenn Mensahaus seine Seiten geändert hat? Reine Prüfungen ohne Klicks.
 
 Die Prüfungen liefern nur Listen fehlender Teile; mensamax.py macht daraus einen SeitenFehler, der Klicks stoppt, und abruf.py
