@@ -1,4 +1,4 @@
-# Herkunft: homebase homebase/speicher.py @ c6956083eb4034806f3462d0a48732bf44a184a1 (Methoden _verbindung, eine_transaktion, protokollieren,
+# Herkunft: homebase homebase/speicher.py @ 7183be85ea73ad5f394b61692d779ea577dc9793 (Methoden _verbindung, eine_transaktion, protokollieren,
 # protokoll, sim_*, bestellanfrage*, anfrage_*, buchung_*, buchungen, einstellungen_*, automatik_*, bestellanfragen, essen_speichern, aufraeumen ohne Kalendertabelle, Klasse _Transaktion)
 # Angepasst für LunchLoop: eigenes, kleineres Schema (Kinder mit MensaMax-Konto statt Familiendatei, kein Wochenrhythmus, keine Kalender
 # und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen und Entwerten eines Abrufs von vor einem offenen Senden; Adresse und Menü gehören zum Kennzeichen der Quelle; daten() liest in einer Transaktion.

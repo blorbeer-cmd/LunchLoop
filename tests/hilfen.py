@@ -1,5 +1,5 @@
-# Herkunft: homebase tests/test_quellen.py @ 1a04807a7652f0ef2d266e8027fb470547269560: zelle, woche, woche_geschlossen, MO
-# Herkunft: homebase tests/test_buchen.py @ 1a04807a7652f0ef2d266e8027fb470547269560: browser_starten
+# Herkunft: homebase tests/test_quellen.py @ 7183be85ea73ad5f394b61692d779ea577dc9793: zelle, woche, woche_geschlossen, MO
+# Herkunft: homebase tests/test_buchen.py @ 7183be85ea73ad5f394b61692d779ea577dc9793: browser_starten
 # Angepasst für LunchLoop: eigene Datei für gemeinsame Testhilfen, Pflicht-Variable LUNCHLOOP_UI_PFLICHT, Speicher mit zwei Kindern (neu).
 """Gemeinsame Hilfen der Tests: erfundene Wochenseiten (Auswertung) und der Browser. Nur erfundene Daten."""
 
