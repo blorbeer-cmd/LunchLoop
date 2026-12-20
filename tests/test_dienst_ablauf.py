@@ -419,6 +419,26 @@ class Beides(DienstBasis):
         self.assertEqual([(z["kind"], z["grund"]) for z in antwort["bestellen"]["nicht_gebucht"]], [("ben", ablauf.ABGEBROCHEN_GRUND)])
         self.assertEqual(self.dienst._stopp, set())
 
+    def test_frueher_abbruch_vor_dem_start_des_abbestellteils_sendet_nichts(self):
+        # Review PR #38 (Codex, Runde 4): Der Abbruch kommt, nachdem die Teile vorgemerkt sind, aber bevor das Abbestellen als laufend gilt.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        echt = self.dienst.bestellen
+
+        def erst_abbrechen(eingabe):
+            if eingabe.get("aktion") == "abbestellen":
+                self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-beides-1")[1], {"abgebrochen": True})
+            return echt(eingabe)
+
+        with patch.object(self.dienst, "bestellen", erst_abbrechen):
+            status, antwort = self.beides()
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertTrue(antwort["abgebrochen"])
+        self.assertEqual(self.anbieter.gesendet, [])
+        for endung in (ablauf.BEIDES_ENDUNG_AB, ablauf.BEIDES_ENDUNG_BE):
+            self.assertEqual(self.dienst.auftrag_status("auftrag-beides-1" + endung)[1]["status"], "unbekannt")
+        self.assertEqual(self.dienst._stopp, set())
+
     def test_abbruch_vor_dem_eintreffen_verwirft_beide_teile(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.abrufen()

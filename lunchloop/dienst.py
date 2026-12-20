@@ -917,9 +917,11 @@ class Dienst:
             teile[aktion] = {**teil, "anfrage_id": anfrage_id + endung, "aktion": aktion}
         if set(eingabe) != {"anfrage_id", "abbestellen", "bestellen"}:
             return fehler(HTTPStatus.BAD_REQUEST, "Ungültige Angaben.")
-        id_be = teile["bestellen"]["anfrage_id"]
+        id_ab, id_be = teile["abbestellen"]["anfrage_id"], teile["bestellen"]["anfrage_id"]
         try:
-            with self.auftrag_vorgemerkt(id_be):  # wer den Bestellteil nachfragt, hört „läuft“, bis er gesendet oder verworfen ist
+            # Wer einen Teil nachfragt, hört „läuft“, bis er gesendet oder verworfen ist; ein früher Abbruch trifft so beide Teile, auch bevor
+            # der Abbestellteil als laufend gilt (Review PR #38, Codex Runde 4).
+            with self.auftrag_vorgemerkt(id_ab), self.auftrag_vorgemerkt(id_be):
                 status_ab, ab = self.bestellen(teile["abbestellen"])
                 if status_ab not in (HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.ACCEPTED):
                     with self.schreib_sperre:

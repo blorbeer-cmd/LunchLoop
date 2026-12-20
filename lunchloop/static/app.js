@@ -1697,28 +1697,36 @@ async function lesenDannBestellen(erst, knopf, status) {
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde abgebrochen. ");
     return;
   }
+  // Ist das Fenster inzwischen zu (Schließen bricht nichts ab), erscheint jede Antwort als Hinweis: nie ohne Abschlussmeldung (Review PR #38, Codex Runde 4).
+  const nichtsGesendet = (text) => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, text),
+    el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
   if (r.status === 409 && r.daten.neu_bestaetigen) {
     // Etwas weicht von der ersten Vorschau ab (Preis, Tag, fehlender Preis, Seitenpause): erst die neue Vorschau mit den Preisen bestätigen lassen.
-    if (verfallen()) return;
     const nur = new Set([...erst.tage, ...erst.lesen].map((t) => t.kind + "|" + t.datum));
-    const neu = await vorschauLaden("bestellen", {leerOk: true, lesenOk: true, nur});
-    if (!neu || verfallen()) return;
-    if (neu.leer) {
-      fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Nach dem Lesen ist kein Tag zu bestellen. Es wurde nichts gesendet."),
-        el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
-      return;
-    }
-    vorschauFenster(null, neu, el("p", {klasse: "meldung", id: "lesen-geaendert"}, r.daten.fehler));
+    const neueVorschau = async () => {
+      const marke = zustand.dialogNr, offen = $("#fenster").open;
+      const neu = await vorschauLaden("bestellen", {leerOk: true, lesenOk: true, nur});
+      if (!neu || zustand.dialogNr !== marke || (offen && !$("#fenster").open)) return;
+      if (neu.leer) {
+        fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Nach dem Lesen ist kein Tag zu bestellen. Es wurde nichts gesendet."),
+          el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
+        return;
+      }
+      vorschauFenster(null, neu, el("p", {klasse: "meldung", id: "lesen-geaendert"}, r.daten.fehler));
+    };
+    if (verfallen()) ergebnisAnzeigen(ctx, neueVorschau, "Eine Bestellung wurde nicht gesendet: Bitte die neue Vorschau prüfen und bestätigen. ");
+    else await neueVorschau();
     return;
   }
   if (r.status === 409 && r.daten.verworfen) {
     for (const kind of r.daten.verworfen) auswahlVerwerfen(kind);
     if (!verfallen()) fensterOeffnen("Auswahl verworfen", el("p", {}, r.daten.fehler));
+    else ergebnisAnzeigen(ctx, () => nichtsGesendet(r.daten.fehler), "Eine Bestellung wurde nicht gesendet. ");
     neuLaden();
     return;
   }
   if (r.status >= 400 && r.status < 500) {  // sicher nichts gesendet; die Auswahl bleibt
-    if (verfallen()) return;
+    if (verfallen()) { ergebnisAnzeigen(ctx, () => nichtsGesendet(r.daten.fehler), "Eine Bestellung wurde nicht gesendet. "); return; }
     if (r.daten.gelesen) { melden(r.daten.fehler); knopf.textContent = "Nichts gesendet"; return; }  // gelesen, aber nicht bestellt: neu starten
     vorschauFenster(null, erst, el("p", {klasse: "meldung schlecht"}, r.daten.fehler));  // nichts gelesen (etwa ein Abruf läuft): dieselbe Vorschau erneut anbieten
     return;
