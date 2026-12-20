@@ -1,4 +1,8 @@
-# Aktueller Auftrag: Gemeinsame Bestellvorschau
+# Aktueller Auftrag: Gemeinsamen Bestellprozess dokumentieren
+
+**20.12.2026** · [Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) in beiden Projekten wortgleich hinterlegen und verlinken. Dieser Auftrag umfasst nur die Dokumentation. Die sechs Umsetzungspakete folgen gesondert.
+
+## Früherer Auftrag: Gemeinsame Bestellvorschau
 
 **Auftrag vom 19.12.2026:** Die Bestellaktion und „außerhalb“ öffnen dieselbe Vorschau.
 Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand sichtbar. Häkchen ändern zunächst nur die Vorschau.
