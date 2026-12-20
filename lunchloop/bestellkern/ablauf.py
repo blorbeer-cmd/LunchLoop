@@ -9,7 +9,7 @@ Teilen zu höchstens 40 Essen (buchungen.BLOCKGROESSE).
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from . import automatik as automatik_modul, regeln, vorschau
 
@@ -155,3 +155,87 @@ def bestell_menues(eingabe) -> dict[tuple[str, date], str]:
             if wahl.setdefault(schluessel, menue) != menue:
                 raise ValueError("Ungültige Auswahl: Für einen Tag sind zwei Menüs genannt.")
     return wahl
+
+
+# --- Ungelesene Tage: erst lesen, dann bestellen (Paket 2, bisher lesenDannBestellen in lunchloop/static/app.js) -------------------
+
+LESEN_GEAENDERT = ("MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und "
+                   "bestätigen.")
+LESEN_GESCHEITERT = "Das Lesen bei MensaMax hat nicht alles geliefert. Es wurde nichts gesendet."
+LESEN_ABGEBROCHEN = "Das Lesen wurde abgebrochen. Es wurde nichts gesendet."
+
+
+def lesen_eingabe(eingabe, bekannt: list[str], aktion: str, sicher: list[tuple[str, date]]) -> list[tuple[str, date]]:
+    """Ungelesene Tage einer Bestellung (eingabe["lesen"]: Liste von {kind, datum} mit optionalem menue). Nur beim Bestellen,
+    bekannte Kinder, gültige Daten, nie zugleich ein sicherer Tag der Auswahl; zusammen mit den sicheren Tagen höchstens
+    MAX_KIND_TAGE. Das Menü je Tag liefert bestell_menues({"tage": eingabe["lesen"]})."""
+    roh = eingabe.get("lesen", []) if isinstance(eingabe, dict) else None
+    if not isinstance(roh, list):
+        raise ValueError("Ungültige Angabe der ungelesenen Tage.")
+    if roh and aktion != "bestellen":
+        raise ValueError("Ungelesene Tage gibt es nur beim Bestellen.")
+    if len(roh) > MAX_KIND_TAGE:
+        raise ValueError(f"Bitte die Auswahl auf höchstens {MAX_KIND_TAGE} Tage über alle Kinder verkleinern.")
+    tage = []
+    for t in roh:
+        try:
+            if not isinstance(t, dict) or set(t) not in ({"kind", "datum"}, {"kind", "datum", "menue"}) or t["kind"] not in bekannt \
+                    or not isinstance(t["datum"], str) or len(t["datum"]) != 10:
+                raise ValueError
+            if "menue" in t:
+                menue_name(t["menue"])
+            tag = date.fromisoformat(t["datum"])
+        except (ValueError, TypeError):
+            raise ValueError("Ungültige Angabe der ungelesenen Tage.") from None
+        if not ERSTES_DATUM <= tag <= LETZTES_DATUM:
+            raise ValueError("Datum liegt außerhalb des erlaubten Bereichs.")
+        tage.append((t["kind"], tag))
+    tage = list(dict.fromkeys(tage))
+    if set(tage) & set(sicher):
+        raise ValueError("Ein Tag ist zugleich gelesen und ungelesen angegeben.")
+    if len(tage) + len(set(sicher)) > MAX_KIND_TAGE:
+        raise ValueError(f"Bitte die Auswahl auf höchstens {MAX_KIND_TAGE} Tage über alle Kinder verkleinern.")
+    return tage
+
+
+def lesen_wochen(lesen: list[tuple[str, date]], heute: date, max_voraus: int) -> list[date]:
+    """Montage der Wochen, die vor dem Bestellen gelesen werden (jede betroffene Woche einmal). Lesbar sind die laufende Woche und
+    höchstens max_voraus Wochen danach; ein Tag außerhalb ist ein Fehler der Anfrage (ValueError), nie ein stilles Kürzen."""
+    erste = heute - timedelta(days=heute.weekday())
+    montage = sorted({tag - timedelta(days=tag.weekday()) for _, tag in lesen})
+    if any(not erste <= m <= erste + timedelta(weeks=max_voraus) for m in montage):
+        raise ValueError("Ein ungelesener Tag liegt außerhalb der Wochen, die MensaMax zeigt.")
+    return montage
+
+
+def nach_dem_lesen(bestaetigt: dict[tuple[str, str], tuple[int | None, str | None]], lesen: set[tuple[str, str]],
+                   neu: dict) -> list[tuple[str, str]] | None:
+    """Darf nach dem Lesen ohne neue Bestätigung gesendet werden? bestaetigt: (Kind, ISO-Datum) -> (Preis, Menü) der bestätigten
+    sicheren Tage; lesen: die ungelesenen Tage; neu: die Vorschau nach dem Lesen (sichere und gelesene Tage).
+
+    Zurück die zu sendenden Tage, oder None, wenn erst eine neue Vorschau bestätigt werden muss: Pause wegen geänderter Seite, ein
+    sicherer Tag fehlt oder hat anderen Preis oder anderes Menü, ein Tag käme hinzu, der weder bestätigt noch ungelesen war, oder ein
+    Preis ist unbekannt. Gelesene Tage, die MensaMax nicht als offen zeigt, werden nur nicht gesendet (Grund im Ergebnis)."""
+    if neu.get("pause") or neu.get("ohne_preis"):
+        return None
+    senden = {(k["kind"], t["datum"]): (t["preis_cent"], t.get("menue")) for k in neu["kinder"] for t in k["tage"]
+              if t["art"] == neu["aktion"] == "bestellen"}
+    if any(preis is None for preis, _ in senden.values()):
+        return None
+    if any(senden.get(schluessel) != wert for schluessel, wert in bestaetigt.items()):
+        return None
+    if set(senden) - set(bestaetigt) - set(lesen):
+        return None
+    return sorted(senden)
+
+
+# --- Bestellen und abbestellen in einem Zug (Paket 2, bisher sendenBeides in lunchloop/static/app.js) --------------------------
+
+BEIDES_GESTOPPT = "Das Bestellen wurde nicht gesendet, weil nicht jedes Abbestellen bestätigt ist. Bitte zuerst in MensaMax prüfen."
+BEIDES_ENDUNG_AB, BEIDES_ENDUNG_BE = "-ab", "-be"  # Kennungen der beiden Aufträge: <Kennung>-ab, <Kennung>-be
+
+
+def beides_weiter(ergebnis_ab: dict) -> bool:
+    """Der Bestellteil startet nur, wenn MensaMax jede Abbestellung bestätigt hat. Ein Tag unter „nicht gebucht“ (auch „nicht
+    gesendet“), „unklar“, „Stand unbekannt“ oder „übersprungen“ ist keine sichere Grundlage."""
+    return not any(ergebnis_ab.get(liste) for liste in ("nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen"))
