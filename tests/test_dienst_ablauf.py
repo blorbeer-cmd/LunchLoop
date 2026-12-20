@@ -9,6 +9,7 @@ from http import HTTPStatus
 from unittest.mock import patch
 
 from lunchloop import abruf
+from lunchloop import dienst as dienst_modul
 from lunchloop.bestellkern import ablauf
 
 from .test_dienst import DienstBasis
@@ -101,8 +102,37 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(antwort["fehler"], ablauf.LESEN_ABGEBROCHEN)
         self.assertEqual(self.anbieter.gesendet, [])
-        self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": False})  # danach nichts mehr abzubrechen
+        self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})  # bleibt verworfen, sendet nie
         self.assertNotIn("lesen", self.dienst.fortschritt("auftrag-lesen-1"))
+
+    def test_abbruch_vor_beginn_des_lesens_sendet_nichts(self):
+        # Review PR #38 (Codex, Runde 1): Das Fenster wird geschlossen, bevor das Lesen beginnt.
+        echt = abruf.playwright_pruefen
+
+        def abbrechen_dann_pruefen():
+            self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
+            return echt()
+
+        with patch.object(abruf, "playwright_pruefen", abbrechen_dann_pruefen):
+            status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3)])
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(antwort["fehler"], ablauf.LESEN_ABGEBROCHEN)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.anbieter.lesen_aufrufe, [])
+
+    def test_abbruch_vor_dem_eintreffen_des_auftrags_verwirft_die_kennung(self):
+        self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": True})
+        status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3)])  # kommt später an
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.dienst.auftrag_status("auftrag-lesen-1")[1]["status"], "unbekannt")
+
+    def test_abbruch_nach_dem_bestellen_aendert_nichts(self):
+        status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
+        self.assertEqual(status, HTTPStatus.CREATED)
+        self.assertEqual(self.dienst.lesen_abbrechen("auftrag-lesen-1")[1], {"abgebrochen": False})
+        self.assertEqual(self.dienst.auftrag_status("auftrag-lesen-1")[1]["status"], "fertig")
+        self.assertEqual(self.dienst.lesen_abbrechen("x")[0], HTTPStatus.BAD_REQUEST)
 
     def test_anderer_preis_eines_sicheren_tages_verlangt_neue_bestaetigung(self):
         self.abrufen()
@@ -279,6 +309,44 @@ class Beides(DienstBasis):
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
         self.assertEqual(gesehen, ["laeuft"])
         self.assertIn(("ben", DIENSTAG), self.anbieter.bestellt)
+
+    def test_endgueltig_ungesendeter_bestellteil_wird_nie_nachgeholt(self):
+        # Review PR #38 (Codex, Runde 1): Nach dem Abbestellen belegt ein anderer Abruf den Browser; der Bestellteil bleibt ungesendet.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        teile = {"abbestellen": self.teil("abbestellen", ("anna", MONTAG)), "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
+        echt, aufrufe = self.dienst.browser_belegen, []
+
+        def zweiter_belegt():
+            aufrufe.append(1)
+            if len(aufrufe) == 2:
+                raise dienst_modul.Belegt()
+            return echt()
+
+        with patch.object(self.dienst, "browser_belegen", zweiter_belegt):
+            status, antwort = self.dienst.beides({"anfrage_id": "auftrag-beides-2", **teile})
+        self.assertIsNone(antwort["bestellen"], antwort)
+        self.assertIn("nicht gesendet", antwort["stopp"])
+        status, antwort = self.dienst.beides({"anfrage_id": "auftrag-beides-2", **teile})  # Wiederholung derselben Anfrage
+        self.assertIsNone(antwort["bestellen"], antwort)
+        self.assertNotIn(("ben", DIENSTAG), self.anbieter.bestellt)
+        self.assertEqual(self.dienst.auftrag_status("auftrag-beides-2" + ablauf.BEIDES_ENDUNG_BE)[1]["status"], "unbekannt")
+
+    def test_laufender_bestellteil_bleibt_laufend(self):
+        # Review PR #38 (Codex, Runde 1): Eine Wiederholung, während der Bestellteil noch läuft, ist kein Stopp.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        echt = self.dienst.bestellen
+
+        def bestellteil_laeuft(eingabe):
+            if eingabe.get("aktion") == "bestellen":
+                return HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": eingabe["anfrage_id"]}
+            return echt(eingabe)
+
+        with patch.object(self.dienst, "bestellen", bestellteil_laeuft):
+            status, antwort = self.beides()
+        self.assertEqual(status, HTTPStatus.ACCEPTED, antwort)
+        self.assertEqual(antwort, {"status": "laeuft", "anfrage_id": "auftrag-beides-1"})
 
     def test_ungueltige_angaben(self):
         teil = self.teil("bestellen", ("ben", DIENSTAG))
