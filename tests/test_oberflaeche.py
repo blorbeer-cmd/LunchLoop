@@ -3221,7 +3221,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator("#lesen-tabelle").count(), 0)  # der ungelesene Tag steht in keinem Teil
         self.assertNotIn("14.12.", seite.locator("#fenster").inner_text())
 
-    def test_ungelesene_tage_werden_beim_bestellen_gelesen_und_danach_bestellt(self):
+    def test_ungelesene_tage_werden_in_einem_durchgang_gelesen_und_bestellt(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
@@ -3230,10 +3230,10 @@ class Oberflaeche(unittest.TestCase):
             seite.locator(f'[id="w-{schluessel}"]').check()
         seite.locator("#aktion").click()
         seite.locator("#lesen-hinweis").wait_for()
-        expect(seite.locator("#lesen-hinweis")).to_contain_text("1 Essen sicher: 3,80 €. 2 Tage werden erst beim Bestellen gelesen.")
+        expect(seite.locator("#lesen-hinweis")).to_contain_text("1 Essen sicher: 3,80 €. 2 Tage werden beim Bestellen gelesen und gleich bestellt")
         expect(seite.locator("#vorschau-sicher")).to_have_text("Sicher (1 Tag)")
-        expect(seite.locator("#vorschau-lesen")).to_have_text("Erst lesen, dann bestellen (2 Tage)")
-        expect(seite.locator("#lesen-tabelle")).to_contain_text("Preis nach dem Lesen")
+        expect(seite.locator("#vorschau-lesen")).to_have_text("Lesen und gleich bestellen (2 Tage)")
+        expect(seite.locator("#lesen-tabelle")).to_contain_text("Preis laut MensaMax")
         expect(seite.locator("#bestaetigen")).to_have_text("1 bestellen + 2 lesen und bestellen")
         self.assertEqual(self.anbieter.gesendet, [])  # die Vorschau sendet nichts
         gelesen = len(self.anbieter.lesen_aufrufe)  # die Vorschau liest nichts
@@ -3241,8 +3241,9 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("heading", name="Ergebnis").wait_for()
         self.assertEqual(sorted((k, d.isoformat()) for k, d, a in self.anbieter.gesendet), [("anna", "2026-12-08"), ("anna", "2026-12-14"), ("ben", "2026-12-14")])
         self.assertTrue(all(a == "bestellen" for _, _, a in self.anbieter.gesendet))
-        self.assertEqual(len(self.anbieter.lesen_aufrufe), gelesen + 1)
-        self.assertEqual([w.isoformat() for w in self.anbieter.lesen_aufrufe[-1]], ["2026-12-14"])  # nur die Woche des ungelesenen Tages
+        self.assertEqual(len(self.anbieter.lesen_aufrufe), gelesen)  # kein eigener Lesedurchgang: gelesen wird beim Klicken (Entscheidung vom 21.12.2026)
+        self.assertEqual(len(self.anbieter.aufrufe), 1)
+        expect(seite.locator("#preis-hinweis")).to_have_count(0)  # gleiche Preise: kein Hinweis
         expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
         expect(seite.locator("#fenster")).to_contain_text("Summe: 11,40 €")
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
@@ -3259,7 +3260,7 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#fenster")).to_contain_text("Nicht bestellt")
         expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: schon bestellt")
 
-    def test_ist_nach_dem_lesen_nichts_zu_bestellen_wird_nichts_gesendet(self):
+    def test_ist_beim_durchgang_nichts_zu_bestellen_wird_nichts_gesendet(self):
         seite = self.ungelesene_woche()
         self.anbieter.bestellt = {("anna", MONTAG + timedelta(days=7)), ("anna", MONTAG + timedelta(days=8))}
         seite.locator('[id="w-anna|2026-12-14"]').check()
@@ -3267,7 +3268,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").click()
         seite.locator("#lesen-nichts").wait_for()
-        expect(seite.locator("#fenster")).to_contain_text("Nach dem Lesen ist kein Tag zu bestellen. Es wurde nichts gesendet.")
+        expect(seite.locator("#fenster")).to_contain_text("MensaMax bietet keinen der Tage zum Bestellen an. Es wurde nichts gesendet.")
         expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: schon bestellt")
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
@@ -3314,42 +3315,42 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
 
-    def test_scheitert_das_lesen_wird_nichts_gesendet(self):
+    def test_unbekannte_seite_sendet_nichts_und_meldet_keinen_erfolg(self):
         seite = self.ungelesene_woche()
-        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+        self.anbieter.seitenfehler = "Unbekannter Seitenaufbau."
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").click()
-        expect(seite.locator("#lesen-status")).to_contain_text("Es wurde nichts gesendet.")
-        expect(seite.locator("#bestaetigen")).to_be_disabled()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        expect(seite.locator("#fenster")).to_contain_text("Unbekannter Seitenaufbau.")
+        expect(seite.locator("#fenster")).not_to_contain_text("Von MensaMax bestätigt")
         self.assertEqual(self.anbieter.gesendet, [])
-        self.assertTrue(seite.evaluate("zustand.auswahl.has('anna|2026-12-14')"))  # die Auswahl bleibt
 
-    def test_schliessen_des_fensters_waehrend_des_lesens_bricht_nichts_ab(self):
+    def test_schliessen_des_fensters_waehrend_des_durchgangs_bricht_nichts_ab(self):
         # Entscheidung des Nutzers vom 20.12.2026: Der Auftrag läuft zu Ende, das Ergebnis kommt als Hinweis.
         seite = self.ungelesene_woche()
         begonnen, weiter = threading.Event(), threading.Event()
-        echt = mensamax.lesen
-        def lesen_haelt(*args, **kwargs):  # das Lesen im Dienst hängt, bis der Test es freigibt
+        def klick_haelt(kind, tag):  # der Klick im Dienst hängt, bis der Test ihn freigibt
             begonnen.set()
             weiter.wait(10)
-            return echt(*args, **kwargs)
+        self.anbieter.beim_klick = klick_haelt
         abbrueche = []
         seite.on("request", lambda r: abbrueche.append(r.url) if r.url.endswith("/api/bestellen/abbrechen") else None)
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
-        with patch.object(mensamax, "lesen", lesen_haelt):
+        try:
             seite.locator("#bestaetigen").click()
             self.assertTrue(begonnen.wait(10))
             seite.evaluate("document.getElementById('fenster').close()")  # Kreuz und Escape schließen das Fenster
+        finally:
             weiter.set()
-            seite.locator("#ergebnis-hinweis").wait_for(timeout=15000)
+        seite.locator("#ergebnis-hinweis").wait_for(timeout=15000)
         self.assertEqual(abbrueche, [])
         self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", date(2026, 12, 14))])
         self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # kein Fenster öffnet sich von selbst
 
-    def test_neue_bestaetigung_nach_geschlossenem_fenster_kommt_als_hinweis(self):
-        # Review PR #38 (Codex, Runde 4): Schließen bricht nichts ab; auch „bitte neu bestätigen“ darf dann nicht ohne Meldung verschwinden.
+    def test_abgelehnter_auftrag_nach_geschlossenem_fenster_kommt_als_hinweis(self):
+        # Review PR #38 (Codex, Runde 4): Schließen bricht nichts ab; auch eine Ablehnung darf dann nicht ohne Meldung verschwinden.
         seite = self.ungelesene_woche()
         gehalten = []
         seite.route("**/api/bestellen", lambda route: gehalten.append(route))
@@ -3360,26 +3361,25 @@ class Oberflaeche(unittest.TestCase):
         seite.wait_for_function("() => zustand.abrufLokal === true")
         self.assertEqual(len(gehalten), 1)
         seite.evaluate("document.getElementById('fenster').close()")
-        gehalten[0].fulfill(status=409, json={"fehler": "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen.",
-                                              "neu_bestaetigen": True, "gelesen": True})
+        gehalten[0].fulfill(status=409, json={"fehler": "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten."})
         hinweis = seite.locator("#ergebnis-hinweis")
-        expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
+        expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
         self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))
         hinweis.get_by_role("button", name="Ansehen").click()
-        seite.locator("#lesen-geaendert").wait_for()
+        expect(seite.locator("#fenster")).to_contain_text("Ein anderer MensaMax-Abruf läuft gerade.")
         self.assertEqual(self.anbieter.gesendet, [])
 
-    def test_bestellung_abbrechen_waehrend_des_lesens_sendet_nichts(self):
+    def test_bestellung_abbrechen_vor_dem_ersten_klick_sendet_nichts(self):
         seite = self.ungelesene_woche()
         begonnen, weiter = threading.Event(), threading.Event()
-        echt = mensamax.lesen
-        def lesen_haelt(*args, **kwargs):
+        echt = abruf.playwright_pruefen
+        def start_haelt():  # der Dienst hängt vor dem Start des Browsers, bis der Test ihn freigibt
             begonnen.set()
             weiter.wait(10)
-            return echt(*args, **kwargs)
+            return echt()
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
-        with patch.object(mensamax, "lesen", lesen_haelt):
+        with patch.object(abruf, "playwright_pruefen", start_haelt):
             seite.locator("#bestaetigen").click()
             self.assertTrue(begonnen.wait(10))
             knopf = seite.get_by_role("button", name="Bestellung abbrechen")
@@ -3444,33 +3444,8 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#ergebnis-stopp")).to_have_text("Auf Wunsch abgebrochen: Das Bestellen wurde nicht gesendet.")
         self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["abbestellen"])
 
-    def test_wird_das_fenster_waehrend_der_neuen_vorschau_nach_dem_lesen_geschlossen_wird_nichts_gesendet(self):
-        seite = self.ungelesene_woche()
-        gehalten, bestellt, gesehen = [], [], []
-        def vorschau_halten(route):  # nach der Antwort frischt die Ansicht auf (erste Anfrage); die zweite lädt den Stand für die neue Vorschau und hängt
-            gesehen.append(1)
-            if len(gesehen) == 1:
-                return route.continue_()
-            gehalten.append(route)
-        def abweichung(route):  # der Dienst hat gelesen, aber nichts gesendet: eine neue Vorschau muss bestätigt werden
-            bestellt.append(1)
-            route.fulfill(status=409, json={"fehler": "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen.",
-                                            "neu_bestaetigen": True, "gelesen": True})
-        seite.route("**/api/bestellen", abweichung)
-        seite.locator('[id="w-anna|2026-12-14"]').check()
-        seite.locator("#aktion").click()
-        seite.route("**/api/uebersicht*", vorschau_halten)
-        seite.locator("#bestaetigen").click()
-        self.warten_auf(seite, gehalten)
-        seite.evaluate("document.getElementById('fenster').close()")  # Abbrechen, Kreuz und Escape schließen nur das Fenster
-        gehalten[0].continue_()
-        seite.wait_for_timeout(1500)  # es gibt kein Ereignis für „es erscheint nichts“: ohne die Prüfung öffnete sich die Vorschau in dieser Zeit
-        seite.unroute("**/api/uebersicht*")
-        self.assertEqual(bestellt, [1])  # kein zweiter Auftrag
-        self.assertEqual(self.anbieter.gesendet, [])
-        self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # und es erscheint kein neues Fenster
-
-    def test_weicht_der_stand_der_sicheren_tage_nach_dem_lesen_ab_kommt_zuerst_eine_neue_vorschau(self):
+    def test_abweichender_preis_wird_bestellt_und_im_ergebnis_genannt(self):
+        # Entscheidung des Nutzers vom 21.12.2026: „Preisabweichungen etc. sind akzeptabel, weise nur danach darauf hin.“
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
@@ -3479,18 +3454,15 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
-        echt = abruf.mensamax_abrufen
-        def lesen_mit_neuem_preis(speicher_, geheim_, jetzt, kanal, wochen, **kwargs):  # beim Lesen zeigt MensaMax für den sicheren Tag einen anderen Preis
-            self.anbieter.preise[MONTAG + timedelta(days=1)] = 400
-            return echt(speicher_, geheim_, jetzt, kanal, sorted({*wochen, MONTAG}), **kwargs)
-        with patch.object(abruf, "mensamax_abrufen", lesen_mit_neuem_preis):
-            seite.locator("#bestaetigen").click()
-            seite.locator("#lesen-geaendert").wait_for()
-        expect(seite.locator("#lesen-geaendert")).to_contain_text("Es wurde noch nichts gesendet")
-        self.assertEqual(self.anbieter.gesendet, [])
-        expect(seite.locator("#bestaetigen")).to_contain_text("2 Essen bestellen")  # die neue Vorschau mit Preisen will bestätigt werden
+        self.anbieter.preise[MONTAG + timedelta(days=1)] = 400  # nach der Vorschau ändert MensaMax den Preis des sicheren Tages
+        seite.locator("#bestaetigen").click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual(sorted((k, d.isoformat()) for k, d, _ in self.anbieter.gesendet), [("anna", "2026-12-08"), ("anna", "2026-12-14")])
+        expect(seite.locator("#preis-hinweis")).to_contain_text("Bei 1 Essen weicht der Preis von der Vorschau ab")
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Dienstag, 8. Dezember: Bestellt zu 4,00 € statt 3,80 € laut Vorschau.")
+        expect(seite.locator("#fenster")).to_contain_text("Summe: 7,80 €")
 
-    def test_ein_in_der_vorschau_ausgeschlossener_tag_wird_nach_dem_lesen_nie_mitbestellt(self):
+    def test_ein_in_der_vorschau_ausgeschlossener_tag_wird_im_durchgang_nie_mitbestellt(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()

@@ -157,12 +157,11 @@ def bestell_menues(eingabe) -> dict[tuple[str, date], str]:
     return wahl
 
 
-# --- Ungelesene Tage: erst lesen, dann bestellen (Paket 2, bisher lesenDannBestellen in lunchloop/static/app.js) -------------------
+# --- Ungelesene Tage in einem Durchgang (Kern 1.1.0, Entscheidung des Nutzers vom 21.12.2026) --------------------------------------
+# Bisher (1.0.0): erst alle Wochen lesen, dann nur bestellen, wenn die Vorschau unverändert war (nach_dem_lesen). Jetzt je Woche lesen und
+# gleich klicken: „Bestelle alles, was geht. Preisabweichungen etc. sind akzeptabel, weise nur danach darauf hin.“ Plan:
+# vorschau.durchgang_vorschau, Senden: buchungen.ausfuehren(durchgang=True).
 
-LESEN_GEAENDERT = ("MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und "
-                   "bestätigen.")
-LESEN_GESCHEITERT = "Das Lesen bei MensaMax hat nicht alles geliefert. Es wurde nichts gesendet."
-LESEN_ABGEBROCHEN = "Das Lesen wurde abgebrochen. Es wurde nichts gesendet."
 # Abbruch eines laufenden Auftrags auf Wunsch (Entscheidung des Nutzers vom 20.12.2026): Schon gesendete Tage bleiben, jeder weitere Tag
 # bekommt vor seinem Klick diesen Grund und wird nicht gesendet. Das Ergebnis ist der Bericht.
 ABGEBROCHEN_GRUND = "Auf Wunsch abgebrochen – nicht gesendet."
@@ -203,34 +202,13 @@ def lesen_eingabe(eingabe, bekannt: list[str], aktion: str, sicher: list[tuple[s
 
 
 def lesen_wochen(lesen: list[tuple[str, date]], heute: date, max_voraus: int) -> list[date]:
-    """Montage der Wochen, die vor dem Bestellen gelesen werden (jede betroffene Woche einmal). Lesbar sind die laufende Woche und
+    """Montage der Wochen, die der Durchgang liest (jede betroffene Woche einmal). Lesbar sind die laufende Woche und
     höchstens max_voraus Wochen danach; ein Tag außerhalb ist ein Fehler der Anfrage (ValueError), nie ein stilles Kürzen."""
     erste = heute - timedelta(days=heute.weekday())
     montage = sorted({tag - timedelta(days=tag.weekday()) for _, tag in lesen})
     if any(not erste <= m <= erste + timedelta(weeks=max_voraus) for m in montage):
         raise ValueError("Ein ungelesener Tag liegt außerhalb der Wochen, die MensaMax zeigt.")
     return montage
-
-
-def nach_dem_lesen(bestaetigt: dict[tuple[str, str], tuple[int | None, str | None]], lesen: set[tuple[str, str]],
-                   neu: dict) -> list[tuple[str, str]] | None:
-    """Darf nach dem Lesen ohne neue Bestätigung gesendet werden? bestaetigt: (Kind, ISO-Datum) -> (Preis, Menü) der bestätigten
-    sicheren Tage; lesen: die ungelesenen Tage; neu: die Vorschau nach dem Lesen (sichere und gelesene Tage).
-
-    Zurück die zu sendenden Tage, oder None, wenn erst eine neue Vorschau bestätigt werden muss: Pause wegen geänderter Seite, ein
-    sicherer Tag fehlt oder hat anderen Preis oder anderes Menü, ein Tag käme hinzu, der weder bestätigt noch ungelesen war, oder ein
-    Preis ist unbekannt. Gelesene Tage, die MensaMax nicht als offen zeigt, werden nur nicht gesendet (Grund im Ergebnis)."""
-    if neu.get("pause") or neu.get("ohne_preis"):
-        return None
-    senden = {(k["kind"], t["datum"]): (t["preis_cent"], t.get("menue")) for k in neu["kinder"] for t in k["tage"]
-              if t["art"] == neu["aktion"] == "bestellen"}
-    if any(preis is None for preis, _ in senden.values()):
-        return None
-    if any(senden.get(schluessel) != wert for schluessel, wert in bestaetigt.items()):
-        return None
-    if set(senden) - set(bestaetigt) - set(lesen):
-        return None
-    return sorted(senden)
 
 
 # --- Bestellen und abbestellen in einem Zug (Paket 2, bisher sendenBeides in lunchloop/static/app.js) --------------------------

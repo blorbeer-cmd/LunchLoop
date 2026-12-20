@@ -19,3 +19,17 @@ Paket 2: Kern aus den bisherigen LunchLoop-Modulen gebündelt, ohne Änderung im
   Tage hinzukommen) sowie `beides_weiter` (kombinierte Aktion: bestellen nur, wenn MensaMax jede Abbestellung bestätigt hat).
 - Texte für den Abbruch eines laufenden Auftrags auf Wunsch: `ablauf.ABGEBROCHEN_GRUND` (Grund je nicht gesendetem Tag),
   `ABGEBROCHEN_NICHTS` und `BEIDES_ABGEBROCHEN`.
+
+## 1.1.0
+
+Ungelesene Tage in einem Durchgang (Entscheidung des Nutzers vom 21.12.2026: „Bestelle alles, was geht. Preisabweichungen etc. sind
+akzeptabel, weise nur danach darauf hin.“).
+
+- Neu `vorschau.durchgang_vorschau`: plant nur nach Regeln ohne MensaMax-Stand (Tag vorbei, Wochentag bzw. Plan-Haken, Bestellfrist,
+  offene Aktion); alles andere entscheidet das Portal vor dem Klick.
+- `mensamax.buchen`/`Portal.buchen_woche(preis_offen=True)`: Beim Bestellen gilt jeder Preis, den MensaMax vor dem Klick zeigt; er steht
+  im Ergebnis des Tages (`preis_cent`). Neu `mensamax.SCHON_BESTELLT`.
+- `buchungen.ausfuehren(durchgang=True)`: gelesener Preis wird zum Preis der Buchung, Abweichung oder unbekannter Preis als Hinweis am
+  bestätigten Tag (`preis_hinweis`, im Ergebnis als `grund`); spätere Teile stoppen nur nach einem gesendeten, nicht bestätigten Tag.
+- Entfällt: `ablauf.nach_dem_lesen`, `LESEN_GEAENDERT`, `LESEN_GESCHEITERT`, `LESEN_ABGEBROCHEN` (kein Lesen vor dem Bestellen mehr).
+- App-Schnittstelle: `speicher.buchung_setzen(..., preis_cent=…)` ersetzt den Preis einer Buchung.
