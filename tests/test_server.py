@@ -213,5 +213,14 @@ class Server(unittest.TestCase):
         self.assertEqual((status, inhalt), (200, {"auftraege": []}))
 
 
+    def test_bestellung_abbrechen_nur_mit_token_und_nur_fuer_die_genannte_kennung(self):
+        self.assertEqual(self.anfrage("POST", "/api/bestellen/abbrechen", {"anfrage_id": "auftrag-1"}, token=False)[0], 401)
+        self.assertEqual(self.anfrage("POST", "/api/bestellen/abbrechen", {})[0], 400)
+        with self.dienst.auftrag_laufend("auftrag-1", []):
+            self.assertEqual(self.anfrage("POST", "/api/bestellen/abbrechen", {"anfrage_id": "auftrag-1"}), (200, {"abgebrochen": True}))
+            self.assertEqual(self.dienst._stopp, {"auftrag-1"})
+        self.assertEqual(self.dienst._stopp, set())  # der Wunsch endet mit dem Auftrag
+        self.assertEqual(self.anfrage("POST", "/api/bestellen/lesen-abbrechen", {"anfrage_id": "auftrag-1"})[0], 404)
+
 if __name__ == "__main__":
     unittest.main()
