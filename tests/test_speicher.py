@@ -185,6 +185,65 @@ class Stand(unittest.TestCase):
         self.assertIn("Anmeldung", speicher.protokoll()[0]["meldung"] + speicher.protokoll()[1]["meldung"])
 
 
+class Loeschfrist(unittest.TestCase):
+    """Aus homebase (speicher.aufraeumen, E7): Gelesene Stände, Protokoll, Hinweise und abgeschlossene Aufträge werden nach einem Jahr
+    gelöscht; offene Einträge des Aktionsprotokolls nie."""
+
+    def zaehlen(self, speicher):
+        with speicher._verbindung() as db:
+            return {t: db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                    for t in ("abruf_essen", "abruf_guthaben", "abruf_protokoll", "hinweise", "buchungen", "bestellanfragen")}
+
+    def test_nach_einem_jahr_geloescht_offene_auftraege_bleiben(self):
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        konten = speicher.mensamax_kennzeichen()
+        alt = JETZT - timedelta(days=366)
+        for zeit in (alt, JETZT):
+            self.assertTrue(speicher.essen_speichern("anna", tage(), 4000, zeit, konten["anna"]))
+            speicher.protokollieren("mensamax", "anna", True, None, zeit)
+        with speicher._verbindung() as db:
+            db.execute("INSERT INTO hinweise (zeit, kind, datum, art, text) VALUES (?, 'anna', '2025-12-01', 'preis', 'alt')",
+                       (alt.isoformat(timespec="seconds"),))
+        kennzeichen = konten
+        speicher.buchung_planen("alt-fertig", "bestellen", [("anna", "2025-12-01", 380)], alt, kennzeichen)
+        speicher.buchung_setzen("alt-fertig", "anna", "2025-12-01", "nicht_gebucht", "x", alt)
+        speicher.bestellanfrage_speichern("alt-fertig", {"gebucht": []}, alt)
+        speicher.buchung_planen("alt-offen", "bestellen", [("ben", "2025-12-01", 380)], alt, kennzeichen)
+        speicher.buchung_senden("alt-offen", "ben", "2025-12-01", alt)
+        vorher = self.zaehlen(speicher)
+        self.assertGreater(speicher.aufraeumen(JETZT), 0)
+        nachher = self.zaehlen(speicher)
+        self.assertEqual(nachher["abruf_essen"], vorher["abruf_essen"] - 5)
+        self.assertEqual((nachher["abruf_guthaben"], nachher["abruf_protokoll"], nachher["hinweise"]), (1, 1, 0))
+        self.assertEqual([b["anfrage_id"] for b in speicher.buchungen()], ["alt-offen"])  # offen: bleibt bis zur Klärung
+        self.assertEqual(nachher["bestellanfragen"], vorher["bestellanfragen"] - 1)
+        self.assertEqual(regeln.essen_eintrag(speicher.daten(), "anna", MONTAG)["status"], regeln.NICHT_BESTELLT)  # neuer Stand bleibt
+        self.assertEqual(speicher.aufraeumen(JETZT), 0)  # wiederholt: nichts mehr zu löschen
+
+    def test_teilweise_offener_alter_auftrag_bleibt_ganz(self):
+        # Review PR #37 (P2): Ein Jahr alter Auftrag mit einer bestätigten und einer offenen Zeile. Die bestätigte Zeile darf nicht
+        # verschwinden, sonst verlöre klaeren beim Neuaufbau des Ergebnisses die bestätigten Tage.
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        alt = JETZT - timedelta(days=366)
+        speicher.buchung_planen("alt-gemischt", "bestellen", [("anna", "2025-12-01", 380), ("ben", "2025-12-01", 380)], alt,
+                                speicher.mensamax_kennzeichen())
+        speicher.buchung_setzen("alt-gemischt", "anna", "2025-12-01", "bestaetigt", None, alt)
+        speicher.buchung_senden("alt-gemischt", "ben", "2025-12-01", alt)
+        self.assertEqual(speicher.aufraeumen(JETZT), 0)
+        self.assertEqual(sorted((b["kind"], b["zustand"]) for b in speicher.buchungen()), [("anna", "bestaetigt"), ("ben", "gesendet")])
+        speicher.bestellanfrage_speichern("alt-gemischt", {"gebucht": []}, alt)
+        speicher.buchung_setzen("alt-gemischt", "ben", "2025-12-01", "nicht_gebucht", "x", JETZT)
+        speicher.bestellanfrage_ersetzen("alt-gemischt", {"gebucht": ["anna"]}, JETZT)  # wie ergebnis_erneuern beim Klären
+        # Review PR #37 (P2): Ein spät geklärter Auftrag zählt ab seiner Klärung; Zeilen und Ergebnis bleiben gemeinsam ...
+        self.assertEqual(speicher.aufraeumen(JETZT + timedelta(days=1)), 0)
+        self.assertEqual(len(speicher.buchungen()), 2)
+        self.assertIsNotNone(speicher.bestellanfrage_laden("alt-gemischt"))
+        # ... und verschwinden gemeinsam ein Jahr nach der Klärung.
+        self.assertEqual(speicher.aufraeumen(JETZT + timedelta(days=366)), 2)
+        self.assertEqual(speicher.buchungen(), [])
+        self.assertIsNone(speicher.bestellanfrage_laden("alt-gemischt"))
+
+
 class Aktionsprotokoll(unittest.TestCase):
     def test_zustaende_geplant_gesendet_beendet(self):
         speicher, _ = speicher_mit_zwei_kindern(self)

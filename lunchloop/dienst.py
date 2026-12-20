@@ -212,6 +212,7 @@ class Dienst:
         self._abruf_abbruch = threading.Event()
         self._letzter_abruf: float | None = None
         self._nachlesen_zeit: float | None = None
+        self._aufgeraeumt: datetime | None = None  # Löschfrist (speicher.aufraeumen) höchstens einmal je Stunde
         self._auto_sperre = threading.Lock()
         self._auto: dict = {"laeuft": False, "ziel": None, "versuche": {}, "naechster_versuch": None, "meldung": None}
         self._hintergrund: threading.Thread | None = None
@@ -255,6 +256,10 @@ class Dienst:
             with self.schreib_sperre:
                 alt = self.speicher.einstellungen_laden() or {}
                 neu_anbieter = einstellungen.pruefen(self.anbieter, anbieter_felder) if anbieter_felder else self.anbieter
+                if neu_anbieter.als_parameter() != self.anbieter.als_parameter() and self.bestellung_laeuft():
+                    # Adresse und Standardmenü gelten für jeden laufenden Auftrag (Kinder ohne eigenes Menü): erst danach ändern
+                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Adresse und Standardmenü können erst "
+                                                       "danach geändert werden. Bitte in einer Minute erneut speichern.")
                 neu_fristen = einstellungen_pruefen(self.einstellungen, frist_felder) if frist_felder else self.einstellungen
                 self.speicher.einstellungen_speichern({**{k: v for k, v in alt.items() if k not in FRIST_FELDER},
                                                        **neu_anbieter.als_parameter(), **einstellungen_als_json(neu_fristen)})
@@ -334,6 +339,12 @@ class Dienst:
                 if kennwort is not None and (not isinstance(kennwort, str) or len(kennwort) > 200):
                     raise ValueError("Kennwort: höchstens 200 Zeichen.")
                 alt = {k.kind: k for k in self.speicher.mensamax_stand()[0]}.get(kind)
+                menue_neu = menue is not _BLEIBT and vorhanden is not None and (menue or None) != (vorhanden["menue"] or None)
+                if (alt is not None and alt.geheimnis != konto.geheimnis or menue_neu) and self.kind_bestellt_gerade(kind):
+                    # Aus homebase: Ein laufender Auftrag hält Konto und Menü des Kindes bis zum Klick fest. Ohne diese Sperre würde er
+                    # die übrigen Tage mit „Konto geändert – nichts gesendet“ abbrechen.
+                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Konto und Standardmenü dieses Kindes "
+                                                       "können erst danach geändert werden. Bitte in einer Minute erneut speichern.")
                 if not kennwort and (alt is None or alt.geheimnis != konto.geheimnis) and not self.geheim().lesen(konto.geheimnis):
                     raise ValueError("Bitte das Kennwort des MensaMax-Kontos angeben.")
                 neu_geschrieben = False
@@ -535,6 +546,22 @@ class Dienst:
         with self._laufend_sperre:
             versuche = self._laufend.get(anfrage_id, [])
             return bool(versuche) and versuche[0] is versuch
+
+    def _anbieter_geaendert(self, anbieter: dict, kind: str) -> bool:
+        """Vor dem Klick: Gilt für dieses Kind noch dieselbe Adresse und dasselbe Menü wie beim Lesen? Das Menü eines anderen Kindes
+        betrifft den Klick nicht (Review PR #37)."""
+        jetzt = self.speicher.anbieter_parameter()
+        return jetzt["start_url"] != anbieter.get("start_url") or jetzt["menue"].get(kind) != (anbieter.get("menue") or {}).get(kind)
+
+    def bestellung_laeuft(self) -> bool:
+        """Ob gerade irgendein Auftrag (von Hand oder Automatik) läuft."""
+        with self._laufend_sperre:
+            return bool(self._laufend)
+
+    def kind_bestellt_gerade(self, kind: str) -> bool:
+        """Ob ein laufender Auftrag (von Hand oder Automatik) Tage dieses Kindes enthält."""
+        with self._laufend_sperre:
+            return any(k == kind for versuche in self._laufend.values() for versuch in versuche for k, _ in versuch)
 
     def auftrag_laeuft(self, anfrage_id: str) -> bool:
         with self._laufend_sperre:
@@ -852,7 +879,7 @@ class Dienst:
     def _vor_klick_manuell(self, aktion: str, kind: str, tag: date, anbieter: dict | None = None) -> str | None:
         """Unmittelbar vor jedem Klick: Frist, Pause und (nur beim Bestellen) der aktuelle Wochentag des Kindes. Läuft unter der
         Schreibsperre: Eine gleichzeitig gespeicherte Änderung der Wochentage wirkt entweder vor dem Klick oder danach."""
-        if anbieter is not None and self.speicher.anbieter_parameter() != anbieter:
+        if anbieter is not None and self._anbieter_geaendert(anbieter, kind):
             return ANBIETER_GEAENDERT
         grund = buchen_modul.frist_grund(self.einstellungen, aktion, tag, self.jetzt())
         if grund:
@@ -987,7 +1014,11 @@ class Dienst:
     # --- Offene Aufträge klären -------------------------------------------------------------------------------------
     def buchungen_klaeren(self) -> None:
         """Klärt offene Buchungen aus den neuesten Abrufen und lässt sie, solange welche offen sind, alle fünf Minuten nachlesen.
-        Eine Buchung wird dabei nie erneut gesendet."""
+        Eine Buchung wird dabei nie erneut gesendet. Wendet höchstens einmal je Stunde die Löschfrist von einem Jahr an."""
+        jetzt = self.jetzt()
+        if self._aufgeraeumt is None or not timedelta(0) <= jetzt - self._aufgeraeumt < timedelta(hours=1):
+            self.speicher.aufraeumen(jetzt)
+            self._aufgeraeumt = jetzt
         if self.speicher.buchungen(nur_offen=True):
             buchen_modul.klaeren(self.speicher, None, self.laufende_auftraege, self.jetzt())  # Tagesstand, Quelle und Buchungen aus einer Transaktion
         laufend = self.laufende_auftraege()
@@ -1222,7 +1253,7 @@ class Dienst:
 
                 def vor_klick(kind: str, tag: date) -> str | None:
                     """Unmittelbar vor jedem Klick: Frist, Einstellung, Pause und Wochentag gelten im Augenblick des Sendens."""
-                    if self.speicher.anbieter_parameter() != anbieter:
+                    if self._anbieter_geaendert(anbieter, kind):
                         return ANBIETER_GEAENDERT
                     grund = buchen_modul.frist_grund(self.einstellungen, "bestellen", tag, self.jetzt())
                     if grund:

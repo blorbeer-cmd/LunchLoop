@@ -12,9 +12,15 @@ from unittest.mock import patch
 
 from lunchloop import abruf, automatik as automatik_modul, buchen as buchen_modul, einstellungen, geheim, mensamax
 from lunchloop.dienst import Dienst
+from lunchloop.konto import MensaMaxKonto
 
 from .hilfen import JETZT
 from .test_buchen import Anbieter, MONTAG, DIENSTAG
+
+
+def menue_direkt(dienst, menue):
+    """Schreibt das Standardmenü der Einstellungen direkt in den Speicher, am Dienst vorbei (der es während einer Bestellung sperrt)."""
+    dienst.speicher.einstellungen_speichern({**(dienst.speicher.einstellungen_laden() or {}), "menue": menue})
 
 
 class DienstBasis(unittest.TestCase):
@@ -257,8 +263,10 @@ class MenueJeKind(DienstBasis):
 
     def test_menuewechsel_eines_kindes_vor_dem_klick_sendet_nichts(self):
         self.abrufen()
-        self.anbieter.vor_hook = lambda kind, tag: self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
-                                                                  "benutzer": "anna-test", "menue": "Allergikeressen"})
+        # Der Dienst lehnt diese Änderung während der Bestellung ab (Konto/Menü fest); geschrieben wird sie hier direkt im Speicher,
+        # etwa von einer zweiten Instanz. Auch dann darf der Kern nicht aus dem neuen Menü klicken.
+        self.anbieter.vor_hook = lambda kind, tag: self.dienst.speicher.kind_speichern(
+            "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "KitaSonne", "anna-test"), menue="Allergikeressen")
         self.bestellen(("anna", MONTAG))
         self.assertEqual(self.anbieter.bestellt, set())
         self.assertEqual(self.anbieter.gesendet, [])
@@ -401,7 +409,9 @@ class MenueJeTag(DienstBasis):
 class Dritte(DienstBasis):
     def test_menuewechsel_vor_dem_klick_sendet_nichts(self):
         self.abrufen()
-        self.anbieter.vor_hook = lambda kind, tag: self.dienst.einstellungen_speichern({"menue": "Mittag Kita"})
+        # Der Dienst sperrt diese Änderung während der Bestellung (Review PR #37); geschrieben wird sie hier direkt im Speicher, etwa
+        # von einer zweiten Instanz. Auch dann klickt der Kern nicht aus dem neuen Menü.
+        self.anbieter.vor_hook = lambda kind, tag: menue_direkt(self.dienst, "Mittag Kita")
         self.bestellen(("anna", MONTAG))
         self.assertEqual(self.anbieter.bestellt, set())
         self.assertEqual(self.anbieter.gesendet, [])
@@ -477,7 +487,7 @@ class Vierte(DienstBasis):
         gewechselt = {"menue": "Mittag Kita"}
 
         def wechseln_und_ausfuehren(*args, **kwargs):
-            self.dienst.einstellungen_speichern(gewechselt)
+            menue_direkt(self.dienst, gewechselt["menue"])  # am gesperrten Dienst vorbei (siehe test_menuewechsel_vor_dem_klick_sendet_nichts)
             return echt(*args, **kwargs)
 
         with patch.object(buchen_modul, "ausfuehren", wechseln_und_ausfuehren):
@@ -520,6 +530,55 @@ class Fuenfte(DienstBasis):
         self.dienst.kind_entfernen("anna")
         self.dienst.kind_entfernen("ben")
         self.assertEqual(self.dienst.geheim().werte, {})
+
+    def test_konto_und_menue_bleiben_waehrend_einer_bestellung_des_kindes_fest(self):
+        # Aus homebase: Ein laufender Auftrag hält Konto und Standardmenü des Kindes bis zum Ende fest (sonst bricht er die übrigen
+        # Tage mit „Konto geändert“ ab). Name und Wochentage bleiben änderbar, das andere Kind ebenso.
+        anna = {"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-test"}
+        with self.dienst.auftrag_laufend("auftrag-konto-1", [("anna", MONTAG)]):
+            status, antwort_ = self.aendern({**anna, "benutzer": "anna-neu", "kennwort": "neues-kennwort"})
+            self.assertEqual(status, HTTPStatus.CONFLICT, antwort_)
+            self.assertIn("Gerade läuft eine Bestellung", antwort_["fehler"])
+            self.assertEqual(self.aendern({**anna, "menue": "Vegetarische Alternative"})[0], HTTPStatus.CONFLICT)
+            self.assertEqual(self.aendern({**anna, "name": "Anna S.", "wochentage": ["mo", "di"]})[0], HTTPStatus.OK)
+            self.assertEqual(self.aendern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                           "benutzer": "ben-neu", "kennwort": "neues-kennwort"})[0], HTTPStatus.OK)
+            self.assertEqual(self.dienst.geheim().lesen(MensaMaxKonto("anna", "Testprojekt", "KitaSonne", "anna-neu").geheimnis), None)
+        self.assertEqual(self.aendern({**anna, "benutzer": "anna-neu", "kennwort": "neues-kennwort"})[0], HTTPStatus.OK)  # danach erlaubt
+
+    def test_menuewechsel_eines_anderen_kindes_bricht_den_auftrag_nicht_ab(self):
+        # Review PR #37 (P2): Bens Menü wird während Annas Auftrag geändert (erlaubt, Ben bestellt gerade nicht). Annas Klicks hängen
+        # nur an Annas Menü und an der Adresse: beide Tage werden gebucht.
+        self.abrufen()
+        geaendert = []
+
+        def ben_aendern(kind, tag):
+            if not geaendert:
+                geaendert.append(self.aendern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                               "benutzer": "ben-test", "menue": "Allergikeressen"})[0])
+
+        self.anbieter.vor_hook = ben_aendern
+        self.bestellen(("anna", MONTAG), ("anna", DIENSTAG))
+        self.assertEqual(geaendert, [HTTPStatus.OK])
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("anna", DIENSTAG)})
+
+    def test_adresse_und_standardmenue_bleiben_waehrend_einer_bestellung_fest(self):
+        # Review PR #37 (P2): Das Standardmenü der Einstellungen gilt für jedes Kind ohne eigenes Menü, die Adresse für alle.
+        with self.dienst.auftrag_laufend("auftrag-einst-1", [("anna", MONTAG)]):
+            status, antwort_ = self.dienst.einstellungen_speichern({"menue": "Vegetarische Alternative"})
+            self.assertEqual(status, HTTPStatus.CONFLICT, antwort_)
+            self.assertIn("Gerade läuft eine Bestellung", antwort_["fehler"])
+            self.assertEqual(self.dienst.einstellungen_speichern({"menue": self.dienst.anbieter.menue})[0], HTTPStatus.OK)  # unverändert
+        self.assertEqual(self.dienst.einstellungen_speichern({"menue": "Vegetarische Alternative"})[0], HTTPStatus.OK)  # danach erlaubt
+
+    def test_loeschfrist_laeuft_hoechstens_einmal_je_stunde_beim_klaeren(self):
+        with patch.object(self.dienst.speicher, "aufraeumen", wraps=self.dienst.speicher.aufraeumen) as aufraeumen:
+            self.dienst.buchungen_klaeren()
+            self.dienst.buchungen_klaeren()
+            self.assertEqual(aufraeumen.call_count, 1)
+            self.dienst._aufgeraeumt -= timedelta(hours=1)
+            self.dienst.buchungen_klaeren()
+            self.assertEqual(aufraeumen.call_count, 2)
 
 
 class Sechste(DienstBasis):
@@ -940,7 +999,7 @@ class Zwoelfte(DienstBasis):
         echt = buchen_modul.planen
 
         def menue_wechseln_und_planen(speicher, *args):
-            self.dienst.einstellungen_speichern({"menue": "Mittag Kita"})
+            menue_direkt(self.dienst, "Mittag Kita")  # am gesperrten Dienst vorbei
             return echt(speicher, *args)
 
         with patch.object(buchen_modul, "planen", menue_wechseln_und_planen):
