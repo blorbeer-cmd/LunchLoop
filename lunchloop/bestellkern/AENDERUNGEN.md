@@ -36,3 +36,19 @@ akzeptabel, weise nur danach darauf hin.“).
 - Entfällt: `ablauf.nach_dem_lesen`, `LESEN_GEAENDERT`, `LESEN_GESCHEITERT`, `LESEN_ABGEBROCHEN` (kein Lesen vor dem Bestellen mehr).
 - App-Schnittstelle: `speicher.buchung_senden(..., preis_cent=…, preis_hinweis=…)` speichert Preis und Hinweis mit „gesendet“;
   `speicher.buchungen()` liefert `preis_hinweis` (neue Spalte, ältere Datenbanken werden beim Start ergänzt).
+
+## 1.2.0
+
+Paket 3: homebase übernimmt den Kern. Damit homebase die Steuerung nicht doppelt baut, liegt sie jetzt im Kern.
+
+- Neu `steuerung.Bestellsteuerung` (bisher in `lunchloop/dienst.py`): laufende Aufträge, Vorschau, Bestellen, Durchgang mit ungelesenen
+  Tagen, kombinierte Aktion und „Bestellung abbrechen“; jede Methode antwortet mit (HTTP-Status, Inhalt). Die App erbt davon und
+  nennt `bestell_kinder()`, `bestell_einordnen()`, `vor_klick_plan()`, `MENUEWAHL` und optional `browser_belegen()`.
+- `MENUEWAHL = False` (homebase): Ein Menü je Tag in der Auswahl wird mit `steuerung.OHNE_MENUEWAHL` abgelehnt; bestellt wird immer das
+  Standardmenü (Entscheidung des Nutzers vom 20.12.2026).
+- Plan-Haken `einordnen(kind, tag)` darf `("pruefen", Text)` liefern: Der Tag wird nicht bestellt. Ein schon bestellter, unbekannter
+  oder geschlossener Tag zeigt aber zuerst diesen gelesenen Stand. Jede andere Antwort ist ein Fehler (`ValueError`) und bestellt nie.
+- `vorschau.bestellen` (Simulator) nimmt `echt` und `einordnen` wie `bestell_vorschau`; `buchungen.fortschritt` ohne Speicher liefert
+  einen leeren Fortschritt.
+- Gemeinsame Tests nutzen „Kita-Sonnenschein“ als erfundene Einrichtung (homebase lehnt Leerzeichen im Kürzel ab).
+- `LICENSE` (MIT) liegt im Kernordner, damit die Kopie in homebase den Lizenzhinweis mitnimmt.

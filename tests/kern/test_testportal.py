@@ -35,8 +35,8 @@ except ImportError:  # pragma: no cover - abhängig von der Umgebung
 PFLICHT = os.environ.get(f"{UMGEBUNG}_UI_PFLICHT") == "1"
 MO = date(2026, 12, 7)
 PREIS = 380
-ANNA = MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-test")
-BEN = MensaMaxKonto("ben", "Testprojekt", "Kita Sonnenschein", "ben-test")
+ANNA = MensaMaxKonto("anna", "Testprojekt", "Kita-Sonnenschein", "anna-test")
+BEN = MensaMaxKonto("ben", "Testprojekt", "Kita-Sonnenschein", "ben-test")
 KENNWOERTER = {"anna-test": "kennwort-anna", "ben-test": "kennwort-ben"}
 GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="
 
@@ -179,7 +179,7 @@ class Anfrage(BaseHTTPRequestHandler):
         if teile.path == "/Login.aspx":
             werte = {k: v[0] for k, v in parse_qs(roh).items()}
             benutzer = werte.get("tbxBenutzername", "")
-            if (werte.get("tbxProjekt"), werte.get("tbxEinrichtung")) != ("Testprojekt", "Kita Sonnenschein") \
+            if (werte.get("tbxProjekt"), werte.get("tbxEinrichtung")) != ("Testprojekt", "Kita-Sonnenschein") \
                     or KENNWOERTER.get(benutzer) != werte.get("tbxKennwort"):
                 return self._anmeldeseite("Anmeldung fehlgeschlagen")
             sid = secrets.token_hex(16)
