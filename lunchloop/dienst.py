@@ -856,7 +856,8 @@ class Dienst:
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
                     kennzeichen = self.speicher.mensamax_kennzeichen()
                     geaendert = sorted(k for k in kinder if buchen_modul.konto_stand(kennzeichen, [k]) != konten[k])
-                    if geaendert:
+                    if geaendert:  # endgültig wie eine abgelehnte Vorschau: eine verspätete Kopie derselben Kennung sendet nie (Review PR #38, Runde 3)
+                        self._verwerfen(anfrage_id)
                         return antwort(HTTPStatus.CONFLICT, {
                             "fehler": "Das MensaMax-Konto eines gewählten Kindes wurde geändert. Die Auswahl dafür wurde verworfen. "
                                       "Es wurde nichts gesendet. Bitte die Tage neu ankreuzen.", "verworfen": geaendert})
