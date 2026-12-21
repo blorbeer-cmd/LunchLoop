@@ -4,7 +4,7 @@
 const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt", nicht_bestellbar: "Noch nicht bestellbar"};
 const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
 const WOCHENTAGE_ALLE = [...WOCHENTAGE, ["sa", "Sa"], ["so", "So"]];  // Kinderformular: ein gespeicherter Sa/So bleibt sichtbar und änderbar
-const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), menueTag: {}, menueVerfallen: {}, auswahlKonto: {}, wochen: 12, spanne: 1, eigen: null, kinderAus: new Set(), wochentageAus: new Set(), dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, beendet: false, automatikSpeichert: false, erststartGezeigt: false};
+const zustand = {status: null, uebersicht: null, von: null, auswahl: new Set(), menueTag: {}, menueVerfallen: {}, auswahlKonto: {}, wochen: 12, spanne: 1, eigen: null, kinderAus: new Set(), wochentageAus: new Set(), dialogNr: 0, zeilenNr: 0, statusNr: 0, statusLauf: null, beendet: false, automatikSpeichert: false, erststartGezeigt: false, wartet: new Set()};  // wartet: Kennungen, auf deren Antwort diese Seite noch wartet
 const $ = (sel) => document.querySelector(sel);
 
 function el(tag, eigenschaften = {}, ...kinder) {
@@ -123,7 +123,7 @@ async function statusAnwenden(nr) {
   const r = await api("GET", "status");
   if (nr !== zustand.statusNr) return null;
   if (r.ok) {
-    zustand.status = r.daten; bannerZeigen(r.daten); abrufstandZeigen(r.daten.abruf); updateZeigen(r.daten.update); erststartZeigen(r.daten);
+    zustand.status = r.daten; bannerZeigen(r.daten); abrufstandZeigen(r.daten.abruf); updateZeigen(r.daten.update); erststartZeigen(r.daten); abschluesseZeigen(r.daten.abschluesse);
     document.body.classList.remove("ohneverbindung");
   }
   else {
@@ -135,6 +135,21 @@ async function statusAnwenden(nr) {
     document.body.classList.add("ohneverbindung");
   }
   return r.ok;
+}
+
+/* Ausgänge von Aufträgen ohne Eintrag unter „Meldungen“ (nichts gesendet), deren Antwort keine Seite mehr empfangen hat, etwa weil das App-Fenster während
+   des Lesens geschlossen wurde. Der Dienst hält sie vor, bis eine Seite sie gezeigt hat (Review PR #38). */
+function abschluesseZeigen(liste) {
+  for (const a of liste || []) {
+    if (zustand.wartet.has(a.id)) continue;  // die Antwort kommt hier gleich selbst an
+    ergebnisAnzeigen({marke: -1, id: a.id}, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht", id: "abschluss-text"}, a.text),
+      el("p", {klasse: "muted small"}, "Die Tage bitte bei Bedarf neu auswählen und bestätigen."),
+      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
+  }
+}
+function quittieren(id) {
+  document.querySelector(`#ergebnis-hinweis [data-auftrag="${CSS.escape(id)}"]`)?.remove();
+  return api("POST", "abschluesse/quittieren", {anfrage_id: id}).catch(() => {});
 }
 
 /* --- Update-Hinweis und Hinweis beim ersten Start ------------------------------------------------------------------ */
@@ -1627,8 +1642,13 @@ function abbruchAnbieten(knopf, id) {
   return () => { stopp.remove(); for (const b of andere) b.hidden = false; };
 }
 
-/* Hinweis über dem Ergebnis, wenn die Familie den Auftrag abgebrochen hat. */
-const ABGEBROCHEN_HINWEIS = "Die Bestellung wurde abgebrochen. Was MensaMax schon bestätigt hat, bleibt bestehen; die übrigen Tage wurden nicht gesendet.";
+/* Hinweis über dem Ergebnis, wenn die Familie den Auftrag abgebrochen hat. Er bestätigt nur, dass danach nichts mehr gesendet wurde: Schon gesendete Tage
+   mit unklarem Ausgang stehen unter „Unklar“ und müssen in MensaMax geprüft werden (Review PR #38). */
+function abbruchHinweis(...teile) {
+  const unklar = teile.some((e) => e && e.unklar && e.unklar.length);
+  return "Die Bestellung wurde abgebrochen: Danach wurde nichts mehr gesendet. Was MensaMax bestätigt hat, bleibt bestehen."
+    + (unklar ? " Tage unter „Unklar“ wurden schon gesendet: bitte in MensaMax prüfen und nicht erneut bestellen." : "");
+}
 
 /* Fragt während eines Auftrags den Stand der Tage ab (x von y bearbeitet). Rückgabe: Funktion zum Beenden. */
 function lesenFortschritt(id, melden, knopf) {
@@ -1663,9 +1683,12 @@ async function lesenDannBestellen(erst, knopf, status) {
   zustand.abrufLokal = true;  // solange der Dienst liest, startet dieses Fenster keinen zweiten Abruf
   abrufSperreAnwenden();
   const ende = lesenFortschritt(id, melden, knopf);
+  zustand.wartet.add(id);
   const r = await api("POST", "bestellen", {anfrage_id: id, aktion: "bestellen", lesen: erst.lesen, konten: erst.konten,
     ...(erst.gewaehlt.length ? {tage: erst.gewaehlt.map(({kind, datum, menue}) => ({kind, datum, ...(menue ? {menue} : {})})), bestaetigt: bestaetigung(erst.v, erst.gewaehlt)} : {})})
     .finally(() => { ende(); zurueck(); zustand.abrufLokal = false; abrufSperreAnwenden(); });
+  if ((r.ok || (r.status >= 400 && r.status < 500)) && !verfallen()) await quittieren(id);  // hier gleich gezeigt; sonst über ergebnisAnzeigen
+  zustand.wartet.delete(id);
   await statusLaden();
   await neuLaden();  // die Ansicht zeigt den gelesenen Stand, auch wenn nichts bestellt wird
   // Gelesene Tage außerhalb des geladenen Fensters: ihren neuen Stand eigens holen, sonst blieben sie „unbekannt“.
@@ -1686,7 +1709,7 @@ async function lesenDannBestellen(erst, knopf, status) {
       ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "MensaMax bietet keinen der Tage zum Bestellen an. Es wurde nichts gesendet."), liste(),
         el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Es wurde nichts bestellt. ");
     } else {
-      ergebnisAnzeigen(ctx, () => ergebnisZeigen(ohneGelesene, null, e.abgebrochen ? ABGEBROCHEN_HINWEIS : null, [liste()], preisHinweis));
+      ergebnisAnzeigen(ctx, () => ergebnisZeigen(ohneGelesene, null, e.abgebrochen ? abbruchHinweis(e) : null, [liste()], preisHinweis));
     }
     await statusLaden();
     neuLaden();
@@ -1844,7 +1867,8 @@ async function auftragNachlesen(id, ctx, versuch = 0, stopp = null) {  // stopp:
 }
 
 /* Ergebnisfenster nur zeigen, wenn das Fenster der Bestellung noch offen ist; sonst bleibt ein Hinweis (offene Formulare nie überschreiben). */
-function ergebnisAnzeigen(ctx, bauen, hinweis = "Eine Bestellung ist fertig. ") {
+function ergebnisAnzeigen(ctx, bauenRoh, hinweis = "Eine Bestellung ist fertig. ") {
+  const bauen = () => { if (ctx.id) quittieren(ctx.id); return bauenRoh(); };  // gezeigt: der Dienst muss den Ausgang nicht mehr vorhalten
   const f = $("#fenster");
   if (f.open && zustand.dialogNr === ctx.marke) { bauen(); ctx.marke = zustand.dialogNr; return; }
   let sammlung = $("#ergebnis-hinweis");
@@ -1898,8 +1922,9 @@ async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = 
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const ctx = {marke, id};  // das Fenster, aus dem bestätigt wurde: nur dort darf das Ergebnis sofort erscheinen, sonst als Hinweis
   const ende = bestellFortschritt(id, gewaehlt.length, knopf), zurueck = abbruchAnbieten(knopf, id);
+  zustand.wartet.add(id);
   const r = await api("POST", "bestellen", {anfrage_id: id, aktion, tage, bestaetigt: bestaetigung(v, gewaehlt),
-    ...(trotz.length ? {trotz_frist: trotz} : {})}).finally(() => { ende(); zurueck(); });
+    ...(trotz.length ? {trotz_frist: trotz} : {})}).finally(() => { ende(); zurueck(); zustand.wartet.delete(id); });
   const sicherNichtGesendet = !r.ok && r.status >= 400 && r.status < 500 && !r.daten.gebucht;
   if (!r.ok && !sicherNichtGesendet) {
     const unklar = "Der Ausgang einer Bestellung ist unklar. ";
@@ -1935,7 +1960,7 @@ async function sendenKern(v, aktion, tage, gewaehlt, knopf, trotz = [], marke = 
 async function senden(v, aktion, tage, gewaehlt, knopf, trotz = []) {
   const e = await sendenKern(v, aktion, tage, gewaehlt, knopf, trotz);
   if (!e.ok) return;
-  ergebnisAnzeigen(e.ctx, () => ergebnisZeigen(e.daten, null, e.daten.abgebrochen ? ABGEBROCHEN_HINWEIS : null));
+  ergebnisAnzeigen(e.ctx, () => ergebnisZeigen(e.daten, null, e.daten.abgebrochen ? abbruchHinweis(e.daten) : null));
   auswahlAbziehen(gewaehlt);
   await statusLaden();
   neuLaden();
@@ -1952,13 +1977,14 @@ async function sendenBeides(ab, be, knopf) {
   const id = kennung(), ctx = {marke, id};
   const teil = (x, aktion) => ({aktion, tage: x.tage, bestaetigt: bestaetigung(x.v, x.gewaehlt), ...(x.trotz.length ? {trotz_frist: x.trotz} : {})});
   const ende = beidesFortschritt(id, ab.gewaehlt.length, be.gewaehlt.length, knopf), zurueck = abbruchAnbieten(knopf, id);
+  zustand.wartet.add(id);
   const r = await api("POST", "bestellen/beides", {anfrage_id: id, abbestellen: teil(ab, "abbestellen"), bestellen: teil(be, "bestellen")})
-    .finally(() => { ende(); zurueck(); });
+    .finally(() => { ende(); zurueck(); zustand.wartet.delete(id); });
   if (r.ok && r.status !== 202) {
     const e = r.daten;
     auswahlAbziehen(ab.gewaehlt);
-    if (e.bestellen) { ergebnisAnzeigen(ctx, () => ergebnisZeigen(e.abbestellen, e.bestellen, e.abgebrochen ? ABGEBROCHEN_HINWEIS : null)); auswahlAbziehen(be.gewaehlt); }
-    else ergebnisAnzeigen(ctx, () => ergebnisZeigen(e.abbestellen, null, e.stopp));  // das Bestellen blieb ungesendet: der Grund steht oben
+    if (e.bestellen) { ergebnisAnzeigen(ctx, () => ergebnisZeigen(e.abbestellen, e.bestellen, e.abgebrochen ? abbruchHinweis(e.abbestellen, e.bestellen) : null)); auswahlAbziehen(be.gewaehlt); }
+    else ergebnisAnzeigen(ctx, () => ergebnisZeigen(e.abbestellen, null, e.stopp + (e.abgebrochen && e.abbestellen.unklar?.length ? " Tage unter „Unklar“ wurden schon gesendet: bitte in MensaMax prüfen und nicht erneut bestellen." : "")));  // das Bestellen blieb ungesendet: der Grund steht oben
     await statusLaden();
     neuLaden();
     return;

@@ -47,8 +47,10 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Die Bestätigung übernimmt die Abwahl. Beim Schließen mit Änderungen fragt LunchLoop nach der Anzahl der abgewählten Tage.
        Man kann die Abwahl übernehmen, die bisherige Auswahl behalten oder zur Vorschau zurückkehren. Das Schließen sendet keine Buchung.
        Während ein bestätigter Auftrag läuft (Lesen, Bestellen, Abbestellen oder beides), steht statt „Abbrechen“ der rote Knopf „Bestellung abbrechen“: Schon von MensaMax
-       bestätigte Tage bleiben, danach wird nichts mehr gesendet, und das Ergebnis zeigt als Bericht oben „Die Bestellung wurde abgebrochen …“ und je Tag den Grund.
-       Schließen des Fensters oder der App bricht nichts ab; der Auftrag läuft zu Ende, und das Ergebnis erscheint als Hinweis.
+       bestätigte Tage bleiben, danach wird nichts mehr gesendet, und das Ergebnis zeigt als Bericht oben „Die Bestellung wurde abgebrochen: Danach wurde nichts
+       mehr gesendet …“ und je Tag den Grund; gesendete Tage mit unklarem Ausgang stehen unter „Unklar“ mit der Bitte, sie in MensaMax zu prüfen.
+       Schließen des Fensters oder der App bricht nichts ab; der Auftrag läuft zu Ende, und das Ergebnis erscheint als Hinweis, nach dem Schließen der App beim
+       nächsten Öffnen („Eine Bestellung wurde nicht gesendet“, wenn nichts gesendet wurde; sonst unter „Meldungen“).
        Der Fokus bleibt beim Abwählen in der Liste, die Scrollposition bleibt nach Möglichkeit erhalten. Ohne verbleibende Aktion bleibt die Bestätigung gesperrt.
        Übersteigt die Auswahl 200 zu prüfende Tage, kann man die Liste über dieselben Kästchen verkleinern.
        Bei mehr als 40 Essen pro Aktion zeigt der Bestätigungsknopf den Fortschritt. Eine Bestätigung reicht.
