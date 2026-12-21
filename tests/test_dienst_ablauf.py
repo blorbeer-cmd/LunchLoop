@@ -401,6 +401,48 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_abbruch_nach_dem_start_des_durchgangs_haelt_auch_nach_einem_speicherfehler(self):
+        # Review PR #38 (Runde 9), im Durchgang übernommen: Der Durchgang läuft schon als Versuch, hat aber noch nicht geplant, als der
+        # Abbruch kommt. Ein Datenbankfehler beim späteren Verwerfen darf die bestätigte Sperre nicht aufheben; die Wiederholung ohne
+        # Statusabfrage bestellt nie.
+        self.abrufen()
+        echt_versuch, echt_verwerfen = self.dienst._durchgang_erster_versuch, self.dienst._verwerfen
+
+        def erster_versuch(anfrage_id, *rest):
+            self.assertEqual(self.dienst.bestellung_abbrechen(anfrage_id)[1], {"abgebrochen": True})
+            return echt_versuch(anfrage_id, *rest)
+
+        def verwerfen(kennung):
+            raise sqlite3.OperationalError("database is locked")
+
+        with patch.object(self.dienst, "_durchgang_erster_versuch", side_effect=erster_versuch), \
+                patch.object(self.dienst, "_verwerfen", side_effect=verwerfen):
+            try:
+                self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3)], kennung="auftrag-durchgang-abbruch")
+            except sqlite3.OperationalError:
+                pass
+        status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3)], kennung="auftrag-durchgang-abbruch")
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_abbruch_vor_dem_planen_antwortet_mit_abbruch(self):
+        # Review PR #38 (Runde 9): Der Abbruch hat die laufende Kennung schon verworfen; die Planung meldet den Abbruch, nicht „zu spät“.
+        self.abrufen()
+        echt = self.dienst._durchgang_erster_versuch
+
+        def erster_versuch(anfrage_id, *rest):
+            self.assertEqual(self.dienst.bestellung_abbrechen(anfrage_id)[1], {"abgebrochen": True})
+            with self.dienst._laufend_sperre:
+                self.dienst._stopp.add(anfrage_id)  # wie nach dem Abbruch
+            with patch.object(self.dienst, "_gestoppt", side_effect=lambda k: False):  # erst die Planung soll es bemerken
+                return echt(anfrage_id, *rest)
+
+        with patch.object(self.dienst, "_durchgang_erster_versuch", side_effect=erster_versuch):
+            status, antwort = self.lesen_bestellen(lesen=[("ben", WOCHE3)], kennung="auftrag-durchgang-plan")
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertTrue(antwort.get("abgebrochen"), antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_wiederholte_kennung_sendet_nie_ein_zweites_mal(self):
         status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)], kennung="auftrag-lesen-fest")
         self.assertEqual(status, HTTPStatus.CREATED)
@@ -970,6 +1012,55 @@ class Beides(DienstBasis):
         self.assertNotIn("stopp", antwort)
         self.assertEqual({(g["kind"], g["datum"]) for g in antwort["bestellen"]["gebucht"]}, {("ben", DIENSTAG.isoformat())})
         self.assertEqual(self.anbieter.gesendet, gesendet)
+
+    def test_abbruch_nach_dem_start_des_bestellteils_haelt_auch_nach_einem_speicherfehler(self):
+        # Review PR #38 (Runde 9): Der Bestellteil läuft schon als Versuch, hat aber noch nicht geklickt, als der Abbruch kommt. Ein
+        # Datenbankfehler beim späteren Verwerfen darf die bestätigte Sperre nicht aufheben; die Wiederholung ohne Statusabfrage bestellt nie.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-beides-1", "abbestellen": self.teil("abbestellen", ("anna", MONTAG)),
+                   "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
+        echt_versuch, echt_verwerfen = self.dienst._bestellen_erster_versuch, self.dienst._verwerfen
+
+        def erster_versuch(anfrage_id, *rest):
+            if anfrage_id.endswith(ablauf.BEIDES_ENDUNG_BE):
+                self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-beides-1")[1], {"abgebrochen": True})
+            return echt_versuch(anfrage_id, *rest)
+
+        def verwerfen(kennung):
+            if kennung.endswith(ablauf.BEIDES_ENDUNG_BE):
+                raise sqlite3.OperationalError("database is locked")
+            return echt_verwerfen(kennung)
+
+        with patch.object(self.dienst, "_bestellen_erster_versuch", side_effect=erster_versuch), \
+                patch.object(self.dienst, "_verwerfen", side_effect=verwerfen):
+            try:
+                self.dienst.beides(anfrage)
+            except sqlite3.OperationalError:
+                pass
+        status, antwort = self.dienst.beides(anfrage)
+        self.assertIsNone(antwort.get("bestellen"), antwort)
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen")])
+        self.assertEqual(self.anbieter.bestellt, set())
+
+    def test_beenden_wartet_auch_zwischen_den_teilen(self):
+        # Review PR #38 (Runde 9): Zwischen Abbestellen und Bestellen läuft kein Teil, die kombinierte Aktion aber schon.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        echt, gruende = self.dienst.bestellen, []
+
+        def bestellen(eingabe):
+            ergebnis = echt(eingabe)
+            if eingabe["anfrage_id"].endswith(ablauf.BEIDES_ENDUNG_AB):
+                gruende.append(self.dienst.beenden_anfordern())
+            return ergebnis
+
+        with patch.object(self.dienst, "bestellen", side_effect=bestellen):
+            status, antwort = self.beides()
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(len(gruende), 1)
+        self.assertIn("Bestellung", gruende[0] or "")
+        self.assertIn(("ben", DIENSTAG, "bestellen"), self.anbieter.gesendet)
 
     def test_zusammen_hoechstens_200_tage(self):
         def teil(aktion, kind, start, anzahl):
