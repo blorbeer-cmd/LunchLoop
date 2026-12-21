@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import aufgabe, benachrichtigung, fenster, geheim, server
-from . import automatik as automatik_modul
+from .bestellkern import automatik as automatik_modul
 from .dienst import Dienst
 
 

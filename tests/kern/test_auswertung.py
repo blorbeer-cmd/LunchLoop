@@ -5,7 +5,7 @@
 import unittest
 from datetime import date, timedelta
 
-from lunchloop import mensamax, regeln, seitencheck
+from .app import mensamax, regeln, seitencheck
 
 from .hilfen import MO, PFLICHT, browser_starten, sync_playwright, woche, woche_geschlossen, zelle
 

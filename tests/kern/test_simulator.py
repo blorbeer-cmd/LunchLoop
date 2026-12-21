@@ -4,7 +4,8 @@
 import unittest
 from datetime import date, datetime, timedelta, timezone
 
-from lunchloop import ansicht, mensamax_sim, regeln
+from .app import regeln
+from .app import sim as mensamax_sim, vorschau as ansicht
 
 from .hilfen import JETZT, speicher_mit_zwei_kindern
 

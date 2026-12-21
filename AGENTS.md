@@ -29,14 +29,18 @@ bei jedem PR aus.
 ## Repository-Landkarte
 
 - `KONZEPT.md`: Ziel, Funktionsumfang, Architektur, Übernahme aus homebase, Etappen
-- `lunchloop/`: MensaMax-Kern (Etappe 2): `mensamax.py` (Anmelden, Wochen lesen, Klick je Tag), `buchen.py` (Aktionsprotokoll),
-  `automatik.py` (Regeln der Wochenbestellung), `mensamax_sim.py`, `geheim.py` (Windows-Anmeldespeicher), `regeln.py` und
-  `ansicht.py` (nur Fristen und Status), `speicher.py` (SQLite), `einstellungen.py` (Anbieter und Menü), `konto.py`, `abruf.py`.
-  Neu ab Etappe 3: `seitencheck.py` (Was fehlt auf einer geänderten Mensahaus-Seite? Pause der Automatik) und `bestandsvergleich.py`
-  (Änderungen zwischen zwei Abrufen, Hinweise im Speicher).
+- `lunchloop/bestellkern/`: gemeinsamer Bestellkern von LunchLoop und homebase (Paket 2, Regeln im Kopf von `__init__.py`, Änderungen in
+  `AENDERUNGEN.md`, Version in `VERSION`): `mensamax.py` (Anmelden, Wochen lesen, Klick je Tag), `buchungen.py` (Aktionsprotokoll),
+  `vorschau.py` (Vorschau, Fristtexte, Plan-Haken), `ablauf.py` (Prüfung bestätigter Bestellungen), `automatik.py` (Regeln der
+  Wochenbestellung), `abruf.py` (Lesen und Speichern), `seitencheck.py`, `bestandsvergleich.py`, `regeln.py`, `konto.py`, `sim.py`
+  (Simulator); Verträge zur App in `app.py` (Texte), `anbieter.py` (Mensahaus, Menüs) und `schnittstellen.py` (Speicher,
+  Anmeldespeicher). Der Kern importiert nichts aus der App. Die alten Pfade (`lunchloop/mensamax.py`, `buchen.py`, `ansicht.py`,
+  `mensamax_sim.py` …) sind Weiterleitungen auf dieselben Module und entfallen in Paket 6.
+- `lunchloop/`: App: `geheim.py` (Windows-Anmeldespeicher), `speicher.py` (SQLite), `einstellungen.py` (Anbieter und Menü).
   Jede aus homebase übernommene Datei hat einen Herkunftsvermerk (homebase-Commit) und nennt ihre Anpassungen im Kopf; `seitencheck.py` und
   `bestandsvergleich.py` tragen einen Gegenstück-Vermerk (homebase hat sie übernommen).
-- `tests/`: Tests gegen Simulator und erfundene lokale Seiten (Browsertests mit Microsoft Edge)
+- `tests/`: Tests gegen Simulator und erfundene lokale Seiten (Browsertests mit Microsoft Edge); `tests/kern/`: gemeinsame Tests des
+  Bestellkerns, alle Dateien außer `tests/kern/app.py` (Anbindung an die App) gleich in homebase
 - `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`)
 - `scripts/`: Prüfbefehl, `homebase_vergleich.py` (Vergleich der übernommenen Dateien mit homebase `main`)
 - `.github/`: CI (`qa.yml`, `homebase-vergleich.yml`), PR-Vorlage

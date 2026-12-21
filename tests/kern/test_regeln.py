@@ -5,8 +5,10 @@
 import unittest
 from datetime import date, datetime, time, timedelta, timezone
 
-from lunchloop import ansicht, regeln
-from lunchloop.regeln import Einstellungen
+from .app import regeln
+from .app import vorschau as ansicht
+
+Einstellungen = regeln.Einstellungen
 
 MO = date(2026, 12, 7)
 JETZT = datetime(2026, 12, 7, 7, 0, tzinfo=regeln.ZEITZONE)

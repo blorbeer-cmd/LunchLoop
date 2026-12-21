@@ -3,7 +3,7 @@
 import unittest
 from datetime import date
 
-from lunchloop import abruf
+from .app import abruf
 
 
 class AbrufWochen(unittest.TestCase):

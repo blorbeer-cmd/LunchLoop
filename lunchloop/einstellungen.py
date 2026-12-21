@@ -11,11 +11,8 @@ import re
 from dataclasses import asdict, dataclass
 from urllib.parse import urlsplit
 
-START_URL = "https://mensahaus.de/Login.aspx"
-MENUE = "Tagesessen Kita"
-# Menüzeilen, aus denen ein Kind sein Standardmenü wählen kann (Bezeichnungen wie bei Mensahaus; ein anderer Name lässt sich als
-# Einstellung eintragen). Passt eine Zeile nicht zur Speiseplanseite, bleibt der Stand „unbekannt“ und es wird nichts gesendet.
-MENUE_AUSWAHL = ("Tagesessen Kita", "Tagesessen Krippe", "Allergikeressen", "Vegetarische Alternative", "Glutenfreies Menü")
+from .bestellkern.anbieter import MENUE, MENUE_AUSWAHL, START_URL  # noqa: F401 - Standardwerte liegen im gemeinsamen Kern
+
 ERLAUBTE_HOSTS = frozenset({"mensahaus.de"})
 _MENUE = re.compile(r"^[\w ().,+/&-]{1,60}$")
 

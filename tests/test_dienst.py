@@ -1,4 +1,4 @@
-# Neu für LunchLoop (Etappe 4a): Bestellen und Abbestellen über den Dienst gegen den simulierten Anbieter (tests/test_buchen.py).
+# Neu für LunchLoop (Etappe 4a): Bestellen und Abbestellen über den Dienst gegen den simulierten Anbieter (tests/kern/test_buchen.py).
 """Dienst: Vorschau, bestätigtes Bestellen für zwei Kinder, Wiederholung, Änderung seit der Vorschau, Pause bei geänderter Seite.
 Mensahaus wird simuliert, nie angesprochen. Erfundene Daten."""
 
@@ -14,8 +14,8 @@ from lunchloop import abruf, automatik as automatik_modul, buchen as buchen_modu
 from lunchloop.dienst import Dienst
 from lunchloop.konto import MensaMaxKonto
 
-from .hilfen import JETZT
-from .test_buchen import Anbieter, MONTAG, DIENSTAG
+from .kern.hilfen import JETZT
+from .kern.test_buchen import Anbieter, MONTAG, DIENSTAG
 
 
 def menue_direkt(dienst, menue):

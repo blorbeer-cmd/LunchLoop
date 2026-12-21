@@ -12,12 +12,12 @@ from __future__ import annotations
 import os
 import re
 
+from .bestellkern.schnittstellen import GeheimFehler  # noqa: F401 - dieselbe Klasse wie im Kern (mensamax.lesen fängt sie)
+
 PRAEFIX = "lunchloop/"
 _NAME = re.compile(r"^[a-z0-9._@/-]{1,200}$")
 
 
-class GeheimFehler(RuntimeError):
-    """Die Ablage für Zugangsdaten ist nicht nutzbar."""
 
 
 def _pruefen(name: str) -> str:
