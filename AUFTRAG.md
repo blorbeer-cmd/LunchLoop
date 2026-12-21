@@ -1,4 +1,13 @@
-# Aktueller Auftrag: Steuerung in den Kern für homebase (Arbeitspaket 3)
+# Aktueller Auftrag: Bestelloberfläche herauslösen (Arbeitspaket 4)
+
+**21.12.2026** · Viertes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md): Tafel, Auswahl,
+Vorschau, Ergebnis und Zwölf-Wochen-Übersicht kommen aus `lunchloop/static/app.js` und `app.css` in den Ordner `lunchloop/static/bestellung/`
+mit eigenem Zustand, damit homebase dieselbe Oberfläche in Paket 5 übernehmen kann. Farben und Schrift liefert die App, die Menüwahl ist
+abschaltbar (homebase hat keine), Planhinweise sind ein freiwilliges Feld. Die Bedienung von LunchLoop bleibt gleich, die vorhandenen
+Browsertests bleiben unverändert. Stand in [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5.9 (wortgleich in
+homebase). Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Steuerung in den Kern für homebase (Arbeitspaket 3), erledigt (PR #40, #41)
 
 **21.12.2026** · Drittes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md): homebase
 übernimmt den Kern (homebase-PR aus demselben Auftrag). Damit die Steuerung der Aufträge (laufende Aufträge, Sperren, Durchgang,
