@@ -310,9 +310,12 @@ class KlickablaufImBrowser(unittest.TestCase):
 
     def buchen(self, portal, tage, aktion="bestellen", vor=None, trotz_frist=False, menues=None, preis_offen=False):
         gesendet = []
+        self.preis_vor_klick = {}
 
-        def vor_senden(tag):
+        def vor_senden(tag, *preis):
             gesendet.append((tag, len(portal.klicks)))  # wie viele Klicks gab es bis dahin?
+            if preis:  # nur mit preis_offen: der Preis, den MensaMax vor dem Klick zeigt (wird mit „gesendet“ gespeichert)
+                self.preis_vor_klick[tag] = preis[0]
             if vor:
                 vor(tag)
 
@@ -959,6 +962,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis, gesendet = self.buchen(portal, {MONTAG: 380, DIENSTAG: 380})
         self.assertEqual(ergebnis["tage"][MONTAG]["ergebnis"], "nicht_gebucht")
         self.assertIn("Preis", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(self.preis_vor_klick, {})
         self.assertEqual(ergebnis["tage"][DIENSTAG]["ergebnis"], "bestaetigt")  # Teilfehler: der andere Tag geht durch
         self.assertEqual(portal.bestellt, {DIENSTAG})
         self.assertEqual([t for t, _ in gesendet], [DIENSTAG])
@@ -985,6 +989,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         tage = ergebnis["tage"]
         self.assertEqual({t: e["ergebnis"] for t, e in tage.items()}, {MONTAG: "bestaetigt", DIENSTAG: "bestaetigt", MITTWOCH: "nicht_gebucht"})
         self.assertEqual((tage[MONTAG]["preis_cent"], tage[DIENSTAG]["preis_cent"]), (420, 480))
+        self.assertEqual(self.preis_vor_klick, {MONTAG: 420, DIENSTAG: 480})  # schon vor dem Klick an vor_senden übergeben
         self.assertEqual(tage[MITTWOCH]["grund"], mensamax.SCHON_BESTELLT)
         self.assertEqual(([t for t, _ in gesendet], portal.bestellt), ([MONTAG, DIENSTAG], {MONTAG, DIENSTAG, MITTWOCH}))
 
@@ -993,6 +998,7 @@ class KlickablaufImBrowser(unittest.TestCase):
         ergebnis, gesendet = self.buchen(portal, {MONTAG: 380}, "abbestellen", preis_offen=True)
         self.assertEqual((ergebnis["tage"][MONTAG]["ergebnis"], gesendet), ("nicht_gebucht", []))
         self.assertIn("Preis", ergebnis["tage"][MONTAG]["grund"])
+        self.assertEqual(self.preis_vor_klick, {})
 
     def test_sammeldialog_wird_nie_bestaetigt(self):
         for text in ("Möchten Sie alle Bestellungen dieser Woche stornieren?", "Wollen Sie die Bestellungen der Woche stornieren?",

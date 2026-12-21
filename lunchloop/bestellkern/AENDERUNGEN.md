@@ -27,9 +27,11 @@ akzeptabel, weise nur danach darauf hin.“).
 
 - Neu `vorschau.durchgang_vorschau`: plant nur nach Regeln ohne MensaMax-Stand (Tag vorbei, Wochentag bzw. Plan-Haken, Bestellfrist,
   offene Aktion); alles andere entscheidet das Portal vor dem Klick.
-- `mensamax.buchen`/`Portal.buchen_woche(preis_offen=True)`: Beim Bestellen gilt jeder Preis, den MensaMax vor dem Klick zeigt; er steht
-  im Ergebnis des Tages (`preis_cent`). Neu `mensamax.SCHON_BESTELLT`.
-- `buchungen.ausfuehren(durchgang=True)`: gelesener Preis wird zum Preis der Buchung, Abweichung oder unbekannter Preis als Hinweis am
-  bestätigten Tag (`preis_hinweis`, im Ergebnis als `grund`); spätere Teile stoppen nur nach einem gesendeten, nicht bestätigten Tag.
+- `mensamax.buchen`/`Portal.buchen_woche(preis_offen=True)`: Beim Bestellen gilt jeder Preis, den MensaMax vor dem Klick zeigt; er geht
+  an `vor_senden(kind, tag, preis_cent)` und steht im Ergebnis des Tages (`preis_cent`). Neu `mensamax.SCHON_BESTELLT`.
+- `buchungen.ausfuehren(durchgang=True)`: Der gelesene Preis wird vor dem Klick zusammen mit „gesendet“ zum Preis der Buchung, eine
+  Abweichung oder ein unbekannter Preis als Hinweis (`preis_hinweis`). Er erscheint am bestätigten Tag im Ergebnis als `grund`, auch wenn
+  erst `klaeren()` nach einem Ausfall bestätigt. Spätere Teile stoppen nur nach einem gesendeten, nicht bestätigten Tag.
 - Entfällt: `ablauf.nach_dem_lesen`, `LESEN_GEAENDERT`, `LESEN_GESCHEITERT`, `LESEN_ABGEBROCHEN` (kein Lesen vor dem Bestellen mehr).
-- App-Schnittstelle: `speicher.buchung_setzen(..., preis_cent=…)` ersetzt den Preis einer Buchung.
+- App-Schnittstelle: `speicher.buchung_senden(..., preis_cent=…, preis_hinweis=…)` speichert Preis und Hinweis mit „gesendet“;
+  `speicher.buchungen()` liefert `preis_hinweis` (neue Spalte, ältere Datenbanken werden beim Start ergänzt).

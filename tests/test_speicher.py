@@ -138,6 +138,20 @@ class Stand(unittest.TestCase):
         self.assertIsNone(speicher_mit)
         self.assertEqual({(b["kind"], b["menue"]) for b in neu.buchungen("m-9")}, {("anna", "Allergikeressen"), ("ben", None)})
 
+    def test_datenbank_ohne_spalte_preis_hinweis_wird_beim_start_ergaenzt(self):
+        import sqlite3
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        speicher = Speicher(ordner.name)
+        with closing(sqlite3.connect(speicher.pfad)) as db, db:  # Stand vor Kern 1.1.0
+            db.execute("ALTER TABLE buchungen DROP COLUMN preis_hinweis")
+        neu = Speicher(ordner.name)
+        self.assertIsNone(neu.buchung_planen("p-9", "bestellen", [("anna", "2026-12-07", 380), ("ben", "2026-12-07", 380)], JETZT, {}))
+        neu.buchung_senden("p-9", "anna", "2026-12-07", JETZT, preis_cent=410, preis_hinweis="Bestellt zu 4,10 € statt 3,80 € laut Vorschau.")
+        neu.buchung_senden("p-9", "ben", "2026-12-07", JETZT)  # ohne Durchgang: Preis der Vorschau bleibt
+        self.assertEqual({(b["kind"], b["zustand"], b["preis_cent"], b["preis_hinweis"]) for b in neu.buchungen("p-9")},
+                         {("anna", "gesendet", 410, "Bestellt zu 4,10 € statt 3,80 € laut Vorschau."), ("ben", "gesendet", 380, None)})
+
     def test_menuewechsel_entwertet_stand_und_geplante_auftraege(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
         alt = speicher.mensamax_kennzeichen()
