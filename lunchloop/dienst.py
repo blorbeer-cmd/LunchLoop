@@ -951,11 +951,21 @@ class Dienst:
             # Beide bestätigten Vorschauen müssen jetzt noch gelten, bevor abbestellt wird (Review PR #38); jeder Teil prüft vor seinem
             # Senden erneut. Eine schon bekannte Kennung beantwortet der Ablauf unten.
             with self.schreib_sperre:
-                neu = (self._bekannte_kennung(teile["abbestellen"]["anfrage_id"]) is None
-                       and self._bekannte_kennung(teile["bestellen"]["anfrage_id"]) is None)
-                if neu and any(self._vorschau_passt(a, b, pa, pr, ko, me, mb)[0] is None for a, b, pr, ko, _, pa, me, mb in gepruefte):
+                if (self._bekannte_kennung(teile["abbestellen"]["anfrage_id"]) is None
+                        and self._bekannte_kennung(teile["bestellen"]["anfrage_id"]) is None
+                        and any(self._vorschau_passt(a, b, pa, pr, ko, me, mb)[0] is None for a, b, pr, ko, _, pa, me, mb in gepruefte)):
+                    # Abgelehnt heißt endgültig (Review PR #38, Runde 3): Beide ungesendeten Teile werden verworfen, damit eine verspätete
+                    # Kopie derselben Anfrage auch nach Rückkehr zum alten Stand nie ohne neue Bestätigung sendet.
+                    for teil in teile.values():
+                        self._ungesendet_verwerfen(teil["anfrage_id"])
                     return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
         id_ab, id_be = teile["abbestellen"]["anfrage_id"], teile["bestellen"]["anfrage_id"]
+        with self.schreib_sperre:
+            # Beide Teile gemeinsam auswerten (Review PR #38, Runde 3): Ist der Bestellteil schon bekannt (verworfen, gespeichert oder
+            # laufend), der Abbestellteil aber nie begonnen, wird nicht mehr abbestellt; der Abbestellteil wird ebenfalls verworfen.
+            if self._bekannte_kennung(id_ab) is None and self._bekannte_kennung(id_be) is not None:
+                self._ungesendet_verwerfen(id_ab)
+                return fehler(HTTPStatus.CONFLICT, self.VERWORFEN_TEXT)
         try:
             # Wer einen Teil nachfragt, hört „läuft“, bis er gesendet oder verworfen ist; ein früher Abbruch trifft so beide Teile, auch bevor
             # der Abbestellteil als laufend gilt (Review PR #38, Codex Runde 4).
@@ -1060,7 +1070,8 @@ class Dienst:
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
                     anbieter = self.speicher.anbieter_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
                     vorschau, konten = self._vorschau_passt(aktion, bestaetigt, paare, preise, konto, menues, menues_bestaetigt)
-                    if vorschau is None:
+                    if vorschau is None:  # endgültig: eine verspätete Kopie derselben Kennung sendet nie (Review PR #38, Runde 3)
+                        self._verwerfen(anfrage_id)
                         return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
                     with self.speicher.eine_transaktion():
                         if self.speicher.anfrage_verworfen(anfrage_id):
