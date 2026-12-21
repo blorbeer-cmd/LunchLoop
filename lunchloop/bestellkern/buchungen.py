@@ -1,7 +1,7 @@
 # Herkunft: homebase homebase/buchen.py @ 1a04807a7652f0ef2d266e8027fb470547269560
 # Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte; Menü je Tag: ausfuehren gibt das Menü der Zeile (senden["menue"]) als menue_je_tag an mensamax.buchen weiter; klaeren prüft das gesendete Menü und wertet eine Abbestellung auch ohne Standardmenü am Tag nur als bestätigt, wenn der Status dieses Menüs eindeutig „nicht bestellt“ gelesen wurde, sonst bleibt sie offen (an homebase zurückmelden). offene_wochen: bis zwölf statt acht Wochen voraus (in homebase PR #55 übernommen). klaeren schließt Einträge vergangener Wochen ohne Nachweis als „nicht gebucht“ (MensaMax zeigt sie nicht mehr; nur LunchLoop, homebase übernimmt es mit dem gemeinsamen Kern). fortschritt ohne Sonderfall für fehlenden Speicher (LunchLoop hat immer einen).
 # Paket 2: Teil des gemeinsamen Kerns (bisher lunchloop/buchen.py); App-Name in Texten aus app.angaben().
-# Kern 1.1.0: ausfuehren/_block mit durchgang (Preis aus MensaMax, preis_hinweis, spätere Teile nur bei gesendetem, unbestätigtem Tag gestoppt);
+# Kern 1.1.0: ausfuehren/_block mit durchgang (Preis aus MensaMax, preis_hinweis, spätere Teile bei gesendetem, unbestätigtem Tag oder geänderter Seite gestoppt);
 # vor_senden speichert den angenommenen Preis und den Preishinweis zusammen mit „gesendet“ (buchung_senden); ergebnis_erneuern nennt den
 # Hinweis eines bestätigten Tages als grund, auch nach klaeren().
 """Bestellen und Abbestellen bei MensaMax. Ablauf: KONZEPT.md, Abschnitt 4 („Ablauf einer Bestellung“).
@@ -18,7 +18,7 @@ import hashlib
 import json
 from datetime import date, datetime, timedelta
 
-from . import mensamax, regeln
+from . import mensamax, regeln, seitencheck
 from . import vorschau as vorschau_modul
 from .app import angaben
 
@@ -111,16 +111,20 @@ def ausfuehren(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, s
     bestellt zeigt, hält die übrigen Teile nicht auf; nur ein unklarer Ausgang (gesendet, aber nicht bestätigt) stoppt sie."""
     sortiert = sorted(senden, key=lambda z: z["datum"]) if len(senden) > BLOCKGROESSE else senden
     stand = ergebnis
+    seitenstopp: list[str] = []  # geänderte Seite in einem Teil: auch alle späteren Teile dieses Auftrags stoppen (Review PR #39)
     for start in range(0, len(sortiert), BLOCKGROESSE):
         block = sortiert[start:start + BLOCKGROESSE]
         stand = _block(speicher, geheim, anfrage_id, aktion, stand, block, jetzt_fn, kanal,
-                       buchen_fn, frist_fn, sperre, anbieter, trotz_frist, durchgang)
+                       buchen_fn, frist_fn, sperre, anbieter, trotz_frist, durchgang, seitenstopp)
         ende = start + len(block)
         if ende == len(sortiert):
             return stand
-        if (_block_unklar(speicher, anfrage_id, block) if durchgang else len(stand["gebucht"]) != ende):
-            # Auch bei unklarem Ausgang keine weiteren Klicks. Alle späteren Tage explizit abschließen.
-            grund = "Nicht gesendet, weil der vorherige Teil nicht vollständig bestätigt wurde."
+        if seitenstopp or (_block_unklar(speicher, anfrage_id, block) if durchgang else len(stand["gebucht"]) != ende):
+            # Auch bei unklarem Ausgang keine weiteren Klicks. Alle späteren Tage explizit abschließen. Eine geänderte Seite stoppt
+            # dauerhaft, auch wenn in diesem Teil nichts gesendet wurde: Ein späteres Lesen derselben Seite darf die Pause nicht aufheben
+            # und so im selben Auftrag wieder Klicks erlauben.
+            grund = (f"Nicht gesendet, weil MensaMax in einem vorherigen Teil eine geänderte Seite zeigte. {seitenstopp[0]}" if seitenstopp
+                     else "Nicht gesendet, weil der vorherige Teil nicht vollständig bestätigt wurde.")
             rest = sortiert[ende:]
             try:
                 with speicher.eine_transaktion():
@@ -163,7 +167,7 @@ def _euro(cent: int) -> str:
 
 def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, senden: list[dict], jetzt_fn,
                kanal: str | None, buchen_fn=mensamax.buchen, frist_fn=None, sperre=None, anbieter: dict | None = None,
-               trotz_frist: frozenset = frozenset(), durchgang: bool = False) -> dict:
+               trotz_frist: frozenset = frozenset(), durchgang: bool = False, seitenstopp: list | None = None) -> dict:
     """Sendet die geplanten Tage, liest nach und speichert Zustand, Ergebnis und gelesenen Stand. Es gibt immer ein
     Ergebnis, auch nach Fehlern: gesendet ohne Lesen heißt "unklar", nie "gebucht". anbieter: start_url und menue."""
     from . import abruf as abruf_modul  # spät: abruf importiert den Lesedienst
@@ -238,6 +242,9 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
                     endgueltig[(kind, tag.isoformat())] = (r["ergebnis"], r["grund"], bool(r.get("manuell")))
                 elif isinstance(wert, str):  # Fehlertext: in dieser Woche wurde nichts gesendet
                     nicht_gesendet[(kind, tag.isoformat())] = wert
+            text = wert["woche"] if isinstance(wert, dict) else wert
+            if seitenstopp is not None and not seitenstopp and seitencheck.ist_seitenfehler(text):
+                seitenstopp.append(text)
             if isinstance(wert, dict):
                 gelesen.setdefault(kind, {})[montag] = wert["woche"]
             elif isinstance(wert, str):  # das Lesen wurde versucht und ist gescheitert: Stand unbekannt, nie der alte Stand

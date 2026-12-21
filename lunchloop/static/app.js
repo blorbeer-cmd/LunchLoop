@@ -1713,18 +1713,13 @@ async function lesenDannBestellen(erst, knopf, status) {
               grund: uebersprungenText(grund[schluessel] || (lesenSchluessel.has(schluessel) ? lesenGrund(t) : "Nicht gesendet"))};
     });
     const liste = () => ergebnisListe("Nicht bestellt", nicht, "");
-    // Preise laut MensaMax: Jeder bestätigte Tag nennt seinen Preis (ein abweichender oder unbekannter steht im Hinweis des Tages).
-    const mitPreis = (e.gebucht || []).map((g) => ({...g, grund: g.grund || (g.preis_cent != null ? euro(g.preis_cent) : "Preis unbekannt")}));
-    const ohneGelesene = {...e, gebucht: mitPreis, uebersprungen: (e.uebersprungen || []).filter((z) => !nichtSchluessel.has(z.kind + "|" + z.datum))};  // stehen unter „Nicht bestellt“
-    // Preisabweichungen sind erlaubt und werden nur gemeldet: Der Grund steht am bestätigten Tag, hier zusätzlich ein Hinweis oben.
-    const abweichend = (e.gebucht || []).filter((g) => g.grund).length;
-    const preisHinweis = abweichend ? el("p", {klasse: "meldung", id: "preis-hinweis"}, `Hinweis: Bei ${abweichend} Essen weicht der Preis von der Vorschau ab oder war in MensaMax nicht erkennbar. Bestellt ist trotzdem; die Preise stehen unten.`) : null;
+    const ohneGelesene = {...e, uebersprungen: (e.uebersprungen || []).filter((z) => !nichtSchluessel.has(z.kind + "|" + z.datum))};  // stehen unter „Nicht bestellt“
     auswahlAbziehen([...erst.gewaehlt, ...erst.lesen]);
     if (!bearbeitet.size) {
       ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Es wurde nichts gesendet. Den Grund je Tag nennt die Liste."), liste(),
         el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Es wurde nichts bestellt. ");
     } else {
-      ergebnisAnzeigen(ctx, () => ergebnisZeigen(ohneGelesene, null, e.abgebrochen ? abbruchHinweis(e) : null, [liste()], preisHinweis));
+      ergebnisAnzeigen(ctx, () => ergebnisZeigen(ohneGelesene, null, e.abgebrochen ? abbruchHinweis(e) : null, [liste()]));
     }
     await statusLaden();
     neuLaden();
@@ -2087,7 +2082,22 @@ function summeOffen(e, ab) {
 }
 
 /* Mit zweitem Ergebnis (Abbestellen und Bestellen in einem Zug): je ein Abschnitt, erst das Abbestellen. */
+/* Ergebnis eines Durchgangs mit ungelesenen Tagen (Preis laut MensaMax): Jeder bestätigte Tag nennt seinen Preis, ein abweichender
+   oder unbekannter steht im Hinweis des Tages, dazu ein Hinweis oben. Gilt für die direkte Antwort, „Meldungen“ → „Ansehen“ und das
+   Nachlesen gleichermaßen (Review PR #39). */
+function durchgangPreise(e) {
+  const abweichend = (e.gebucht || []).filter((g) => g.grund).length;
+  const oben = abweichend ? el("p", {klasse: "meldung", id: "preis-hinweis"}, `Hinweis: Bei ${abweichend} Essen weicht der Preis von der Vorschau ab oder war in MensaMax nicht erkennbar. Bestellt ist trotzdem; die Preise stehen unten.`) : null;
+  const gebucht = (e.gebucht || []).map((g) => ({...g, grund: g.grund || (g.preis_cent != null ? euro(g.preis_cent) : "Preis unbekannt")}));
+  return [{...e, gebucht}, oben];
+}
+
 function ergebnisZeigen(e, zweiter = null, hinweis = null, zusatz = [], oben = null) {
+  if (!zweiter && e && e.durchgang) {
+    const [mitPreisen, preisHinweis] = durchgangPreise(e);
+    e = mitPreisen;
+    oben = oben || preisHinweis;
+  }
   const schliessen = el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen");
   if (!zweiter) { fensterOeffnen("Ergebnis", hinweis ? el("p", {klasse: "meldung schlecht", id: "ergebnis-stopp"}, hinweis) : null, oben, ...ergebnisInhalt(e), ...zusatz, schliessen); return; }
   const konten = new Map();
