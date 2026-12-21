@@ -1713,7 +1713,9 @@ async function lesenDannBestellen(erst, knopf, status) {
               grund: uebersprungenText(grund[schluessel] || (lesenSchluessel.has(schluessel) ? lesenGrund(t) : "Nicht gesendet"))};
     });
     const liste = () => ergebnisListe("Nicht bestellt", nicht, "");
-    const ohneGelesene = {...e, uebersprungen: (e.uebersprungen || []).filter((z) => !nichtSchluessel.has(z.kind + "|" + z.datum))};  // stehen unter „Nicht bestellt“
+    // Preise laut MensaMax: Jeder bestätigte Tag nennt seinen Preis (ein abweichender oder unbekannter steht im Hinweis des Tages).
+    const mitPreis = (e.gebucht || []).map((g) => ({...g, grund: g.grund || (g.preis_cent != null ? euro(g.preis_cent) : "Preis unbekannt")}));
+    const ohneGelesene = {...e, gebucht: mitPreis, uebersprungen: (e.uebersprungen || []).filter((z) => !nichtSchluessel.has(z.kind + "|" + z.datum))};  // stehen unter „Nicht bestellt“
     // Preisabweichungen sind erlaubt und werden nur gemeldet: Der Grund steht am bestätigten Tag, hier zusätzlich ein Hinweis oben.
     const abweichend = (e.gebucht || []).filter((g) => g.grund).length;
     const preisHinweis = abweichend ? el("p", {klasse: "meldung", id: "preis-hinweis"}, `Hinweis: Bei ${abweichend} Essen weicht der Preis von der Vorschau ab oder war in MensaMax nicht erkennbar. Bestellt ist trotzdem; die Preise stehen unten.`) : null;
@@ -2075,7 +2077,13 @@ function ergebnisInhalt(e) {
     ergebnisListe(ab ? "Abbestellung nicht bestätigt – bitte in MensaMax prüfen" : "Nicht gebucht", e.nicht_gebucht, "schlecht"),
     ergebnisListe("Unklar – bitte in MensaMax prüfen", e.unklar, ""),
     ergebnisListe("Übersprungen (nichts gesendet)", e.uebersprungen, ""),
-    el("p", {}, "Summe: " + (e.ohne_preis ? "Betrag offen" : ab ? saldoText(e.summe_cent) : euro(e.summe_cent)))];
+    el("p", {}, "Summe: " + (e.ohne_preis ? summeOffen(e, ab) : ab ? saldoText(e.summe_cent) : euro(e.summe_cent)))];
+}
+
+/* Summe mit unbekannten Preisen: der bekannte Teil bleibt sichtbar (Review PR #39), der Rest ist offen. */
+function summeOffen(e, ab) {
+  if (ab || !e.summe_cent) return "Betrag offen";
+  return `${euro(e.summe_cent)} bekannt, ${e.ohne_preis === 1 ? "1 Preis" : e.ohne_preis + " Preise"} offen`;
 }
 
 /* Mit zweitem Ergebnis (Abbestellen und Bestellen in einem Zug): je ein Abschnitt, erst das Abbestellen. */

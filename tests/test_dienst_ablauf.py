@@ -327,6 +327,20 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
         self.assertEqual(self.anbieter.menue_gesendet[("anna", MONTAG)], "Vegetarische Alternative")
 
+    def test_einzelpreise_muessen_zu_den_bestaetigten_tagen_gehoeren(self):
+        # Review PR #39: Ein Einzelpreis für einen anderen Kind-Tag (bei gleicher Summe) ließe Annas Montag als „ungelesen“ ohne
+        # Preishinweis durch. Die Schlüssel der Preise müssen genau die bestätigten Tage sein, sonst wird nichts gesendet.
+        self.abrufen()
+        tage, b = self.bestaetigung(("anna", MONTAG))
+        self.anbieter.preise[MONTAG] = 410
+        for nummer, preise in enumerate(([{"kind": "ben", "datum": MONTAG.isoformat(), "preis_cent": 380}],
+                                         b["preise"] + [{"kind": "ben", "datum": MONTAG.isoformat(), "preis_cent": 0}])):
+            with self.subTest(preise=preise):
+                status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3_DI)],
+                                                       bestaetigt={**b, "preise": preise}, kennung=f"auftrag-preis-{nummer}")
+                self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
+                self.assertEqual(self.anbieter.gesendet, [])
+
     def test_ungueltige_angaben(self):
         konten = self.konten()
         faelle = [
