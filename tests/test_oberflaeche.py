@@ -3392,8 +3392,40 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("statusLaden()")  # die Seite wartet nicht mehr auf den Auftrag; der Dienst hält ihn noch vor
         expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
         self.assertEqual(hinweis.locator(".banner").count(), 1)
-        hinweis.get_by_role("button", name="Ansehen").click()
+        with seite.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):  # erst nach dem Anzeigen
+            hinweis.get_by_role("button", name="Ansehen").click()
         seite.locator("#lesen-geaendert").wait_for()
+        self.assertEqual(self.dienst.abschluesse(), [])
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_hinweis_zur_neuen_vorschau_bleibt_bis_sie_angezeigt_ist(self):
+        # Review PR #38 (Runde 8): „Ansehen“ lädt die neue Vorschau asynchron; wird das App-Fenster vorher geschlossen, hält der Dienst den
+        # Ausgang für das nächste Öffnen weiter vor.
+        seite = self.ungelesene_woche()
+        gehalten = []
+        seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
+            seite.locator("#bestaetigen").click()
+        seite.wait_for_function("() => zustand.abrufLokal === true")
+        seite.evaluate("document.getElementById('fenster').close()")
+        fehler = "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen."
+        kennung = gehalten[0].request.post_data_json["anfrage_id"]
+        self.dienst.abschluss_merken(kennung, HTTPStatus.CONFLICT, {"fehler": fehler, "neu_bestaetigen": True})  # wie der Dienst
+        gehalten[0].fulfill(status=409, json={"fehler": fehler, "neu_bestaetigen": True, "gelesen": True})
+        hinweis = seite.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
+        seite.wait_for_function("() => !zustand.wartet.size")
+        vorschau = []
+        seite.route("**/api/uebersicht*", lambda route: vorschau.append(route))  # die neue Vorschau lädt noch den aktuellen Stand
+        with seite.expect_request(lambda r: "/api/uebersicht" in r.url):
+            hinweis.get_by_role("button", name="Ansehen").click()
+        self.assertEqual(len(self.dienst.abschluesse()), 1)
+        seite.close()  # App-Fenster zu, bevor die Vorschau erschien
+        self.assertEqual(len(self.dienst.abschluesse()), 1)
+        neu = self.seite("pc", woche=None)
+        expect(neu.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde nicht gesendet.")
         self.assertEqual(self.anbieter.gesendet, [])
 
     def test_bestellung_abbrechen_waehrend_des_lesens_sendet_nichts(self):

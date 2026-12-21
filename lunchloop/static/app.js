@@ -1737,10 +1737,11 @@ async function lesenDannBestellen(erst, knopf, status) {
           fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Nach dem Lesen ist kein Tag zu bestellen. Es wurde nichts gesendet."),
             el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
           quittieren(id);
-          return;
+          return true;
         }
         vorschauFenster(null, neu, el("p", {klasse: "meldung", id: "lesen-geaendert"}, r.daten.fehler));
         quittieren(id);
+        return true;
       };
       if (verfallen()) ergebnisAnzeigen(ctx, neueVorschau, "Eine Bestellung wurde nicht gesendet: Bitte die neue Vorschau prüfen und bestätigen. ");
       else await neueVorschau();
@@ -1898,7 +1899,14 @@ async function auftragNachlesen(id, ctx, versuch = 0, stopp = null) {  // stopp:
 
 /* Ergebnisfenster nur zeigen, wenn das Fenster der Bestellung noch offen ist; sonst bleibt ein Hinweis (offene Formulare nie überschreiben). */
 function ergebnisAnzeigen(ctx, bauenRoh, hinweis = "Eine Bestellung ist fertig. ") {
-  const bauen = () => { if (ctx.id) quittieren(ctx.id); return bauenRoh(); };  // gezeigt: der Dienst muss den Ausgang nicht mehr vorhalten
+  // Gezeigt: Der Dienst muss den Ausgang nicht mehr vorhalten. Baut bauenRoh asynchron (etwa die neue Vorschau), erst quittieren, wenn es
+  // wirklich angezeigt wurde (Rückgabe true); bricht das Laden ab, bleibt der Ausgang für das nächste Öffnen erhalten (Review PR #38).
+  const bauen = () => {
+    const r = bauenRoh();
+    if (r && typeof r.then === "function") r.then((gezeigt) => { if (gezeigt && ctx.id) quittieren(ctx.id); }, () => {});
+    else if (ctx.id) quittieren(ctx.id);
+    return r;
+  };
   const f = $("#fenster");
   if (f.open && zustand.dialogNr === ctx.marke) { bauen(); ctx.marke = zustand.dialogNr; return; }
   let sammlung = $("#ergebnis-hinweis");

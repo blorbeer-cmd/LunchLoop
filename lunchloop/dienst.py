@@ -1057,7 +1057,10 @@ class Dienst:
             return status_ab, ab
         if status_ab == HTTPStatus.ACCEPTED:  # derselbe Auftrag läuft schon in einer anderen Anfrage
             return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
-        if not ablauf.beides_weiter(ab) or self._gestoppt(id_be):
+        # Ein schon gespeicherter Bestellteil wird immer zurückgegeben, auch nach einem späten Abbruch: Er ist bestätigt, und eine Meldung
+        # „nicht gesendet“ wäre falsch (Review PR #38, Runde 8). bestellen sendet für ihn nie ein zweites Mal.
+        be_gespeichert = bool(self.speicher.buchungen(id_be)) or self.speicher.bestellanfrage_laden(id_be) is not None
+        if not ablauf.beides_weiter(ab) or (self._gestoppt(id_be) and not be_gespeichert):
             with self.schreib_sperre:
                 self._ungesendet_verwerfen(id_be)
             abgebrochen = self._gestoppt(id_be)
@@ -1070,7 +1073,7 @@ class Dienst:
         if status_be not in (HTTPStatus.OK, HTTPStatus.CREATED):
             with self.schreib_sperre:  # endgültig ungesendet: eine Wiederholung darf ihn nie nachholen
                 self._ungesendet_verwerfen(id_be)
-        abgebrochen = self._gestoppt(id_be) or bool(ab.get("abgebrochen") or be.get("abgebrochen"))
+        abgebrochen = (self._gestoppt(id_be) and not be_gespeichert) or bool(ab.get("abgebrochen") or be.get("abgebrochen"))
         zusatz = {"abgebrochen": True} if abgebrochen else {}
         if status_be not in (HTTPStatus.OK, HTTPStatus.CREATED):
             stopp = ablauf.BEIDES_ABGEBROCHEN if be.get("abgebrochen") else \
