@@ -95,9 +95,15 @@ function bannerZeigen(status) {
 function abrufstandZeigen(abruf) {
   if (!zustand.abrufLokal) {
     const e = $("#abrufstand");
-    if (e) e.textContent = abrufText(abruf) + (abruf && abruf.zustand === "laeuft" ? "" : (zustand.abrufTeil || ""));
+    if (e) e.textContent = abrufstandText(abruf);
   }
   abrufSperreAnwenden();
+}
+/* Text der Abrufzeile. Der Grund eines abgelehnten Starts bleibt stehen, bis ein neuer Abruf startet (hier oder in einem anderen Fenster);
+   eine Statusabfrage ersetzt ihn nie durch den bisherigen Stand (Review PR #39). */
+function abrufstandText(abruf) {
+  if (abruf && abruf.zustand === "laeuft") { zustand.abrufAbgelehnt = null; return abrufText(abruf); }
+  return zustand.abrufAbgelehnt || abrufText(abruf) + (zustand.abrufTeil || "");
 }
 /* Läuft ein Abruf (in diesem oder einem anderen Fenster, auch vom gekoppelten Handy), sind alle Wege zum Abruf gesperrt: der Knopf oben, „12 Wochen abrufen“
    und „Jetzt nachsehen“. Der Dienst lehnt einen zweiten Abruf sonst mit HTTP 409 ab. Gilt auch nach dem Neuaufbau der Ansicht. */
@@ -386,7 +392,7 @@ async function ansichtWoche(ziel) {
   const kopf = el("div", {klasse: "seitenkopf"},
     el("h1", {}, "Essen"),
     el("div", {klasse: "seitenkopf-rechts"},
-      el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufText(zustand.status && zustand.status.abruf) + (zustand.abrufTeil || "")),
+      el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufstandText(zustand.status && zustand.status.abruf)),
       el("button", {klasse: "knopf symbolknopf", type: "button", id: "abrufen", "aria-label": "MensaMax für den angezeigten Zeitraum abrufen", title: "Jetzt bei MensaMax nachsehen (angezeigter Zeitraum)", onclick: () => abrufen()}, symbol("abrufen"))));
   if (!u.kinder.length) {
     ziel.replaceChildren(kopf, el("p", {klasse: "meldung", id: "wochenleer"}, "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen."));
@@ -1324,10 +1330,11 @@ function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitraum = nul
     const tage = (n) => `${n} ${n === 1 ? "Tag" : "Tage"}`;
     if (abTitel) abTitel.textContent = `Abbestellen (${tage(na)})`;
     if (beTitel) beTitel.textContent = `${ab ? "Bestellen" : "Sicher"} (${tage(nb)})`;
-    if (lesenTitel) lesenTitel.textContent = `Erst lesen, dann bestellen (${tage(nl)})`;
+    if (lesenTitel) lesenTitel.textContent = `Lesen und gleich bestellen (${tage(nl)})`;
     hinweise.replaceChildren();
     if (nl) hinweise.append(el("p", {klasse: "meldung", id: "lesen-hinweis"},
-      (nb ? `${nb} Essen sicher: ${euro(b.v.summe_cent)}. ` : "") + `${tage(nl)} werden erst beim Bestellen gelesen. LunchLoop bestellt davon nur die, die MensaMax dann als offen zeigt; Preis und Frist stehen danach im Ergebnis.`));
+      (nb ? `${nb} Essen zuletzt gelesen zu ${euro(b.v.summe_cent)}. ` : "") + `${tage(nl)} ${nl === 1 ? "wird" : "werden"} beim Bestellen gelesen und gleich bestellt, wenn MensaMax ${nl === 1 ? "ihn" : "sie"} anbietet. `
+      + `Bei dieser Auswahl gilt für ${nb ? "alle Tage" : nl === 1 ? "ihn" : "sie"} der Preis, den MensaMax beim Klick zeigt, auch wenn er höher oder unbekannt ist. Abweichungen stehen danach im Ergebnis.`));
     if (!nl && (a || b)) hinweise.append(guthabenVorschau((b || a).kinder, a?.v, b?.v));
     if (a) hinweise.append(...vorschauHinweise(a.v, a.trotz, "abbestellen", a.kinder));
     if (b?.v) hinweise.append(...vorschauHinweise(b.v, [], "bestellen", b.kinder, a?.v));
@@ -1339,7 +1346,7 @@ function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitraum = nul
     else if (a) ok.textContent = `${na} Essen ${verb} (${saldoText(saldo(a.v))})`;
     else if (b) ok.textContent = `${nb} Essen bestellen (${b.v.ohne_preis ? "Betrag offen" : euro(b.v.summe_cent)})`;
     else ok.textContent = "Keine Tage gewählt";
-    ok.title = nl ? "Ungelesene Tage werden zuerst bei MensaMax geprüft." : a && b
+    ok.title = nl ? "LunchLoop liest jede Woche bei MensaMax und bestellt gleich alles, was angeboten wird." : a && b
       ? "Zuerst abbestellen, danach bestellen. LunchLoop prüft das Ergebnis bei MensaMax."
       : "LunchLoop sendet nur die angehakten Aktionen und prüft das Ergebnis bei MensaMax.";
     ok.onclick = () => {
@@ -1473,6 +1480,7 @@ async function abrufen(alle = false) {
   if (zustand.laedt) return;  // der Zeitraum wechselt gerade: gelesen wird erst, wenn der angezeigte Zeitraum feststeht
   if (zustand.abrufLokal) return;  // dieses Fenster startet oder liest schon: nie ein zweiter Start
   zustand.abrufLokal = true;  // gilt ab hier, auch vor der Antwort auf den Start: eine Statusabfrage dazwischen gibt die Knöpfe nicht frei
+  zustand.abrufAbgelehnt = null;  // ein neuer Start ersetzt den Grund einer früheren Ablehnung
   sperren(true);
   const grenze = zustand.status && zustand.status.abrufbar_bis;  // letzter abrufbarer Montag
   const heute = montagVon(heuteIso());
@@ -1488,13 +1496,14 @@ async function abrufen(alle = false) {
   }
   // Der kurze Abruf liest nur den sichtbaren Zeitraum und braucht dort eine abrufbare Woche; der Übersichtsknopf liest das ganze Fenster und hängt nicht an der Tabellenwoche.
   const leer = wochen < 1 || (!alle && (sichtbarBis < heute || (grenze && sichtbarVon > isoPlus(grenze, 6))));
-  if (leer) { zustand.abrufLokal = false; sperren(false); $("#abrufstand").textContent = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
+  if (leer) { zustand.abrufLokal = false; sperren(false); zustand.abrufAbgelehnt = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; $("#abrufstand").textContent = zustand.abrufAbgelehnt; return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
   const teil = alle && wochen < zustand.wochen;
   zustand.abrufTeil = teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : "";  // bleibt nach dem Neuaufbau der Ansicht sichtbar
   const r = await api("POST", "abruf", {datum, wochen});
   const zeigen = (text) => { const e = $("#abrufstand"); if (e) e.textContent = text; };  // die Ansicht kann inzwischen gewechselt haben
   if (!r.ok) {
     zustand.abrufLokal = false;  // abgelehnter Start: die Sperre richtet sich wieder nach dem Stand des Dienstes
+    zustand.abrufAbgelehnt = r.daten.fehler;  // bleibt bis zum nächsten Start sichtbar, auch nach Statusabfragen
     zeigen(r.daten.fehler); sperren(false);
     // Ein abgelehnter Start kann den Abrufstand entwertet haben: Zeilen sofort neu lesen.
     if (!await statusLaden()) { zeilenUnbekannt(); return; }  // ohne gültigen Status keine alten Zeilen stehen lassen
@@ -1582,15 +1591,16 @@ async function vorschauLaden(aktion, {leerOk = false, lesenOk = false, nur = nul
 }
 
 /* --- Ungelesene Tage direkt bestellen ------------------------------------------------------------------------------ */
-/* Die Vorschau mit ungelesenen Tagen: Für sie steht noch kein Preis fest. Mit der Bestätigung liest der Dienst zuerst die betroffenen Wochen und bestellt danach
-   nur, was MensaMax dann als offen zeigt (lesenDannBestellen, Regeln im gemeinsamen Bestellkern: ablauf.nach_dem_lesen). */
+/* Die Vorschau mit ungelesenen Tagen: Für sie steht noch kein Preis fest. Mit der Bestätigung liest der Dienst je Woche die Seite und bestellt gleich alles, was
+   MensaMax anbietet, zum Preis, den MensaMax dabei zeigt (Entscheidung vom 21.12.2026, lesenDannBestellen; gemeinsamer Bestellkern: vorschau.durchgang_vorschau).
+   Abweichende oder unbekannte Preise stehen danach im Ergebnis. */
 function lesenTabelle(lesen) {
   const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
   return el("table", {klasse: "vorschau-tabelle", id: "lesen-tabelle"}, el("thead", {}, el("tr", {}, el("th", {scope: "col"}, "Kind"), el("th", {scope: "col"}, "Tag"), el("th", {scope: "col"}, "Aktion"), el("th", {scope: "col", klasse: "v-preis"}, "Preis"))),
     el("tbody", {}, lesen.map((t) => el("tr", {"data-tag": t.kind + "|" + t.datum, "data-lesen": t.kind + "|" + t.datum},
       el("td", {klasse: "v-kind"}, el("strong", {}, namen[t.kind] || t.kind)), el("td", {klasse: "v-tag"}, datumKurz(t.datum)),
-      el("td", {klasse: "v-aktion"}, "Lesen und bestellen", el("span", {klasse: "muted small"}, "wird gelesen, bestellt nur wenn offen")),
-      el("td", {klasse: "v-preis"}, "Preis nach dem Lesen")))));
+      el("td", {klasse: "v-aktion"}, "Lesen und bestellen", el("span", {klasse: "muted small"}, "bestellt, wenn MensaMax den Tag anbietet")),
+      el("td", {klasse: "v-preis"}, "Preis laut MensaMax")))));
 }
 
 /* Der nachgeladene Stand eines Tages außerhalb des geladenen Fensters (zustand.preise) in der Form eines Tages der Übersicht. */
@@ -1599,10 +1609,13 @@ function tagAusMerkung(schluessel) {
   return p && p.status !== "unbekannt" ? {status: p.status, frist_bestellen_vorbei: p.frist, keine_ausgabe: p.keine_ausgabe} : null;
 }
 
-/* Warum ein gelesener Tag nicht bestellt wurde: der Grund aus der Vorschau des Dienstes, sonst der Stand nach dem Lesen. */
-function lesenGrund(t, neu) {
-  const zeile = neu && neu.v ? neu.v.kinder.find((k) => k.kind === t.kind)?.tage.find((d) => d.datum === t.datum) : null;
-  if (zeile && zeile.text) return zeile.text;
+/* Warum ein ungelesener Tag nicht bestellt wurde, wenn das Ergebnis keinen Grund nennt: der Stand nach dem Durchgang. */
+/* Grund eines nicht gesendeten Tages im Ergebnis des Durchgangs: „schon bestellt“ ausdrücklich ohne Senden. */
+function uebersprungenText(grund) {
+  return grund === "schon bestellt" ? "Schon bestellt – nichts gesendet" : grund;
+}
+
+function lesenGrund(t) {
   const tag = tagZu(t.kind + "|" + t.datum) || tagAusMerkung(t.kind + "|" + t.datum);  // außerhalb des geladenen Fensters gilt der nachgeladene Stand
   if (!tag) return "MensaMax zeigt den Tag nicht";
   if (tag.status === "bestellt") return "schon bestellt";
@@ -1653,16 +1666,14 @@ function abbruchHinweis(...teile) {
     + (unklar ? " Tage unter „Unklar“ wurden schon gesendet: bitte in MensaMax prüfen und nicht erneut bestellen." : "");
 }
 
-/* Fragt während eines Auftrags den Stand ab: erst das Lesen (Woche x von y), danach die gesendeten Tage. Rückgabe: Funktion zum Beenden. */
+/* Fragt während eines Auftrags den Stand der Tage ab (x von y bearbeitet). Rückgabe: Funktion zum Beenden. */
 function lesenFortschritt(id, melden, knopf) {
   let fertig = false, timer;
   async function nachsehen() {
     try {
       const r = await api("GET", "fortschritt/" + encodeURIComponent(id));
       if (fertig || !r.ok) return;
-      const f = r.daten.lesen;
-      if (f) { if (f.wochen) melden(`MensaMax wird gelesen … (Woche ${f.woche_nr} von ${f.wochen})`, false); }
-      else if (r.daten.gesamt) { knopf.textContent = r.daten.bearbeitet === r.daten.gesamt ? "Ergebnis wird geprüft …" : `${r.daten.bearbeitet} von ${r.daten.gesamt} bearbeitet …`; melden("MensaMax wurde gelesen. Es wird bestellt …", false); }
+      if (r.daten.gesamt) knopf.textContent = r.daten.bearbeitet === r.daten.gesamt ? "Ergebnis wird geprüft …" : `${r.daten.bearbeitet} von ${r.daten.gesamt} bearbeitet …`;
     } catch { /* Nur die Antwort auf den Auftrag entscheidet über den Ausgang. */ }
     finally { if (!fertig && knopf.isConnected) timer = setTimeout(nachsehen, 1500); }
   }
@@ -1670,9 +1681,9 @@ function lesenFortschritt(id, melden, knopf) {
   return () => { fertig = true; clearTimeout(timer); };
 }
 
-/* Bestellen mit ungelesenen Tagen: Ein Auftrag an den Dienst. Er liest die Wochen der ungelesenen Tage, rechnet die Vorschau neu und bestellt nur, wenn die
-   bestätigten Tage unverändert sind und nur gelesene Tage hinzukommen (gemeinsamer Bestellkern, ablauf.nach_dem_lesen). Sonst sendet er nichts, und hier
-   erscheint die neue Vorschau zur Bestätigung. „Bestellung abbrechen“ stoppt das Lesen (nichts gesendet) oder die weiteren Klicks; Schließen des Fensters bricht
+/* Bestellen mit ungelesenen Tagen in einem Durchgang (Entscheidung vom 21.12.2026: „Bestelle alles, was geht. Preisabweichungen etc. sind akzeptabel, weise nur
+   danach darauf hin“): Ein Auftrag an den Dienst. Er liest je Woche die Seite und klickt gleich jeden gewählten Tag, den MensaMax anbietet; das Ergebnis nennt
+   abweichende oder unbekannte Preise. „Bestellung abbrechen“ stoppt die weiteren Klicks (vor dem ersten Klick wird nichts gesendet); Schließen des Fensters bricht
    nichts ab, das Ergebnis kommt dann als Hinweis. */
 async function lesenDannBestellen(erst, knopf, status) {
   const marke = zustand.dialogNr;
@@ -1680,8 +1691,8 @@ async function lesenDannBestellen(erst, knopf, status) {
   const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
   const melden = (text, schlecht = true) => { if (!status.isConnected) return; status.hidden = false; status.className = "meldung" + (schlecht ? " schlecht" : ""); status.textContent = text; status.scrollIntoView({block: "nearest"}); };
   status.closest(".v-liste").querySelectorAll("input").forEach((b) => b.disabled = true);
-  knopf.disabled = true; knopf.textContent = "MensaMax wird gelesen …";
-  melden("MensaMax wird gelesen …", false);
+  knopf.disabled = true; knopf.textContent = "Wird bestellt …";
+  melden("MensaMax wird je Woche gelesen und gleich bestellt …", false);
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const ctx = {marke, id};
   const zurueck = abbruchAnbieten(knopf, id);
@@ -1703,14 +1714,22 @@ async function lesenDannBestellen(erst, knopf, status) {
       const e = r.daten, lesenSchluessel = new Set(erst.lesen.map((t) => t.kind + "|" + t.datum));
       const bearbeitet = new Set(["gebucht", "nicht_gebucht", "unklar", "stand_unbekannt"].flatMap((l) => (e[l] || []).map((z) => z.kind + "|" + z.datum)));
       const grund = Object.fromEntries((e.uebersprungen || []).map((z) => [z.kind + "|" + z.datum, z.grund]));
-      const nicht = erst.lesen.filter((t) => !bearbeitet.has(t.kind + "|" + t.datum))
-        .map((t) => ({name: namen[t.kind] || t.kind, datum: t.datum, grund: grund[t.kind + "|" + t.datum] || lesenGrund(t, null)}));
+      // Jeder gewählte Tag ohne Ausgang steht mit Grund unter „Nicht bestellt“, auch ein sicherer Tag, den MensaMax inzwischen schon
+      // bestellt zeigt (Review PR #39): Er verschwindet nie aus dem Ergebnis.
+      const ohneAusgang = [...erst.gewaehlt, ...erst.lesen].filter((t, i, alle) => !bearbeitet.has(t.kind + "|" + t.datum)
+        && alle.findIndex((u) => u.kind === t.kind && u.datum === t.datum) === i);
+      const nichtSchluessel = new Set(ohneAusgang.map((t) => t.kind + "|" + t.datum));
+      const nicht = ohneAusgang.map((t) => {
+        const schluessel = t.kind + "|" + t.datum;
+        return {name: namen[t.kind] || t.kind, datum: t.datum,
+                grund: uebersprungenText(grund[schluessel] || (lesenSchluessel.has(schluessel) ? lesenGrund(t) : "Nicht gesendet"))};
+      });
       const liste = () => ergebnisListe("Nicht bestellt", nicht, "");
-      const ohneGelesene = {...e, uebersprungen: (e.uebersprungen || []).filter((z) => !lesenSchluessel.has(z.kind + "|" + z.datum))};  // stehen unter „Nicht bestellt“
+      const ohneGelesene = {...e, uebersprungen: (e.uebersprungen || []).filter((z) => !nichtSchluessel.has(z.kind + "|" + z.datum))};  // stehen unter „Nicht bestellt“
       auswahlAbziehen([...erst.gewaehlt, ...erst.lesen]);
       if (!bearbeitet.size) {
-        ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Nach dem Lesen ist kein Tag zu bestellen. Es wurde nichts gesendet."), liste(),
-          el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Nach dem Lesen wurde nichts bestellt. ");
+        ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Es wurde nichts gesendet. Den Grund je Tag nennt die Liste."), liste(),
+          el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Es wurde nichts bestellt. ");
       } else {
         ergebnisAnzeigen(ctx, () => ergebnisZeigen(ohneGelesene, null, e.abgebrochen ? abbruchHinweis(e) : null, [liste()]));
       }
@@ -1726,27 +1745,6 @@ async function lesenDannBestellen(erst, knopf, status) {
     // Ist das Fenster inzwischen zu (Schließen bricht nichts ab), erscheint jede Antwort als Hinweis: nie ohne Abschlussmeldung (Review PR #38, Codex Runde 4).
     const nichtsGesendet = (text) => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht"}, text),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
-    if (r.status === 409 && r.daten.neu_bestaetigen) {
-      // Etwas weicht von der ersten Vorschau ab (Preis, Tag, fehlender Preis, Seitenpause): erst die neue Vorschau mit den Preisen bestätigen lassen.
-      const nur = new Set([...erst.tage, ...erst.lesen].map((t) => t.kind + "|" + t.datum));
-      const neueVorschau = async () => {
-        const marke = zustand.dialogNr, offen = $("#fenster").open;
-        const neu = await vorschauLaden("bestellen", {leerOk: true, lesenOk: true, nur});
-        if (!neu || zustand.dialogNr !== marke || (offen && !$("#fenster").open)) return;
-        if (neu.leer) {
-          fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Nach dem Lesen ist kein Tag zu bestellen. Es wurde nichts gesendet."),
-            el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen"));
-          quittieren(id);
-          return true;
-        }
-        vorschauFenster(null, neu, el("p", {klasse: "meldung", id: "lesen-geaendert"}, r.daten.fehler));
-        quittieren(id);
-        return true;
-      };
-      if (verfallen()) ergebnisAnzeigen(ctx, neueVorschau, "Eine Bestellung wurde nicht gesendet: Bitte die neue Vorschau prüfen und bestätigen. ");
-      else await neueVorschau();
-      return;
-    }
     if (r.status === 409 && r.daten.verworfen) {
       for (const kind of r.daten.verworfen) auswahlVerwerfen(kind);
       if (!verfallen()) { fensterOeffnen("Auswahl verworfen", el("p", {}, r.daten.fehler)); quittieren(id); }
@@ -1756,12 +1754,7 @@ async function lesenDannBestellen(erst, knopf, status) {
     }
     if (r.status >= 400 && r.status < 500) {  // sicher nichts gesendet; die Auswahl bleibt
       if (verfallen()) { ergebnisAnzeigen(ctx, () => nichtsGesendet(r.daten.fehler), "Eine Bestellung wurde nicht gesendet. "); return; }
-      if (r.daten.gelesen) {  // gelesen, aber nicht bestellt: neu starten
-        if (status.isConnected) { melden(r.daten.fehler); quittieren(id); }
-        knopf.textContent = "Nichts gesendet";
-        return;
-      }
-      vorschauFenster(null, erst, el("p", {klasse: "meldung schlecht"}, r.daten.fehler));  // nichts gelesen (etwa ein Abruf läuft): dieselbe Vorschau erneut anbieten
+      vorschauFenster(null, erst, el("p", {klasse: "meldung schlecht"}, r.daten.fehler));  // nichts gesendet (etwa ein Abruf läuft): dieselbe Vorschau erneut anbieten
       quittieren(id);
       return;
     }
@@ -2100,13 +2093,34 @@ function ergebnisInhalt(e) {
     ergebnisListe(ab ? "Abbestellung nicht bestätigt – bitte in MensaMax prüfen" : "Nicht gebucht", e.nicht_gebucht, "schlecht"),
     ergebnisListe("Unklar – bitte in MensaMax prüfen", e.unklar, ""),
     ergebnisListe("Übersprungen (nichts gesendet)", e.uebersprungen, ""),
-    el("p", {}, "Summe: " + (e.ohne_preis ? "Betrag offen" : ab ? saldoText(e.summe_cent) : euro(e.summe_cent)))];
+    el("p", {}, "Summe: " + (e.ohne_preis ? summeOffen(e, ab) : ab ? saldoText(e.summe_cent) : euro(e.summe_cent)))];
+}
+
+/* Summe mit unbekannten Preisen: der bekannte Teil bleibt sichtbar (Review PR #39), der Rest ist offen. */
+function summeOffen(e, ab) {
+  if (ab || !e.summe_cent) return "Betrag offen";
+  return `${euro(e.summe_cent)} bekannt, ${e.ohne_preis === 1 ? "1 Preis" : e.ohne_preis + " Preise"} offen`;
 }
 
 /* Mit zweitem Ergebnis (Abbestellen und Bestellen in einem Zug): je ein Abschnitt, erst das Abbestellen. */
-function ergebnisZeigen(e, zweiter = null, hinweis = null, zusatz = []) {
+/* Ergebnis eines Durchgangs mit ungelesenen Tagen (Preis laut MensaMax): Jeder bestätigte Tag nennt seinen Preis, ein abweichender
+   oder unbekannter steht im Hinweis des Tages, dazu ein Hinweis oben. Gilt für die direkte Antwort, „Meldungen“ → „Ansehen“ und das
+   Nachlesen gleichermaßen (Review PR #39). */
+function durchgangPreise(e) {
+  const abweichend = (e.gebucht || []).filter((g) => g.grund).length;
+  const oben = abweichend ? el("p", {klasse: "meldung", id: "preis-hinweis"}, `Hinweis: Bei ${abweichend} Essen weicht der Preis von der Vorschau ab oder war in MensaMax nicht erkennbar. Bestellt ist trotzdem; die Preise stehen unten.`) : null;
+  const gebucht = (e.gebucht || []).map((g) => ({...g, grund: g.grund || (g.preis_cent != null ? euro(g.preis_cent) : "Preis unbekannt")}));
+  return [{...e, gebucht}, oben];
+}
+
+function ergebnisZeigen(e, zweiter = null, hinweis = null, zusatz = [], oben = null) {
+  if (!zweiter && e && e.durchgang) {
+    const [mitPreisen, preisHinweis] = durchgangPreise(e);
+    e = mitPreisen;
+    oben = oben || preisHinweis;
+  }
   const schliessen = el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen");
-  if (!zweiter) { fensterOeffnen("Ergebnis", hinweis ? el("p", {klasse: "meldung schlecht", id: "ergebnis-stopp"}, hinweis) : null, ...ergebnisInhalt(e), ...zusatz, schliessen); return; }
+  if (!zweiter) { fensterOeffnen("Ergebnis", hinweis ? el("p", {klasse: "meldung schlecht", id: "ergebnis-stopp"}, hinweis) : null, oben, ...ergebnisInhalt(e), ...zusatz, schliessen); return; }
   const konten = new Map();
   for (const [teil, faktor] of [[e, 1], [zweiter, -1]]) {
     for (const tag of teil.gebucht) {

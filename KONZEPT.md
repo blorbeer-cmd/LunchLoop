@@ -60,8 +60,10 @@ Daraus folgen diese Grenzen:
   Danach liest die App neu und bestätigt jeden Tag einzeln. Abruf und Automatik lesen bis zu
   zwölf Wochen nach der laufenden Woche; Tage, die MensaMax noch nicht zeigt, bleiben „Stand unbekannt“
   und nicht bestellbar, nie werden sie geraten oder bestellt. Tage, die MensaMax zeigt, die LunchLoop aber noch nicht gelesen hat,
-  lassen sich direkt bestellen: Beim Bestätigen liest die App zuerst genau diese Wochen und bestellt nur, was MensaMax dann als offen
-  zeigt; weicht etwas von der Vorschau ab, kommt zuerst eine neue Vorschau mit den Preisen.
+  lassen sich direkt bestellen: Beim Bestätigen liest die App je Woche die Seite und bestellt gleich jeden gewählten Tag, den MensaMax
+  offen anbietet (ein Durchgang, Entscheidung des Nutzers vom 21.12.2026: „Bestelle alles, was geht“). Das gilt im selben Auftrag auch
+  für die schon bekannten Tage: Sie werden zum Preis bestellt, den MensaMax beim Klick zeigt, auch wenn er von der Vorschau abweicht.
+  Eine neue Vorschau gibt es dann nicht; das Ergebnis nennt jede Abweichung und jeden unbekannten Preis erst danach.
 - **Automatik:** Einmal pro Woche die Woche in X Wochen bestellen (1 bis 12), je Kind feste
   Wochentage, Preisgrenze je Essen, Ausnahmetage wie Urlaub. Standardmäßig aus.
 - **Meldungen:** Windows-Benachrichtigung nach jeder Automatik, bei Fehlern, bei geänderter
@@ -129,7 +131,7 @@ Eine Prüfung in der CI (`scripts/homebase_vergleich.py`, Ablauf „Vergleich mi
 homebase `main` und meldet Abweichungen: bei PRs als Warnung, wöchentlich und auf Knopfdruck als Fehler. Nach der geplanten Umstellung bezieht Homebase eine gezielt freigegebene Version aus LunchLoop.
 
 **Stand Paket 2 (gemeinsamer Bestellkern):** Die Kerndateien liegen in `lunchloop/bestellkern/` mit Version und Änderungsliste;
-gemeinsame Tests in `tests/kern/`. Ungelesene Tage (erst lesen, dann bestellen) und die kombinierte Aktion (erst abbestellen, dann
+gemeinsame Tests in `tests/kern/`. Ungelesene Tage (seit Kern 1.1.0 in einem Durchgang: je Woche lesen und gleich bestellen, Preisabweichungen werden danach gemeldet) und die kombinierte Aktion (erst abbestellen, dann
 bestellen) entscheidet der Dienst nach den Regeln in `bestellkern/ablauf.py`; die Oberfläche löst sie nur aus. Plan, Schnittstellen und
 Abweichungen: [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitte 5 und 5.7.
 
