@@ -914,6 +914,37 @@ class Beides(DienstBasis):
         self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen")])
         self.assertEqual(self.anbieter.bestellt, set())
 
+    def test_abbruch_ueber_die_zweite_pruefung_sperrt_den_bestellteil_ebenso(self):
+        # Review PR #38 (Runde 7): Der Abbruch trifft den Auftrag erst bei der zweiten Prüfung (unter der Schreibsperre); auch dann ist
+        # der Bestellteil vor der Bestätigung dauerhaft gesperrt, und eine Wiederholung nach einem Speicherfehler bestellt nie.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-beides-1", "abbestellen": self.teil("abbestellen", ("anna", MONTAG)),
+                   "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
+        echt_stoppen, echt_verwerfen, pruefungen = self.dienst._stoppen, self.dienst._ungesendet_verwerfen, []
+
+        def stoppen(kennungen):  # die erste, schnelle Prüfung kommt zu früh
+            pruefungen.append(1)
+            return False if len(pruefungen) == 1 else echt_stoppen(kennungen)
+
+        def abbrechen(kind, tag):
+            with patch.object(self.dienst, "_stoppen", side_effect=stoppen):
+                self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-beides-1")[1], {"abgebrochen": True})
+            self.assertEqual(len(pruefungen), 2)
+
+        def verwerfen(kennung):
+            if kennung.endswith(ablauf.BEIDES_ENDUNG_BE):
+                raise sqlite3.OperationalError("database is locked")
+            return echt_verwerfen(kennung)
+
+        self.anbieter.beim_klick = abbrechen
+        with patch.object(self.dienst, "_ungesendet_verwerfen", side_effect=verwerfen), self.assertRaises(sqlite3.OperationalError):
+            self.dienst.beides(anfrage)
+        self.anbieter.beim_klick = None
+        status, antwort = self.dienst.beides(anfrage)
+        self.assertIsNone(antwort.get("bestellen"), antwort)
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen")])
+
     def test_zusammen_hoechstens_200_tage(self):
         def teil(aktion, kind, start, anzahl):
             tage = [{"kind": kind, "datum": (start + timedelta(days=i)).isoformat()} for i in range(anzahl)]

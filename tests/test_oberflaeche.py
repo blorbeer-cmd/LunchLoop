@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from datetime import date, timedelta
+from http import HTTPStatus
 from unittest.mock import patch
 
 from lunchloop import abruf, geheim, mensamax, server, speicher
@@ -3410,6 +3411,33 @@ class Oberflaeche(unittest.TestCase):
         self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))
         hinweis.get_by_role("button", name="Ansehen").click()
         expect(seite.locator("#fenster")).to_contain_text("Ein anderer MensaMax-Abruf läuft gerade.")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_statusabfrage_ersetzt_den_hinweis_nicht(self):
+        # Review PR #38 (Runde 7), im Durchgang: Der Dienst hält denselben Ausgang noch vor; die nächste Statusabfrage darf den Hinweis
+        # mit „Ansehen“ nicht verdoppeln oder ersetzen.
+        seite = self.ungelesene_woche()
+        gehalten = []
+        seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
+            seite.locator("#bestaetigen").click()
+        seite.wait_for_function("() => zustand.abrufLokal === true")
+        seite.evaluate("document.getElementById('fenster').close()")
+        fehler = "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten."
+        kennung = gehalten[0].request.post_data_json["anfrage_id"]
+        self.dienst.abschluss_merken(kennung, HTTPStatus.CONFLICT, {"fehler": fehler})  # wie der Dienst
+        gehalten[0].fulfill(status=409, json={"fehler": fehler})
+        hinweis = seite.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
+        seite.wait_for_function("() => !zustand.wartet.size")
+        seite.evaluate("statusLaden()")  # die Seite wartet nicht mehr auf den Auftrag; der Dienst hält ihn noch vor
+        expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
+        self.assertEqual(hinweis.locator(".banner").count(), 1)
+        hinweis.get_by_role("button", name="Ansehen").click()
+        expect(seite.locator("#fenster")).to_contain_text("Ein anderer MensaMax-Abruf läuft gerade.")
+        self.assertEqual(seite.locator("#abschluss-text").count(), 0)  # der eigene Hinweis dieser Seite, nicht der allgemeine
         self.assertEqual(self.anbieter.gesendet, [])
 
     def test_bestellung_abbrechen_vor_dem_ersten_klick_sendet_nichts(self):
