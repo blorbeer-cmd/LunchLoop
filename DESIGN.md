@@ -5,6 +5,9 @@ Für alle gilt der Design-Mindeststandard aus `GEMEINSAME_REGELN.md`, Abschnitt 
 
 ## Gestaltungswerte (`lunchloop/static/app.css`)
 
+Hier stehen die Werte und der Rahmen der App. Die Regeln der Bestellansicht und der gemeinsamen Bausteine (Karten, Knöpfe, Status, Fenster) stehen in
+`lunchloop/static/bestellung/bestellung.css`; sie benutzen nur diese Werte und gelten auch für homebase (`README.md` in dem Ordner).
+
 - **Farben** als benannte Werte mit hell und dunkel (`light-dark`), folgen der Systemeinstellung: `--paper`, `--sheet`, `--ink`, `--muted-ink`, `--edge`,
   `--field-edge`, `--plum` (Hauptfarbe, Knöpfe, Fokus), Zustandsfarben `--mint`/`--pine` (gut), `--sky`/`--sky-ink` (zweite Kinderfarbe), `--sq-rand` (Rand der Quadrate in der Übersicht), `--apricot`/`--alert` (Achtung), `--rose`/`--berry` (Fehler).
 - **Schrift:** Systemschrift (`Segoe UI`), Größen `--text-s` 0,8125 rem, `--text-m` 1 rem, `--text-l` 1,125 rem, `--text-xl` 1,5 rem.
