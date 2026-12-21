@@ -33,7 +33,7 @@ bei jedem PR aus.
   `AENDERUNGEN.md`, Version in `VERSION`): `mensamax.py` (Anmelden, Wochen lesen, Klick je Tag), `buchungen.py` (Aktionsprotokoll),
   `vorschau.py` (Vorschau, Fristtexte, Plan-Haken), `ablauf.py` (Prüfung bestätigter Bestellungen), `automatik.py` (Regeln der
   Wochenbestellung), `abruf.py` (Lesen und Speichern), `seitencheck.py`, `bestandsvergleich.py`, `regeln.py`, `konto.py`, `sim.py`
-  (Simulator); Verträge zur App in `app.py` (Texte), `anbieter.py` (Mensahaus, Menüs) und `schnittstellen.py` (Speicher,
+  (Simulator), `steuerung.py` (Steuerung der Aufträge, von `Dienst` und homebase geerbt, Paket 3); Verträge zur App in `app.py` (Texte), `anbieter.py` (Mensahaus, Menüs) und `schnittstellen.py` (Speicher,
   Anmeldespeicher). Der Kern importiert nichts aus der App. Die alten Pfade (`lunchloop/mensamax.py`, `buchen.py`, `ansicht.py`,
   `mensamax_sim.py` …) sind Weiterleitungen auf dieselben Module und entfallen in Paket 6.
 - `lunchloop/`: App: `geheim.py` (Windows-Anmeldespeicher), `speicher.py` (SQLite), `einstellungen.py` (Anbieter und Menü).

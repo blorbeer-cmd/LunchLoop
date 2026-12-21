@@ -1,4 +1,13 @@
-# Aktueller Auftrag: Gemeinsamen Bestellkern bündeln (Arbeitspaket 2)
+# Aktueller Auftrag: Steuerung in den Kern für homebase (Arbeitspaket 3)
+
+**21.12.2026** · Drittes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md): homebase
+übernimmt den Kern (homebase-PR aus demselben Auftrag). Damit die Steuerung der Aufträge (laufende Aufträge, Sperren, Durchgang,
+kombinierte Aktion, Abbruch) nicht in homebase doppelt entsteht, kommt sie aus `lunchloop/dienst.py` als `steuerung.Bestellsteuerung`
+in den Kern (Kern 1.2.0), mit Schalter für Apps ohne Menüwahl und Plan-Haken mit „prüfen“. Das Verhalten von LunchLoop bleibt gleich.
+Stand nach Paket 3 in [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5.8 (wortgleich in homebase). Nur
+Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Gemeinsamen Bestellkern bündeln (Arbeitspaket 2), erledigt (PR #38, #39)
 
 **20.12.2026** · Zweites der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md), Plan in
 [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Abschnitt 5: Die gemeinsamen Funktionen kommen in den Ordner
