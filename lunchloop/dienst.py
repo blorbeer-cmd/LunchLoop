@@ -811,7 +811,10 @@ class Dienst:
         # übereinstimmen, auch ein fehlendes Menü (Standardmenü) gegenüber einem bestätigten anderen. Sonst wird nichts gesendet.
         sichere = set(sicher)
         gewaehlte_menues = {(k, d.isoformat()): m for (k, d), m in menues.items() if (k, d) in sichere}
-        if set(bestaetigte_tage) != {(k, d.isoformat()) for k, d in sicher} or gewaehlte_menues != menues_bestaetigt:
+        # Auch die Einzelpreise gehören genau zu den bestätigten Tagen (Review PR #39): ein Preis für einen anderen Kind-Tag hieße sonst
+        # „ungelesen“ und ließe eine Abweichung ohne Hinweis durch.
+        if (set(bestaetigte_tage) != {(k, d.isoformat()) for k, d in sicher} or set(preise) != set(bestaetigte_tage)
+                or gewaehlte_menues != menues_bestaetigt):
             return fehler(HTTPStatus.BAD_REQUEST, "Die Bestätigung passt nicht zur Auswahl. Bitte die Vorschau neu anzeigen.")
         alle = list(dict.fromkeys(sicher + lesen))
         try:

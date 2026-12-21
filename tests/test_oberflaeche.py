@@ -3291,6 +3291,20 @@ class Oberflaeche(unittest.TestCase):
         self.assertNotIn("MensaMax zeigt den Tag nicht", seite.locator("#fenster").inner_text())
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_ergebnis_nennt_den_preis_je_tag_und_die_bekannte_summe(self):
+        # Review PR #39: Bei einem bekannten und einem unbekannten Preis bleiben Einzelpreis und bekannter Betrag sichtbar.
+        self.anbieter.preise[MONTAG + timedelta(days=8)] = None
+        seite = self.ungelesene_woche()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator('[id="w-anna|2026-12-15"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        fenster = seite.locator("#fenster")
+        expect(fenster).to_contain_text("14. Dezember: 3,80 €")
+        expect(fenster).to_contain_text("15. Dezember: Bestellt, der Preis war in MensaMax nicht erkennbar")
+        expect(fenster).to_contain_text("Summe: 3,80 € bekannt, 1 Preis offen")
+
     def test_tage_hinter_der_grenze_von_mensamax_heissen_noch_nicht_bestellbar_nicht_unbekannt(self):
         seite = self.ungelesene_woche()
         seite.evaluate("async () => { zustand.status.abrufbar_bis = '2026-12-07'; await neuLaden(); }")  # MensaMax zeigt die Woche ab 14.12. noch nicht
