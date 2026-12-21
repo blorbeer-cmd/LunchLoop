@@ -118,8 +118,9 @@ class Vergleich(unittest.TestCase):
         gefunden, schlecht = vergleich.vermerke(vergleich.WURZEL)
         self.assertEqual(schlecht, [])
         kern = {str(d) for d in gefunden}
-        for pflicht in ("lunchloop/mensamax.py", "lunchloop/buchen.py", "lunchloop/automatik.py", "lunchloop/mensamax_sim.py",
-                        "lunchloop/geheim.py", "lunchloop/regeln.py", "lunchloop/ansicht.py", "lunchloop/speicher.py"):
+        for pflicht in ("lunchloop/bestellkern/mensamax.py", "lunchloop/bestellkern/buchungen.py", "lunchloop/bestellkern/automatik.py",
+                        "lunchloop/bestellkern/sim.py", "lunchloop/geheim.py", "lunchloop/bestellkern/regeln.py",
+                        "lunchloop/bestellkern/vorschau.py", "lunchloop/speicher.py", "lunchloop/bestellkern/seitencheck.py"):
             self.assertIn(pflicht, kern)  # vermerke() liefert auch unter Windows Pfade mit /
 
 

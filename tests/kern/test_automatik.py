@@ -5,7 +5,8 @@
 import unittest
 from datetime import date, datetime, timedelta
 
-from lunchloop import ansicht, automatik, mensamax, regeln
+from .app import automatik, mensamax, regeln
+from .app import vorschau as ansicht
 
 from .hilfen import JETZT, speicher_mit_zwei_kindern
 

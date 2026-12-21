@@ -8,13 +8,14 @@ import threading
 import time
 import unittest
 from datetime import date, timedelta
+from http import HTTPStatus
 from unittest.mock import patch
 
 from lunchloop import abruf, geheim, mensamax, server, speicher
 from lunchloop.dienst import Dienst
 
-from .hilfen import JETZT, browser_starten, expect, sync_playwright
-from .test_buchen import Anbieter, MONTAG
+from .kern.hilfen import JETZT, browser_starten, expect, sync_playwright
+from .kern.test_buchen import Anbieter, MONTAG
 
 BREITEN = {"handy": {"width": 375, "height": 760}, "pc": {"width": 1280, "height": 800}}
 
@@ -1578,7 +1579,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertLess(fenster.locator("#vorschau-abbestellen").bounding_box()["y"], fenster.locator("#vorschau-bestellen").bounding_box()["y"])  # erst abbestellen
         self.assertEqual(fenster.locator(".vorschau-tabelle").count(), 2)
         self.assertEqual(self.anbieter.gesendet, [])  # die Vorschau sendet nichts
-        with seite.expect_request(lambda a: a.url.endswith("/api/bestellen")):
+        with seite.expect_request(lambda a: a.url.endswith("/api/bestellen/beides")):  # ein Auftrag, die Reihenfolge prüft der Dienst
             fenster.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
         fenster.get_by_role("heading", name="Ergebnis").wait_for()
         expect(fenster.locator("h3").nth(0)).to_have_text("Abbestellen")
@@ -1598,18 +1599,18 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         anfragen = []
-        def abfangen(route):
-            anfragen.append(route.request.post_data_json["aktion"])
+        def abfangen(route):  # der Dienst lehnt den ganzen Auftrag ab (etwa veraltete Vorschau des Abbestellens)
+            anfragen.append(route.request.post_data_json)
             route.fulfill(status=409, content_type="application/json", body='{"fehler": "Die Vorschau ist veraltet."}')
-        seite.route("**/api/bestellen", abfangen)
+        seite.route("**/api/bestellen/beides", abfangen)
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
         self.aktion_waehlen(seite, "beides")
         seite.locator("#aktion").click()
         seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
         seite.get_by_text("Die Vorschau ist veraltet.").wait_for()
-        seite.wait_for_timeout(300)  # kein zweiter Auftrag folgt (es gibt kein Ereignis, auf das zu warten wäre)
-        self.assertEqual(anfragen, ["abbestellen"])
+        self.assertEqual(len(anfragen), 1)
+        self.assertEqual((anfragen[0]["abbestellen"]["aktion"], anfragen[0]["bestellen"]["aktion"]), ("abbestellen", "bestellen"))
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertEqual(seite.evaluate("[...zustand.auswahl].sort()"), ["anna|2026-12-07", "ben|2026-12-07"])  # nichts ist verbraucht
 
@@ -1617,12 +1618,7 @@ class Oberflaeche(unittest.TestCase):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
         seite = self.seite("pc")
-        anfragen = []
-        def abfangen(route):  # eine reguläre Antwort des Dienstes, aber ohne lesbare Bestätigung
-            anfragen.append(route.request.post_data_json["aktion"])
-            route.fulfill(status=201, content_type="application/json", body=json.dumps({"aktion": "abbestellen", "simulation": False, "gebucht": [], "nicht_gebucht": [],
-                "unklar": [{"kind": "anna", "name": "Anna", "datum": "2026-12-07", "grund": "Keine lesbare Bestätigung"}], "uebersprungen": [], "summe_cent": 0}))
-        seite.route("**/api/bestellen", abfangen)
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}  # nach dem Abbestellklick ist die Woche nicht lesbar: keine Bestätigung
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
         self.aktion_waehlen(seite, "beides")
@@ -1631,29 +1627,40 @@ class Oberflaeche(unittest.TestCase):
         stopp = seite.locator("#ergebnis-stopp")
         stopp.wait_for()
         self.assertIn("nicht gesendet", stopp.inner_text())
-        self.assertIn("Keine lesbare Bestätigung", seite.locator("#fenster").inner_text())
-        seite.wait_for_timeout(300)  # kein zweiter Auftrag folgt (es gibt kein Ereignis, auf das zu warten wäre)
-        self.assertEqual(anfragen, ["abbestellen"])
+        self.assertIn("Unklar", seite.locator("#fenster").inner_text())
+        self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["abbestellen"])  # das Bestellen ging nie raus
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])  # Bens Tag bleibt gewählt, bestellt wurde nichts
+
+    def test_beides_zeigt_bei_mehr_als_40_essen_den_fortschritt(self):
+        # Review PR #38 (Codex, Runde 2): auch die kombinierte Aktion zeigt den Fortschritt ihrer Teile auf dem Knopf.
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        stand = {"-ab": {"bearbeitet": 12, "gesamt": 41}, "-be": {"bearbeitet": 0, "gesamt": 0}}
+        seite.route("**/api/fortschritt/**", lambda route: route.fulfill(json=stand["-be" if route.request.url.endswith("-be") else "-ab"]))
+        seite.evaluate("() => { window.testKnopf = el('button', {}, 'Wird gesendet …'); document.body.append(testKnopf); window.testEnde = beidesFortschritt('auftrag-test-1', 41, 3, testKnopf); }")
+        expect(seite.locator("body > button").last).to_have_text("Abbestellen: 12 von 41 bearbeitet …")
+        stand["-ab"] = {"bearbeitet": 41, "gesamt": 41}
+        expect(seite.locator("body > button").last).to_have_text("Abbestellen: Ergebnis wird geprüft …")
+        stand["-be"] = {"bearbeitet": 1, "gesamt": 3}  # danach läuft der Bestellteil: sein Stand hat Vorrang
+        expect(seite.locator("body > button").last).to_have_text("Bestellen: 1 von 3 bearbeitet …")
+        seite.evaluate("testEnde()")
+        self.assertEqual(seite.evaluate("String(beidesFortschritt('auftrag-test-2', 40, 40, testKnopf))"), "() => {}")  # bis 40 Essen kein Fortschritt
 
     def test_beides_ueberschreibt_kein_inzwischen_geoeffnetes_fenster(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
         seite = self.seite("pc")
-        anfragen = []
-        def abfangen(route):
-            anfragen.append(route.request.post_data_json["aktion"])
-            if len(anfragen) == 1:  # während des Abbestellens öffnet sich ein anderes Fenster (hier stellvertretend ein Formular)
-                seite.evaluate("fensterOeffnen('Fremdes Formular', el('p', {}, 'Ungespeicherte Eingabe'))")
+        def abfangen(route):  # während des Auftrags öffnet sich ein anderes Fenster (hier stellvertretend ein Formular)
+            seite.evaluate("fensterOeffnen('Fremdes Formular', el('p', {}, 'Ungespeicherte Eingabe'))")
             route.continue_()
-        seite.route("**/api/bestellen", abfangen)
+        seite.route("**/api/bestellen/beides", abfangen)
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
         self.aktion_waehlen(seite, "beides")
         seite.locator("#aktion").click()
         seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
         seite.locator("#ergebnis-hinweis").wait_for()  # das Ergebnis erscheint nur als Hinweis „Ansehen“
-        self.assertEqual(anfragen, ["abbestellen", "bestellen"])
+        self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["abbestellen", "bestellen"])
         self.assertEqual(seite.locator("#fenster-titel").text_content(), "Fremdes Formular")
         self.assertIn("Ungespeicherte Eingabe", seite.locator("#fenster").inner_text())
         seite.get_by_role("button", name="Fenster schließen").click()  # erst danach ist der Hinweis bedienbar
@@ -1665,21 +1672,16 @@ class Oberflaeche(unittest.TestCase):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
         seite = self.seite("pc")
-        anfragen = []
-        def abfangen(route):  # HTTP 201, aber der Abbestellklick wurde ausgelassen (etwa weil die Frist nach der Planung ablief)
-            anfragen.append(route.request.post_data_json["aktion"])
-            route.fulfill(status=201, content_type="application/json", body=json.dumps({"aktion": "abbestellen", "simulation": False, "gebucht": [],
-                "nicht_gebucht": [{"kind": "anna", "name": "Anna", "datum": "2026-12-07", "grund": "Nicht gesendet."}], "unklar": [], "uebersprungen": [], "summe_cent": 0}))
-        seite.route("**/api/bestellen", abfangen)
+        self.anbieter.ablehnen = {("anna", MONTAG)}  # MensaMax führt den Abbestellklick nicht aus
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
         self.aktion_waehlen(seite, "beides")
         seite.locator("#aktion").click()
         seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
         seite.locator("#ergebnis-stopp").wait_for()
-        seite.wait_for_timeout(300)  # kein zweiter Auftrag folgt (es gibt kein Ereignis, auf das zu warten wäre)
-        self.assertEqual(anfragen, ["abbestellen"])
-        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertNotIn("bestellen", [a for _, _, a in self.anbieter.gesendet])
+        self.assertNotIn(("ben", MONTAG), self.anbieter.bestellt)
+        self.assertIn("ben|2026-12-07", seite.evaluate("[...zustand.auswahl]"))
 
     def test_menue_des_pfeils_oeffnet_mit_enter_und_leertaste_im_menue(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
@@ -1802,16 +1804,37 @@ class Oberflaeche(unittest.TestCase):
         self.assertIn(("ben", MONTAG), self.anbieter.bestellt)
         self.assertNotIn(("anna", MONTAG), self.anbieter.bestellt)
 
-    def test_beides_nennt_nach_verlorener_antwort_des_abbestellens_dass_das_bestellen_ungesendet_blieb(self):
+    def test_beides_liest_nach_verlorener_antwort_beide_teile_nach(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
         seite = self.seite("pc")
-        aktionen = []
+        anfragen = []
         def antwort_geht_verloren(route):
-            aktionen.append(route.request.post_data_json["aktion"])
-            route.fetch()  # der Server führt das Abbestellen aus ...
+            anfragen.append(1)
+            route.fetch()  # der Dienst führt beide Teile aus ...
             route.fulfill(status=500, body="{}", content_type="application/json")  # ... die Antwort kommt nie an
-        seite.route("**/api/bestellen", antwort_geht_verloren)
+        seite.route("**/api/bestellen/beides", antwort_geht_verloren)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for(timeout=15000)  # nachgelesen, nie neu gesendet
+        expect(seite.locator("#fenster")).to_contain_text("Abbestellung von MensaMax bestätigt")
+        expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
+        self.assertEqual(anfragen, [1])
+        self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["abbestellen", "bestellen"])
+        self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+
+    def test_beides_nennt_nach_verlorener_antwort_dass_das_bestellen_ungesendet_blieb(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        self.anbieter.ablehnen = {("anna", MONTAG)}  # das Abbestellen wird nicht bestätigt: der Dienst sendet das Bestellen nie
+        def antwort_geht_verloren(route):
+            route.fetch()
+            route.fulfill(status=500, body="{}", content_type="application/json")
+        seite.route("**/api/bestellen/beides", antwort_geht_verloren)
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
         self.aktion_waehlen(seite, "beides")
@@ -1819,34 +1842,28 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
         seite.locator("#ergebnis-stopp").wait_for(timeout=15000)  # nachgelesenes Ergebnis des Abbestellens samt Stopp
         expect(seite.locator("#ergebnis-stopp")).to_contain_text("Das Bestellen wurde nicht gesendet")
-        expect(seite.locator("#fenster")).to_contain_text("Abbestellung von MensaMax bestätigt")
-        self.assertEqual(aktionen, ["abbestellen"])  # die Bestellung ging nie raus
         self.assertNotIn(("ben", MONTAG), self.anbieter.bestellt)
+        self.assertIn("ben|2026-12-07", seite.evaluate("[...zustand.auswahl]"))
 
     def test_beides_zeigt_das_abbestellen_weiter_an_wenn_das_bestellen_scheitert(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
         seite = self.seite("pc")
-        anfragen = []
-        def abfangen(route):
-            anfragen.append(route.request.post_data_json["aktion"])
-            if len(anfragen) == 1:
-                route.continue_()
-            else:
-                route.fulfill(status=409, content_type="application/json", body='{"fehler": "Das Bestellen wurde abgelehnt."}')
-        seite.route("**/api/bestellen", abfangen)
-        seite.locator('[id="w-anna|2026-12-07"]').check()
-        seite.locator('[id="w-ben|2026-12-07"]').check()
-        self.aktion_waehlen(seite, "beides")
-        seite.locator("#aktion").click()
-        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
-        seite.get_by_text("Das Bestellen wurde abgelehnt.").wait_for()
-        self.assertEqual(anfragen, ["abbestellen", "bestellen"])
+        echt = self.dienst.bestellen
+        def bestellteil_abgelehnt(eingabe):  # das Abbestellen gelingt, das Bestellen lehnt der Dienst danach ab (etwa veraltete Vorschau)
+            if eingabe.get("aktion") == "bestellen":
+                return 409, {"fehler": "Das Bestellen wurde abgelehnt."}
+            return echt(eingabe)
+        with patch.object(self.dienst, "bestellen", bestellteil_abgelehnt):
+            seite.locator('[id="w-anna|2026-12-07"]').check()
+            seite.locator('[id="w-ben|2026-12-07"]').check()
+            self.aktion_waehlen(seite, "beides")
+            seite.locator("#aktion").click()
+            seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+            seite.locator("#ergebnis-stopp").wait_for()
+        expect(seite.locator("#ergebnis-stopp")).to_contain_text("Das Bestellen wurde abgelehnt.")
+        expect(seite.locator("#fenster")).to_contain_text("Abbestellung von MensaMax bestätigt")  # das Abbestellen bleibt sichtbar
         self.assertEqual(self.anbieter.bestellt, set())  # das Abbestellen ist geschehen
-        banner = seite.locator("#ergebnis-hinweis")
-        banner.wait_for()
-        self.assertIn("Das Abbestellen ist fertig", banner.inner_text())  # und bleibt nachlesbar, ohne die Fehlermeldung zu überdecken
-        self.assertIn("Das Bestellen wurde abgelehnt.", seite.locator("#fenster").inner_text())
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])  # nur das Abbestellen ist verbraucht
 
     def test_aktionen_sitzen_rechts_und_springen_nicht_bei_einer_auswahl(self):
@@ -3278,10 +3295,17 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         seite.locator('[data-tag="anna|2026-12-08"] .v-abwahl').uncheck()
         expect(seite.locator("#bestaetigen")).to_have_text("1 bestellen + 1 lesen und bestellen")
-        seite.route("**/api/abruf", lambda route: route.fulfill(status=429, json={"fehler": "Bitte später versuchen."})
-                    if route.request.method == "POST" else route.continue_())
+        abgelehnt = []
+        def einmal_ablehnen(route):  # der Dienst konnte nicht lesen (ein anderer Abruf läuft): nichts gelesen, nichts gesendet
+            if abgelehnt:
+                return route.continue_()
+            abgelehnt.append(route.request.post_data_json)
+            route.fulfill(status=409, json={"fehler": "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten."})
+        seite.route("**/api/bestellen", einmal_ablehnen)
         seite.locator("#bestaetigen").click()
-        expect(seite.locator("#fenster")).to_contain_text("Bitte später versuchen.")
+        expect(seite.locator("#fenster")).to_contain_text("Ein anderer MensaMax-Abruf läuft gerade.")
+        self.assertEqual(abgelehnt[0]["lesen"], [{"kind": "anna", "datum": "2026-12-14"}])
+        self.assertEqual([t["datum"] for t in abgelehnt[0]["tage"]], ["2026-12-07"])
         expect(seite.locator("#lesen-tabelle .v-abwahl")).to_be_enabled()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 2)
         seite.locator("#lesen-tabelle .v-abwahl").uncheck()
@@ -3302,46 +3326,299 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertTrue(seite.evaluate("zustand.auswahl.has('anna|2026-12-14')"))  # die Auswahl bleibt
 
-    def test_wird_das_fenster_waehrend_des_lesens_geschlossen_wird_nichts_gesendet(self):
+    def test_schliessen_des_fensters_waehrend_des_lesens_bricht_nichts_ab(self):
+        # Entscheidung des Nutzers vom 20.12.2026: Der Auftrag läuft zu Ende, das Ergebnis kommt als Hinweis.
         seite = self.ungelesene_woche()
-        gehalten, anfragen = [], []
-        def abruf_halten(route):
-            if route.request.method == "GET":
-                gehalten.append(route)
-            else:
-                route.continue_()
-        seite.route("**/api/abruf", abruf_halten)
-        seite.on("request", lambda r: anfragen.append(r.url) if r.url.endswith("/api/bestellen") else None)
+        begonnen, weiter = threading.Event(), threading.Event()
+        echt = mensamax.lesen
+        def lesen_haelt(*args, **kwargs):  # das Lesen im Dienst hängt, bis der Test es freigibt
+            begonnen.set()
+            weiter.wait(10)
+            return echt(*args, **kwargs)
+        abbrueche = []
+        seite.on("request", lambda r: abbrueche.append(r.url) if r.url.endswith("/api/bestellen/abbrechen") else None)
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
-        seite.locator("#bestaetigen").click()
+        with patch.object(mensamax, "lesen", lesen_haelt):
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(begonnen.wait(10))
+            seite.evaluate("document.getElementById('fenster').close()")  # Kreuz und Escape schließen das Fenster
+            weiter.set()
+            seite.locator("#ergebnis-hinweis").wait_for(timeout=15000)
+        self.assertEqual(abbrueche, [])
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", date(2026, 12, 14))])
+        self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # kein Fenster öffnet sich von selbst
+
+    def test_neue_bestaetigung_nach_geschlossenem_fenster_kommt_als_hinweis(self):
+        # Review PR #38 (Codex, Runde 4): Schließen bricht nichts ab; auch „bitte neu bestätigen“ darf dann nicht ohne Meldung verschwinden.
+        seite = self.ungelesene_woche()
+        gehalten = []
+        seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
+            seite.locator("#bestaetigen").click()
         seite.wait_for_function("() => zustand.abrufLokal === true")
-        self.warten_auf(seite, gehalten)  # die erste Statusabfrage des Lesens hängt
+        self.assertEqual(len(gehalten), 1)
         seite.evaluate("document.getElementById('fenster').close()")
-        for route in gehalten:
-            route.continue_()
-        seite.wait_for_function("() => zustand.abrufLokal === false")
-        seite.wait_for_timeout(1500)  # es gibt kein Ereignis für „es wird nichts gesendet“: ohne die Prüfung ginge Vorschau und Auftrag in dieser Zeit raus
-        seite.unroute("**/api/abruf")
-        self.assertEqual(anfragen, [])
+        gehalten[0].fulfill(status=409, json={"fehler": "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen.",
+                                              "neu_bestaetigen": True, "gelesen": True})
+        hinweis = seite.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
+        self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))
+        hinweis.get_by_role("button", name="Ansehen").click()
+        seite.locator("#lesen-geaendert").wait_for()
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_statusabfrage_ersetzt_den_hinweis_zur_neuen_vorschau_nicht(self):
+        # Review PR #38 (Runde 7): Der Dienst hält denselben Ausgang noch vor; die nächste Statusabfrage darf den Hinweis mit „Ansehen“ zur
+        # neuen Vorschau nicht durch den allgemeinen Text „Nichts gesendet“ ersetzen.
+        seite = self.ungelesene_woche()
+        gehalten = []
+        seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
+            seite.locator("#bestaetigen").click()
+        seite.wait_for_function("() => zustand.abrufLokal === true")
+        seite.evaluate("document.getElementById('fenster').close()")
+        fehler = "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen."
+        kennung = gehalten[0].request.post_data_json["anfrage_id"]
+        self.dienst.abschluss_merken(kennung, HTTPStatus.CONFLICT, {"fehler": fehler, "neu_bestaetigen": True})  # wie der Dienst
+        gehalten[0].fulfill(status=409, json={"fehler": fehler, "neu_bestaetigen": True, "gelesen": True})
+        hinweis = seite.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
+        seite.wait_for_function("() => !zustand.wartet.size")
+        seite.evaluate("statusLaden()")  # die Seite wartet nicht mehr auf den Auftrag; der Dienst hält ihn noch vor
+        expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
+        self.assertEqual(hinweis.locator(".banner").count(), 1)
+        with seite.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):  # erst nach dem Anzeigen
+            hinweis.get_by_role("button", name="Ansehen").click()
+        seite.locator("#lesen-geaendert").wait_for()
+        self.assertEqual(self.dienst.abschluesse(), [])
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_hinweis_zur_neuen_vorschau_bleibt_bis_sie_angezeigt_ist(self):
+        # Review PR #38 (Runde 8): „Ansehen“ lädt die neue Vorschau asynchron; wird das App-Fenster vorher geschlossen, hält der Dienst den
+        # Ausgang für das nächste Öffnen weiter vor.
+        seite = self.ungelesene_woche()
+        gehalten = []
+        seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
+            seite.locator("#bestaetigen").click()
+        seite.wait_for_function("() => zustand.abrufLokal === true")
+        seite.evaluate("document.getElementById('fenster').close()")
+        fehler = "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen."
+        kennung = gehalten[0].request.post_data_json["anfrage_id"]
+        self.dienst.abschluss_merken(kennung, HTTPStatus.CONFLICT, {"fehler": fehler, "neu_bestaetigen": True})  # wie der Dienst
+        gehalten[0].fulfill(status=409, json={"fehler": fehler, "neu_bestaetigen": True, "gelesen": True})
+        hinweis = seite.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
+        seite.wait_for_function("() => !zustand.wartet.size")
+        vorschau = []
+        seite.route("**/api/uebersicht*", lambda route: vorschau.append(route))  # die neue Vorschau lädt noch den aktuellen Stand
+        with seite.expect_request(lambda r: "/api/uebersicht" in r.url):
+            hinweis.get_by_role("button", name="Ansehen").click()
+        self.assertEqual(len(self.dienst.abschluesse()), 1)
+        seite.close()  # App-Fenster zu, bevor die Vorschau erschien
+        self.assertEqual(len(self.dienst.abschluesse()), 1)
+        neu = self.seite("pc", woche=None)
+        expect(neu.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde nicht gesendet.")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_bestellung_abbrechen_waehrend_des_lesens_sendet_nichts(self):
+        seite = self.ungelesene_woche()
+        begonnen, weiter = threading.Event(), threading.Event()
+        echt = mensamax.lesen
+        def lesen_haelt(*args, **kwargs):
+            begonnen.set()
+            weiter.wait(10)
+            return echt(*args, **kwargs)
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with patch.object(mensamax, "lesen", lesen_haelt):
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(begonnen.wait(10))
+            knopf = seite.get_by_role("button", name="Bestellung abbrechen")
+            expect(knopf).to_be_visible()
+            expect(seite.locator(".v-aktionen").get_by_role("button", name="Abbrechen", exact=True)).to_be_hidden()
+            with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
+                knopf.click()
+            weiter.set()
+            seite.locator("#abbruch-nichts").wait_for(timeout=15000)
+        expect(seite.get_by_role("heading", name="Bestellung abgebrochen")).to_be_visible()
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertTrue(seite.evaluate("zustand.auswahl.has('anna|2026-12-14')"))  # die Auswahl bleibt
+
+    def abbrechen_im_haengenden_klick(self, seite, weiter, waehrenddessen=None):
+        """Review PR #38 (Runde 10): Der Dienst bestätigt einen Abbruch erst nach dem gerade laufenden Klick. Deshalb erst warten, bis
+        der Abbruch vorgemerkt ist, dann den hängenden Klick freigeben und die Antwort abwarten."""
+        vorgemerkt, echt = threading.Event(), self.dienst._stoppen
+
+        def stoppen(kennungen):
+            getroffen = echt(kennungen)
+            vorgemerkt.set()
+            return getroffen
+
+        with patch.object(self.dienst, "_stoppen", side_effect=stoppen), \
+                seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
+            seite.get_by_role("button", name="Bestellung abbrechen").click()
+            self.assertTrue(vorgemerkt.wait(15))
+            if waehrenddessen:
+                waehrenddessen()
+            weiter.set()
+
+    def test_bestellung_abbrechen_behaelt_gesendetes_und_zeigt_den_bericht(self):
+        self.kinder_anlegen()
+        weiter, erster = threading.Event(), threading.Event()
+        def beim_klick(kind, tag):  # der erste Klick hängt, bis der Test die Bestellung abgebrochen hat
+            if not self.anbieter.gesendet:
+                erster.set()
+                weiter.wait(15)
+        self.anbieter.beim_klick = beim_klick
+        seite = self.seite("pc")
+        for kind in ("anna", "ben"):
+            for tag in ("2026-12-07", "2026-12-08"):
+                seite.locator(f'[id="w-{kind}|{tag}"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        try:
+            self.assertTrue(erster.wait(15))
+            self.abbrechen_im_haengenden_klick(seite, weiter, lambda: expect(
+                seite.get_by_role("button", name="Wird abgebrochen …")).to_be_disabled())
+        finally:
+            weiter.set()
+        seite.get_by_role("heading", name="Ergebnis").wait_for(timeout=15000)
+        expect(seite.locator("#ergebnis-stopp")).to_contain_text("Die Bestellung wurde abgebrochen: Danach wurde nichts mehr gesendet.")
+        expect(seite.locator("#fenster")).to_contain_text("Auf Wunsch abgebrochen – nicht gesendet.")
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+        expect(seite.get_by_role("button", name="Bestellung abbrechen")).to_have_count(0)
+
+    def test_abbruch_mit_unklarem_tag_fordert_zur_pruefung_auf(self):
+        # Review PR #38: Ein gesendeter Tag mit unklarem Ausgang gilt nie als „nicht gesendet“.
+        self.kinder_anlegen()
+        weiter, erster = threading.Event(), threading.Event()
+        def beim_klick(kind, tag):
+            if not self.anbieter.gesendet:
+                erster.set()
+                weiter.wait(15)
+        self.anbieter.beim_klick = beim_klick
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}  # nach dem ersten Klick ist die Woche nicht lesbar: Ausgang unklar
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-08"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        try:
+            self.assertTrue(erster.wait(15))
+            self.abbrechen_im_haengenden_klick(seite, weiter)
+        finally:
+            weiter.set()
+        stopp = seite.locator("#ergebnis-stopp")
+        stopp.wait_for(timeout=15000)
+        expect(stopp).to_contain_text("Danach wurde nichts mehr gesendet.")
+        expect(stopp).to_contain_text("Tage unter „Unklar“ wurden schon gesendet")
+        expect(seite.locator("#fenster")).to_contain_text("Unklar")
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+
+    def test_ausgang_nach_geschlossenem_app_fenster_erscheint_beim_naechsten_oeffnen(self):
+        # Review PR #38: Das ganze App-Fenster wird während des Lesens geschlossen; der Dienst hält den Ausgang vor.
+        seite = self.ungelesene_woche()
+        begonnen, weiter = threading.Event(), threading.Event()
+        echt = mensamax.lesen
+        def lesen_haelt(*args, **kwargs):
+            begonnen.set()
+            weiter.wait(10)
+            return echt(*args, **kwargs)
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with patch.object(mensamax, "lesen", lesen_haelt):
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(begonnen.wait(10))
+            seite.close()  # App-Fenster zu: niemand empfängt die Antwort
+            self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+            weiter.set()
+            for _ in range(100):  # der Dienst arbeitet ohne Seite weiter; es gibt kein Ereignis im Browser, auf das gewartet werden kann
+                if self.dienst.abschluesse():
+                    break
+                threading.Event().wait(0.1)
+        self.assertEqual(self.anbieter.gesendet, [])
+        neu = self.seite("pc", woche=None)
+        hinweis = neu.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
+        with neu.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):
+            hinweis.get_by_role("button", name="Ansehen").click()
+        expect(neu.locator("#abschluss-text")).to_contain_text("Es wurde nichts gesendet.")
+        self.assertEqual(self.dienst.abschluesse(), [])  # gezeigt: erscheint beim nächsten Öffnen nicht noch einmal
+
+    def test_ausgang_wird_erst_nach_dem_zeigen_quittiert(self):
+        # Review PR #38 (Runde 6): Die Antwort ist da, das Fenster lädt aber noch Status und Übersicht. Wird das App-Fenster jetzt
+        # geschlossen, muss die Meldung beim nächsten Öffnen erscheinen.
+        seite = self.ungelesene_woche()
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."  # Lesen scheitert: nichts gesendet, Meldung im Fenster
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        gehalten = []
+        with seite.expect_response(lambda r: r.url.endswith("/api/bestellen")) as antwort:
+            seite.locator("#bestaetigen").click()
+            seite.route("**/api/status*", lambda route: gehalten.append(route))  # die Abrufe nach der Antwort hängen
+        self.assertEqual(antwort.value.status, 409)
+        seite.wait_for_function("() => zustand.abrufLokal === false")
+        self.assertEqual(len(self.dienst.abschluesse()), 1)
+        seite.close()  # App-Fenster zu, bevor die Meldung gezeigt wurde
+        self.assertEqual(len(self.dienst.abschluesse()), 1)
+        neu = self.seite("pc", woche=None)
+        expect(neu.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde nicht gesendet.")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_bestellung_abbrechen_bei_beides_sendet_das_bestellen_nie(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        weiter, erster = threading.Event(), threading.Event()
+        def beim_klick(kind, tag):
+            erster.set()
+            weiter.wait(15)
+        self.anbieter.beim_klick = beim_klick
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator('[id="w-ben|2026-12-07"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+        try:
+            self.assertTrue(erster.wait(15))
+            self.abbrechen_im_haengenden_klick(seite, weiter)
+        finally:
+            weiter.set()
+        seite.locator("#ergebnis-stopp").wait_for(timeout=15000)
+        expect(seite.locator("#ergebnis-stopp")).to_have_text("Auf Wunsch abgebrochen: Das Bestellen wurde nicht gesendet.")
+        self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["abbestellen"])
 
     def test_wird_das_fenster_waehrend_der_neuen_vorschau_nach_dem_lesen_geschlossen_wird_nichts_gesendet(self):
         seite = self.ungelesene_woche()
-        gehalten, anfragen = [], []
-        def vorschau_halten(route):
-            gehalten.append(route)  # die Vorschau nach dem Lesen hängt
-        seite.route("**/api/vorschau", vorschau_halten)
-        seite.on("request", lambda r: anfragen.append(r.url) if r.url.endswith("/api/bestellen") else None)
+        gehalten, bestellt, gesehen = [], [], []
+        def vorschau_halten(route):  # nach der Antwort frischt die Ansicht auf (erste Anfrage); die zweite lädt den Stand für die neue Vorschau und hängt
+            gesehen.append(1)
+            if len(gesehen) == 1:
+                return route.continue_()
+            gehalten.append(route)
+        def abweichung(route):  # der Dienst hat gelesen, aber nichts gesendet: eine neue Vorschau muss bestätigt werden
+            bestellt.append(1)
+            route.fulfill(status=409, json={"fehler": "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen.",
+                                            "neu_bestaetigen": True, "gelesen": True})
+        seite.route("**/api/bestellen", abweichung)
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
+        seite.route("**/api/uebersicht*", vorschau_halten)
         seite.locator("#bestaetigen").click()
         self.warten_auf(seite, gehalten)
         seite.evaluate("document.getElementById('fenster').close()")  # Abbrechen, Kreuz und Escape schließen nur das Fenster
         gehalten[0].continue_()
-        seite.wait_for_timeout(1500)  # es gibt kein Ereignis für „es wird nichts gesendet“: ohne die Prüfung ginge der Auftrag in dieser Zeit raus
-        seite.unroute("**/api/vorschau")
-        self.assertEqual(anfragen, [])
+        seite.wait_for_timeout(1500)  # es gibt kein Ereignis für „es erscheint nichts“: ohne die Prüfung öffnete sich die Vorschau in dieser Zeit
+        seite.unroute("**/api/uebersicht*")
+        self.assertEqual(bestellt, [1])  # kein zweiter Auftrag
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # und es erscheint kein neues Fenster
 
@@ -3350,51 +3627,43 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("pc")
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
         seite.locator('[id="w-anna|2026-12-14"]').wait_for()
-        vorschauen = []
-        def vorschau_ändern(route):
-            antwort = route.fetch()
-            daten = antwort.json()
-            vorschauen.append(1)
-            if len(vorschauen) > 1:  # die zweite Vorschau (nach dem Lesen): der Preis des sicheren Tages ist anders
-                for k in daten["kinder"]:
-                    for t in k["tage"]:
-                        if t["datum"] == "2026-12-08":
-                            t["preis_cent"] += 20
-            route.fulfill(response=antwort, json=daten)
-        seite.route("**/api/vorschau", vorschau_ändern)
         seite.locator('[id="w-anna|2026-12-08"]').check()
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
-        seite.locator("#bestaetigen").click()
-        seite.locator("#lesen-geaendert").wait_for()
+        seite.locator("#bestaetigen").wait_for()
+        echt = abruf.mensamax_abrufen
+        def lesen_mit_neuem_preis(speicher_, geheim_, jetzt, kanal, wochen, **kwargs):  # beim Lesen zeigt MensaMax für den sicheren Tag einen anderen Preis
+            self.anbieter.preise[MONTAG + timedelta(days=1)] = 400
+            return echt(speicher_, geheim_, jetzt, kanal, sorted({*wochen, MONTAG}), **kwargs)
+        with patch.object(abruf, "mensamax_abrufen", lesen_mit_neuem_preis):
+            seite.locator("#bestaetigen").click()
+            seite.locator("#lesen-geaendert").wait_for()
         expect(seite.locator("#lesen-geaendert")).to_contain_text("Es wurde noch nichts gesendet")
         self.assertEqual(self.anbieter.gesendet, [])
         expect(seite.locator("#bestaetigen")).to_contain_text("2 Essen bestellen")  # die neue Vorschau mit Preisen will bestätigt werden
 
-    def test_kommt_nach_dem_lesen_ein_bereits_gelesener_tag_neu_hinzu_kommt_zuerst_eine_neue_vorschau(self):
+    def test_ein_in_der_vorschau_ausgeschlossener_tag_wird_nach_dem_lesen_nie_mitbestellt(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
         seite.locator('[id="w-anna|2026-12-14"]').wait_for()
-        vorschauen = []
         def vorschau_aendern(route):
             antwort = route.fetch()
             daten = antwort.json()
-            vorschauen.append(1)
-            if len(vorschauen) == 1:  # die erste Vorschau nimmt den gelesenen Tag nicht auf (etwa wegen eines fehlenden Preises), die zweite schon
-                for k in daten["kinder"]:
-                    for t in k["tage"]:
-                        if t["datum"] == "2026-12-08":
-                            t["art"] = "pruefen"
+            for k in daten["kinder"]:  # die Vorschau nimmt den gelesenen Tag nicht auf (etwa wegen eines fehlenden Preises)
+                for t in k["tage"]:
+                    if t["datum"] == "2026-12-08":
+                        t["art"] = "pruefen"
             route.fulfill(response=antwort, json=daten)
         seite.route("**/api/vorschau", vorschau_aendern)
         seite.locator('[id="w-anna|2026-12-08"]').check()
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
-        seite.locator("#bestaetigen").click()
-        seite.locator("#lesen-geaendert").wait_for()  # der zuvor ausgeschlossene Tag wird nie ohne neue Bestätigung mitbestellt
-        self.assertEqual(self.anbieter.gesendet, [])
-        expect(seite.locator("#bestaetigen")).to_contain_text("2 Essen bestellen")
+        with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")) as anfrage:
+            seite.locator("#bestaetigen").click()
+        self.assertNotIn("tage", anfrage.value.post_data_json)  # nur bestätigte Tage gehen an den Dienst
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual([(k, d.isoformat()) for k, d, _ in self.anbieter.gesendet], [("anna", "2026-12-14")])
 
     def test_eigener_zeitraum_blendet_tage_ausserhalb_aus_und_blaettern_beendet_ihn(self):
         self.kinder_anlegen()

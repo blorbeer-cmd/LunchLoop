@@ -9,7 +9,7 @@ from lunchloop import abruf, mensamax, regeln
 from lunchloop.konto import MensaMaxKonto
 from lunchloop.speicher import DatenFehler, Speicher
 
-from .hilfen import ANNA, BEN, JETZT, speicher_mit_zwei_kindern
+from .kern.hilfen import ANNA, BEN, JETZT, speicher_mit_zwei_kindern
 
 MONTAG = date(2026, 12, 7)
 

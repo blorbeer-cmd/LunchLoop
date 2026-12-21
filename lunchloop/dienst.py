@@ -14,21 +14,25 @@ import os
 import sqlite3
 import threading
 import time as zeit
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from http import HTTPStatus
 
-from . import abruf as abruf_modul
-from . import ansicht, automatik as automatik_modul, buchen as buchen_modul, einstellungen, geheim as geheim_modul, mensamax, regeln
+from . import einstellungen, geheim as geheim_modul
 from . import speicher as speicher_modul
 from . import update as update_modul
-from .konto import KontoFehler, pruefen as konto_pruefen
-from .regeln import Einstellungen
+from .bestellkern import abruf as abruf_modul
+from .bestellkern import automatik as automatik_modul, buchungen as buchen_modul, mensamax, regeln
+from .bestellkern import ablauf, vorschau as ansicht
+from .bestellkern.ablauf import (  # noqa: F401 - bisherige Namen des Dienstes
+    ANBIETER_GEAENDERT, ERSTES_DATUM, FRIST_NEIN_ANFANG, LETZTES_DATUM, bestaetigte_menues, bestaetigte_preise, bestaetigung_eingabe,
+    bestell_aktion, ist_automatik_kennung, menue_name, trotz_frist_eingabe)
+from .bestellkern.konto import KontoFehler, pruefen as konto_pruefen
+from .bestellkern.regeln import Einstellungen
 from .speicher import _BLEIBT, Speicher
 
 ABRUF_PAUSE = 60  # Sekunden zwischen zwei Abrufen per Knopf
-ERSTES_DATUM, LETZTES_DATUM = date(2020, 1, 1), date(2100, 12, 31)
 AUTO_KENNUNG = "Kennungen, die mit „auto-“ beginnen, sind dem automatischen Bestellen vorbehalten."
 FRIST_TAGE = ("bestellen_tage_vorher", "abbestellen_tage_vorher")
 FRIST_ZEIT = ("bestellen_bis", "abbestellen_bis")
@@ -48,6 +52,10 @@ class AuftragVerworfen(Exception):
 
 class Belegt(Exception):
     """Ein anderer Browserlauf (Abruf, Bestellung, Automatik) läuft gerade."""
+
+
+STAND_GEAENDERT = ("Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und "
+                   "erneut bestätigen.")
 
 
 def antwort(status: HTTPStatus, inhalt: dict) -> tuple[HTTPStatus, dict]:
@@ -105,87 +113,6 @@ def einstellungen_pruefen(alt: Einstellungen, eingabe) -> Einstellungen:
     return ergebnis
 
 
-def bestell_aktion(eingabe) -> str:
-    aktion = eingabe.get("aktion", "bestellen") if isinstance(eingabe, dict) else None
-    if aktion not in ("bestellen", "abbestellen"):
-        raise ValueError("Aktion: bestellen oder abbestellen.")
-    return aktion
-
-
-def trotz_frist_eingabe(eingabe, aktion: str, bestaetigt: frozenset) -> frozenset[date]:
-    """Tage, für die die Person „Trotzdem abbestellen“ nach Ablauf der Bestellfrist bestätigt hat (Liste von Daten, nur beim
-    Abbestellen, nur bestätigte Tage). Nur für diese Tage darf das Portal die Fristmeldung mit „Ja“ beantworten."""
-    roh = eingabe.get("trotz_frist", [])
-    if not isinstance(roh, list) or len(roh) > 62 or not all(isinstance(d, str) and len(d) == 10 for d in roh):
-        raise ValueError("Ungültige Angabe zu „Trotzdem abbestellen“.")
-    if roh and aktion != "abbestellen":
-        raise ValueError("„Trotzdem abbestellen“ gilt nur beim Abbestellen.")
-    try:
-        tage = frozenset(date.fromisoformat(d) for d in roh)
-    except ValueError:
-        raise ValueError("Ungültige Angabe zu „Trotzdem abbestellen“.") from None
-    if not {d.isoformat() for d in tage} <= {datum for _, datum in bestaetigt}:
-        raise ValueError("„Trotzdem abbestellen“ nennt einen Tag, der nicht bestätigt ist.")
-    return tage
-
-
-def bestaetigung_eingabe(eingabe) -> tuple[frozenset, int]:
-    """Die bestätigte Vorschau: Kind-Tag-Paare und Summe (muss zur aktuellen Vorschau passen)."""
-    b = eingabe.get("bestaetigt") if isinstance(eingabe, dict) else None
-    if not isinstance(b, dict) or not isinstance(b.get("tage"), list) or not isinstance(b.get("summe_cent"), int) or isinstance(b.get("summe_cent"), bool):
-        raise ValueError("Bitte die Vorschau bestätigen.")
-    if len(b["tage"]) > 200:
-        raise ValueError("Die Bestätigung darf höchstens 200 Essen enthalten.")
-    if b.get("aktion") != eingabe.get("aktion", "bestellen"):
-        # Die Bestätigung gilt nur für die Aktion der Vorschau: Eine Bestell-Vorschau bestätigt nie ein Abbestellen (und umgekehrt).
-        raise ValueError("Die Bestätigung gehört zu einer anderen Aktion. Bitte die Vorschau neu anzeigen und bestätigen.")
-    paare = []
-    for t in b["tage"]:
-        if not isinstance(t, dict) or set(t) not in ({"kind", "datum"}, {"kind", "datum", "menue"}) or not all(isinstance(t[k], str) for k in t):
-            raise ValueError("Ungültige Bestätigung.")
-        paare.append((t["kind"], t["datum"]))
-    return frozenset(paare), b["summe_cent"]
-
-
-def menue_name(wert) -> str:
-    """Name einer Menüzeile aus einer Eingabe (Text, 1 bis 60 Zeichen); ob der Tag sie anbietet, prüft die Vorschau."""
-    if not isinstance(wert, str) or not 1 <= len(wert.strip()) <= 60 or wert != wert.strip():
-        raise ValueError("Ungültige Menüwahl.")
-    return wert
-
-
-def bestaetigte_menues(eingabe) -> dict[tuple[str, str], str]:
-    """Menü je (Kind, ISO-Datum) der bestätigten Vorschau (nur Tage mit ausdrücklich genanntem Menü)."""
-    return {(t["kind"], t["datum"]): menue_name(t["menue"]) for t in eingabe["bestaetigt"]["tage"] if "menue" in t}
-
-
-def ist_automatik_kennung(kennung: str) -> bool:
-    """Der Präfix der Automatik ist für die Oberfläche reserviert, unabhängig von Groß- und Kleinschreibung."""
-    return kennung.lower().startswith(automatik_modul.PRAEFIX)
-
-
-ANBIETER_GEAENDERT = "Adresse oder Menü wurden inzwischen geändert – nichts gesendet."
-# Anfang des Grundes, wenn LunchLoop die Rückfrage von MensaMax zur abgelaufenen Bestellfrist mit „Nein“ beantwortet hat
-# (mensamax.FRIST_NEIN; aus homebase server.py übernommen).
-FRIST_NEIN_ANFANG = "Bestellfrist in MensaMax abgelaufen"
-
-
-def bestaetigte_preise(eingabe) -> dict | None:
-    preise = eingabe["bestaetigt"].get("preise") if isinstance(eingabe.get("bestaetigt"), dict) else None
-    if not isinstance(preise, list):
-        return None
-    ergebnis = {}
-    for p in preise:
-        if not isinstance(p, dict) or set(p) != {"kind", "datum", "preis_cent"}:
-            return None
-        preis = p["preis_cent"]
-        preis_ok = preis is None or (isinstance(preis, int) and not isinstance(preis, bool))  # null: MensaMax zeigt keinen Preis (Abbestellen)
-        if not preis_ok or not isinstance(p["kind"], str) or not isinstance(p["datum"], str):
-            return None
-        ergebnis[(p["kind"], p["datum"])] = p["preis_cent"]
-    return ergebnis
-
-
 def vorhandene_ids(speicher) -> set[str]:
     return {k["id"] for k in speicher.kinder()}
 
@@ -204,7 +131,12 @@ class Dienst:
         self.schreib_sperre = threading.RLock()
         self.browser_sperre = threading.Lock()
         self._laufend_sperre = threading.Lock()
+        self._vorgemerkt: dict[str, int] = {}  # Kennung -> Anzahl: zweiter Teil einer kombinierten Aktion, gilt bis zum Senden als laufend
+        self._beides: set[str] = set()  # Gesamtkennungen laufender kombinierter Aktionen: eine parallele Kopie hört „läuft“
+        self._lesen: dict[str, dict] = {}  # Kennung -> {"abbruch": Event, "fortschritt": …} solange vor dem Bestellen gelesen wird
         self._laufend: dict[str, list[list[tuple[str, str]]]] = {}
+        self._abschluesse: dict[str, dict] = {}  # Kennung -> Abschluss ohne Eintrag unter „Meldungen“, bis die Oberfläche ihn gezeigt hat
+        self._stopp: set[str] = set()  # Kennungen laufender Aufträge, die auf Wunsch abgebrochen werden: kein weiterer Klick
         self._beenden_angefordert = False  # nach „LunchLoop beenden“: keine neue Bestellung und kein neuer Automatik-Lauf mehr
         self._abruf_sperre = threading.Lock()
         self._abruf: dict = {"zustand": "leer"}
@@ -470,6 +402,7 @@ class Dienst:
                 "abruf": self.abruf_status()[1], "automatik": self.automatik_als_json(), "einstellungen": self.einstellungen_json(),
                 "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds"),
                 "darstellung": self.speicher.darstellung_laden(), "erststart": not self.erststart_gelesen(), "update": self.update_hinweis(),
+                "abschluesse": self.abschluesse(),
                 "abrufbar_bis": (mensamax.montag(regeln.lokal(self.jetzt()).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)).isoformat()}
 
     # --- Erster Start und Updates ---------------------------------------------------------------------------------
@@ -540,6 +473,69 @@ class Dienst:
                 versuche[:] = [v for v in versuche if v is not versuch]  # nach Identität, nie den ersten wertgleichen Eintrag
                 if not versuche:
                     del self._laufend[anfrage_id]
+                self._stopp_aufraeumen(anfrage_id)
+
+    @contextmanager
+    def auftrag_vorgemerkt(self, anfrage_id: str):
+        """Der zweite Teil einer kombinierten Aktion gilt schon als laufend, bevor er gesendet wird: Ein Nachlesen in dieser Zeit
+        hört „läuft“ und verwirft ihn nicht. Anders als auftrag_laufend zählt das nicht als Versuch (ist_erster_versuch)."""
+        with self._laufend_sperre:
+            self._vorgemerkt[anfrage_id] = self._vorgemerkt.get(anfrage_id, 0) + 1
+        try:
+            yield
+        finally:
+            with self._laufend_sperre:
+                self._vorgemerkt[anfrage_id] -= 1
+                if not self._vorgemerkt[anfrage_id]:
+                    del self._vorgemerkt[anfrage_id]
+                self._stopp_aufraeumen(anfrage_id)
+
+    def abschluss_merken(self, anfrage_id, status: HTTPStatus, daten: dict) -> None:
+        """Hält den Ausgang eines Auftrags der Oberfläche vor, der nichts gesendet hat und deshalb nicht unter „Meldungen“ steht
+        (abgelehnt, neu zu bestätigen, nach dem Lesen nichts zu bestellen). So erscheint er auch nach dem Schließen und erneuten Öffnen
+        des App-Fensters als Hinweis, bis die Oberfläche ihn gezeigt hat (abschluss_quittieren; Review PR #38)."""
+        if not isinstance(anfrage_id, str) or not isinstance(daten, dict):
+            return
+        if status == HTTPStatus.CONFLICT and isinstance(daten.get("fehler"), str):
+            text = daten["fehler"]
+        elif status in (HTTPStatus.OK, HTTPStatus.CREATED) and "abbestellen" not in daten and not self.speicher.buchungen(anfrage_id):
+            text = "Es war kein Tag zu bestellen oder abzubestellen. Es wurde nichts gesendet."
+        else:
+            return
+        with self._laufend_sperre:
+            self._abschluesse.pop(anfrage_id, None)
+            self._abschluesse[anfrage_id] = {"id": anfrage_id, "zeit": self.jetzt().isoformat(timespec="seconds"), "text": text}
+            while len(self._abschluesse) > 20:
+                del self._abschluesse[next(iter(self._abschluesse))]
+
+    def abschluesse(self) -> list[dict]:
+        with self._laufend_sperre:
+            return [dict(a) for a in self._abschluesse.values()]
+
+    def abschluss_quittieren(self, anfrage_id) -> tuple[HTTPStatus, dict]:
+        if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
+            return fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
+        with self._laufend_sperre:
+            self._abschluesse.pop(anfrage_id, None)
+        return antwort(HTTPStatus.OK, {"quittiert": True})
+
+    def _abbruch_sichern(self, kennungen) -> None:
+        """In einer Transaktion, vor jeder Bestätigung eines Abbruchs (Review PR #38, Runden 6 bis 9): Jede betroffene Kennung, die noch
+        nichts geplant oder gespeichert hat, wird dauerhaft verworfen, ob vorgemerkt oder schon als Versuch eingetragen. Eine Wiederholung
+        nach einer Unterbrechung holt sie so nie nach. Die Planung prüft in derselben Speichersperre, ob die Kennung verworfen ist; ein
+        Teil mit Buchungszeilen stoppt über _stopp vor dem nächsten Klick."""
+        for k in kennungen:
+            if not self.speicher.buchungen(k) and self.speicher.bestellanfrage_laden(k) is None:
+                self.speicher.anfrage_klaeren(k, self.jetzt())
+
+    def _stopp_aufraeumen(self, anfrage_id: str) -> None:
+        """Unter _laufend_sperre: Der Abbruchwunsch gilt, solange die Kennung läuft, vorgemerkt ist oder liest."""
+        if anfrage_id not in self._laufend and anfrage_id not in self._vorgemerkt and anfrage_id not in self._lesen:
+            self._stopp.discard(anfrage_id)
+
+    def _gestoppt(self, anfrage_id: str) -> bool:
+        with self._laufend_sperre:
+            return anfrage_id in self._stopp
 
     def ist_erster_versuch(self, anfrage_id: str, versuch) -> bool:
         """Von mehreren gleichzeitigen Versuchen derselben Kennung führt nur der zuerst eingetragene aus."""
@@ -565,18 +561,18 @@ class Dienst:
 
     def auftrag_laeuft(self, anfrage_id: str) -> bool:
         with self._laufend_sperre:
-            return anfrage_id in self._laufend
+            return anfrage_id in self._laufend or anfrage_id in self._vorgemerkt
 
     def laufende_auftraege(self) -> set[str]:
         with self._laufend_sperre:
-            return set(self._laufend)
+            return set(self._laufend) | set(self._vorgemerkt)
 
     def beenden_anfordern(self) -> str | None:
         """Nimmt „LunchLoop beenden“ an und gibt None zurück, oder nennt den Grund, warum gerade nicht (laufende Bestellung oder
         Automatik). Prüfen und Annehmen geschehen unter beiden Sperren in einem Schritt: Danach beginnt keine Bestellung und kein
         Automatik-Lauf mehr, bis der Prozess endet. Ein Abruf liest nur und darf abbrechen."""
         with self._laufend_sperre, self._auto_sperre:  # Reihenfolge laufend → auto; umgekehrt wird nirgends verschachtelt
-            if self._laufend:
+            if self._laufend or self._vorgemerkt or self._beides:  # auch zwischen den Teilen der kombinierten Aktion (Review PR #38)
                 return "Gerade läuft eine Bestellung. Bitte warten, bis das Ergebnis da ist, und dann beenden."
             if self._auto["laeuft"]:
                 return "Die Automatik bestellt gerade. Bitte in ein paar Minuten noch einmal beenden."
@@ -656,7 +652,7 @@ class Dienst:
         """Stand eines Auftrags: ("laeuft", None), ("fertig", Ergebnis) oder ("unbekannt", None). „unbekannt“ ist endgültig: Die
         Kennung wird verworfen, ein später eintreffender Versuch wird nie ausgeführt (auch nach einem Neustart)."""
         with self._laufend_sperre:
-            if anfrage_id in self._laufend:
+            if anfrage_id in self._laufend or anfrage_id in self._vorgemerkt:
                 return "laeuft", None
         with self.speicher.eine_transaktion():
             if self.speicher.buchungen(anfrage_id):
@@ -674,63 +670,10 @@ class Dienst:
         return antwort(HTTPStatus.OK, {"status": status, **({"ergebnis": ergebnis} if status == "fertig" else {})})
 
     def bestell_paare(self, eingabe, extra: set[str] = frozenset()) -> list[tuple[str, date]]:
-        """Kind-Tag-Paare aus einem Zeitraum (kinder, von, bis, wochentage) oder einer Auswahl (tage)."""
-        bekannt = [k["id"] for k in self.speicher.kinder()]
-        if not isinstance(eingabe, dict):
-            raise ValueError("Bitte Kinder und Tage angeben.")
-        felder = set(eingabe) - extra
-        if felder == {"tage"}:
-            tage = eingabe["tage"]
-            if isinstance(tage, list) and len(tage) > 200:
-                raise ValueError("Bitte die Auswahl auf höchstens 200 Tage über alle Kinder verkleinern.")
-            if not isinstance(tage, list) or not tage:
-                raise ValueError("Bitte mindestens einen Tag wählen.")
-            paare = []
-            for t in tage:
-                try:
-                    if (not isinstance(t, dict) or set(t) not in ({"kind", "datum"}, {"kind", "datum", "menue"}) or t["kind"] not in bekannt
-                            or len(t["datum"]) != 10):
-                        raise ValueError
-                    tag = date.fromisoformat(t["datum"])
-                except (ValueError, TypeError):
-                    raise ValueError("Ungültige Auswahl.") from None
-                if not ERSTES_DATUM <= tag <= LETZTES_DATUM:
-                    raise ValueError("Datum liegt außerhalb des erlaubten Bereichs.")
-                paare.append((t["kind"], tag))
-            return list(dict.fromkeys(paare))
-        if felder != {"kinder", "von", "bis", "wochentage"}:
-            raise ValueError("Bitte Kinder, Zeitraum und Wochentage angeben.")
-        kinder, wochentage = eingabe["kinder"], eingabe["wochentage"]
-        if not isinstance(kinder, list) or not kinder or any(k not in bekannt for k in kinder) or len(set(kinder)) != len(kinder):
-            raise ValueError("Bitte mindestens ein Kind wählen.")
-        if not isinstance(wochentage, list) or not wochentage or any(t not in regeln.WOCHENTAGE for t in wochentage):
-            raise ValueError("Bitte mindestens einen Wochentag wählen.")
-        try:
-            von, bis = (date.fromisoformat(w) if isinstance(w, str) and len(w) == 10 else None for w in (eingabe["von"], eingabe["bis"]))
-        except ValueError:
-            von = bis = None
-        if von is None or bis is None or not ERSTES_DATUM <= von <= bis <= LETZTES_DATUM:
-            raise ValueError("Bitte einen gültigen Zeitraum angeben (Ende nicht vor Beginn).")
-        if (bis - von).days >= ansicht.MAX_BESTELLTAGE:
-            raise ValueError(f"Der Zeitraum darf höchstens {ansicht.MAX_BESTELLTAGE} Tage lang sein.")
-        paare = ansicht.zeitraum_paare([k for k in bekannt if k in kinder], von, bis, wochentage)
-        if len(paare) > 200:
-            raise ValueError("Bitte die Auswahl auf höchstens 200 Tage über alle Kinder verkleinern.")
-        return paare
+        """Kind-Tag-Paare aus einem Zeitraum (kinder, von, bis, wochentage) oder einer Auswahl (tage); Prüfung im Kern."""
+        return ablauf.bestell_paare(eingabe, [k["id"] for k in self.speicher.kinder()], extra)
 
-    @staticmethod
-    def bestell_menues(eingabe) -> dict[tuple[str, date], str]:
-        """Menü je (Kind, Tag) aus einer Auswahl (tage mit optionalem menue). Dasselbe Kind und derselbe Tag mit zwei verschiedenen
-        Menüs ist ungültig. Bei einem Zeitraum gibt es keine Wahl: es gilt das Standardmenü des Kindes."""
-        wahl: dict[tuple[str, date], str] = {}
-        tage = eingabe.get("tage") if isinstance(eingabe, dict) else None
-        for t in tage if isinstance(tage, list) else []:
-            if isinstance(t, dict) and "menue" in t:
-                schluessel = (t["kind"], date.fromisoformat(t["datum"]))
-                menue = menue_name(t["menue"])
-                if wahl.setdefault(schluessel, menue) != menue:
-                    raise ValueError("Ungültige Auswahl: Für einen Tag sind zwei Menüs genannt.")
-        return wahl
+    bestell_menues = staticmethod(ablauf.bestell_menues)
 
     def vorschau(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Nur Vorschau: Kinder, Tage, Preise und Summe; sendet nichts. Die bestätigte Vorschau bindet Einzelpreise und Konto."""
@@ -763,22 +706,11 @@ class Dienst:
     def bestellen(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Bestellt oder bestellt ab: nur, was die bestätigte Vorschau zeigte, einzeln je Tag geprüft und nachgelesen. Dieselbe
         Kennung liefert das gespeicherte Ergebnis und sendet nie ein zweites Mal."""
+        if isinstance(eingabe, dict) and eingabe.get("lesen"):
+            return self._lesen_dann_bestellen(eingabe)
+        anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
         try:
-            anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
-            if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
-                raise ValueError("Anfrage-Kennung fehlt.")
-            if ist_automatik_kennung(anfrage_id):
-                raise ValueError(AUTO_KENNUNG)
-            aktion = bestell_aktion(eingabe)
-            bestaetigt = bestaetigung_eingabe(eingabe)
-            preise = bestaetigte_preise(eingabe)
-            konto = eingabe["bestaetigt"].get("konto_stand")
-            if preise is None or konto is None:
-                raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
-            trotz_frist = trotz_frist_eingabe(eingabe, aktion, bestaetigt[0])
-            paare = self.bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt", "trotz_frist"})
-            menues = self.bestell_menues(eingabe) if aktion == "bestellen" else {}
-            menues_bestaetigt = bestaetigte_menues(eingabe)
+            aktion, bestaetigt, preise, konto, trotz_frist, paare, menues, menues_bestaetigt = self._bestell_eingabe(eingabe)
         except ValueError as problem:
             # Eine schon bekannte Kennung liefert ihr gespeichertes Ergebnis, auch wenn ein Kind inzwischen entfernt wurde.
             if isinstance(anfrage_id, str) and 8 <= len(anfrage_id) <= 64 and not ist_automatik_kennung(anfrage_id):
@@ -796,13 +728,389 @@ class Dienst:
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
         try:
             with self.auftrag_laufend(anfrage_id, betroffen) as versuch:
-                return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist,
-                                            menues, menues_bestaetigt)
+                try:
+                    return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist,
+                                                menues, menues_bestaetigt)
+                except AuftragVerworfen:
+                    # Noch im Versuch (der Abbruchwunsch gilt nur, solange die Kennung läuft): bestellung_abbrechen hat die Kennung vor dem
+                    # ersten Klick dauerhaft verworfen (Review PR #38, Runden 6 bis 9)
+                    if self._gestoppt(anfrage_id):
+                        return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
+                    raise
         except AuftragVerworfen:
+            if self._gestoppt(anfrage_id):  # vor dem Start abgebrochen (vorgemerkter Teil der kombinierten Aktion)
+                return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
             return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. Es wurde "
                           "nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
         except WirdBeendet:
             return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
+
+    def _bestell_eingabe(self, eingabe):
+        """Prüft einen Auftrag vollständig, ohne etwas zu senden (auch beide Teile der kombinierten Aktion vor dem ersten Klick)."""
+        anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
+        if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
+            raise ValueError("Anfrage-Kennung fehlt.")
+        if ist_automatik_kennung(anfrage_id):
+            raise ValueError(AUTO_KENNUNG)
+        aktion = bestell_aktion(eingabe)
+        bestaetigt = bestaetigung_eingabe(eingabe)
+        preise = bestaetigte_preise(eingabe)
+        konto = eingabe["bestaetigt"].get("konto_stand")
+        if preise is None or konto is None:
+            raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
+        trotz_frist = trotz_frist_eingabe(eingabe, aktion, bestaetigt[0])
+        paare = self.bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt", "trotz_frist", "lesen"})
+        menues = self.bestell_menues(eingabe) if aktion == "bestellen" else {}
+        menues_bestaetigt = bestaetigte_menues(eingabe)
+        return aktion, bestaetigt, preise, konto, trotz_frist, paare, menues, menues_bestaetigt
+
+    VERWORFEN_TEXT = ("Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. Es wurde nichts gesendet. "
+                      "Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+
+    def _bekannte_kennung(self, anfrage_id) -> tuple[HTTPStatus, dict] | None:
+        """Antwort für eine schon bekannte Kennung bei ungültiger Eingabe (gespeichertes Ergebnis, „läuft“ oder verworfen)."""
+        if not (isinstance(anfrage_id, str) and 8 <= len(anfrage_id) <= 64 and not ist_automatik_kennung(anfrage_id)):
+            return None
+        try:
+            with self.auftrag_laufend(anfrage_id, []) as versuch, self.schreib_sperre:
+                return self._frueherer_auftrag(anfrage_id, versuch)
+        except AuftragVerworfen:
+            return fehler(HTTPStatus.CONFLICT, self.VERWORFEN_TEXT)
+        except WirdBeendet:
+            return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
+
+    def _verwerfen(self, anfrage_id: str) -> None:
+        """Nichts wurde gesendet: Die Kennung wird endgültig verworfen, eine Wiederholung sendet nie (gespeichertes Ergebnis bleibt)."""
+        self.speicher.anfrage_klaeren(anfrage_id, self.jetzt())
+
+    def _lesen_dann_bestellen(self, eingabe: dict) -> tuple[HTTPStatus, dict]:
+        """Bestellen mit ungelesenen Tagen (Konzept: „Ungelesene Tage“). Nach der Bestätigung liest der Dienst genau die Wochen dieser
+        Tage, berechnet die Vorschau neu und sendet nur, wenn die bestätigten Tage unverändert sind, nur gelesene Tage hinzukommen und
+        jeder Preis bekannt ist (ablauf.nach_dem_lesen). Sonst, nach einem Lese- oder Speicherfehler oder einem Abbruch wird nichts
+        gesendet und die Kennung verworfen; eine neue Vorschau ist nötig."""
+        anfrage_id = eingabe.get("anfrage_id")
+        try:
+            if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
+                raise ValueError("Anfrage-Kennung fehlt.")
+            if ist_automatik_kennung(anfrage_id):
+                raise ValueError(AUTO_KENNUNG)
+            aktion = bestell_aktion(eingabe)
+            if aktion != "bestellen" or "trotz_frist" in eingabe:
+                raise ValueError("Ungelesene Tage gibt es nur beim Bestellen.")
+            bekannt = [k["id"] for k in self.speicher.kinder()]
+            tage = eingabe.get("tage")
+            sicher = ablauf.bestell_paare({"tage": tage}, bekannt) if tage else []
+            if tage:
+                bestaetigt = bestaetigung_eingabe(eingabe)
+                preise = bestaetigte_preise(eingabe)
+                if preise is None or not isinstance(eingabe["bestaetigt"].get("konto_stand"), str):
+                    raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
+                menues_bestaetigt = bestaetigte_menues(eingabe)
+                # Genau ein Preis je bestätigtem Tag, keine fremden Einträge, und die Summe passt dazu; die erst zu lesenden Tage zählen
+                # noch nicht mit (Review PR #38).
+                if set(preise) != set(bestaetigt[0]) or sum(p or 0 for p in preise.values()) != bestaetigt[1] \
+                        or any(p is not None and p < 0 for p in preise.values()):
+                    raise ValueError("Die bestätigten Einzelpreise passen nicht zur Auswahl. Bitte die Vorschau neu anzeigen.")
+            elif "bestaetigt" in eingabe or ("tage" in eingabe and tage != []):
+                raise ValueError("Ungültige Auswahl.")
+            else:
+                bestaetigt, preise, menues_bestaetigt = (frozenset(), 0), {}, {}
+            konto_bestaetigt = eingabe["bestaetigt"]["konto_stand"] if tage else None
+            if set(eingabe) - {"anfrage_id", "aktion", "tage", "bestaetigt", "lesen", "konten"}:
+                raise ValueError("Ungültige Angaben.")
+            lesen = ablauf.lesen_eingabe(eingabe, bekannt, aktion, sicher)
+            menues = ablauf.bestell_menues({"tage": (tage or []) + eingabe["lesen"]})  # gewähltes Menü auch für ungelesene Tage
+            wochen = ablauf.lesen_wochen(lesen, regeln.lokal(self.jetzt()).date(), abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
+            konten = eingabe.get("konten")
+            kinder = {k for k, _ in lesen} | {k for k, _ in sicher}
+            if not isinstance(konten, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in konten.items()) \
+                    or kinder - set(konten):
+                raise ValueError("Bitte die Auswahl mit der Kontozuordnung der Kinder senden.")
+        except ValueError as problem:
+            return self._bekannte_kennung(anfrage_id) or fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        bestaetigte_tage = {(k, d): (preise.get((k, d)), menues_bestaetigt.get((k, d))) for k, d in bestaetigt[0]}
+        if set(bestaetigte_tage) != {(k, d.isoformat()) for k, d in sicher}:
+            return fehler(HTTPStatus.BAD_REQUEST, "Die Bestätigung passt nicht zur Auswahl. Bitte die Vorschau neu anzeigen.")
+        alle = list(dict.fromkeys(sicher + lesen))
+        # Ab hier ist ein Abbruch wirksam (bestellung_abbrechen), auch bevor das Lesen beginnt; er gilt bis zur Entscheidung zum Senden.
+        # Gleichzeitige Versuche derselben Kennung teilen den Eintrag; erst der letzte räumt ihn weg (Review PR #38, Codex Runde 2).
+        with self._laufend_sperre:
+            lauf = self._lesen.setdefault(anfrage_id, {"abbruch": threading.Event(), "fortschritt": None, "versuche": 0})
+            lauf["versuche"] += 1
+        try:
+            return self._lesen_lauf(anfrage_id, lauf, alle, sicher, lesen, kinder, konten, wochen, menues, bestaetigt, bestaetigte_tage,
+                                    konto_bestaetigt)
+        finally:
+            with self._laufend_sperre:
+                lauf["versuche"] -= 1
+                if not lauf["versuche"] and self._lesen.get(anfrage_id) is lauf:
+                    del self._lesen[anfrage_id]
+                self._stopp_aufraeumen(anfrage_id)
+
+    def _lesen_lauf(self, anfrage_id, lauf, alle, sicher, lesen, kinder, konten, wochen, menues, bestaetigt,
+                    bestaetigte_tage, konto_bestaetigt) -> tuple[HTTPStatus, dict]:
+        """Teil von _lesen_dann_bestellen ab der geprüften Eingabe; lauf["abbruch"] stoppt alles bis zur Entscheidung zum Senden."""
+        try:
+            with self.auftrag_laufend(anfrage_id, alle) as versuch:
+                try:
+                    with self.schreib_sperre:
+                        beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
+                    if beantwortet:
+                        return beantwortet
+                    try:
+                        abruf_modul.playwright_pruefen()
+                        geheim = self.geheim()
+                        with self.browser_belegen():
+                            with self.schreib_sperre:
+                                beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
+                                if beantwortet:
+                                    return beantwortet
+                                if lauf["abbruch"].is_set():  # vor dem Lesen abgebrochen
+                                    self._verwerfen(anfrage_id)
+                                    return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.LESEN_ABGEBROCHEN, "abgebrochen": True})
+                                # Jede Ablehnung hier ist endgültig: Die Kennung wird verworfen, damit eine verspätete Kopie derselben
+                                # Anfrage nach Ende der Pause oder Rückkehr des Kontos nie ohne neue Bestätigung sendet (Review PR #38, Runde 4).
+                                pause = automatik_modul.pause_grund(self.speicher)
+                                if pause:
+                                    self._verwerfen(anfrage_id)
+                                    return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
+                                kennzeichen = self.speicher.mensamax_kennzeichen()
+                                # Die bestätigte Vorschau der bekannten Tage gehört zu den Konten von damals (Review PR #38, Runde 4)
+                                if sicher and buchen_modul.konto_stand(kennzeichen, [k for k, _ in sicher]) != konto_bestaetigt:
+                                    self._verwerfen(anfrage_id)
+                                    return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
+                                geaendert = sorted(k for k in kinder if buchen_modul.konto_stand(kennzeichen, [k]) != konten[k])
+                                if geaendert:
+                                    self._verwerfen(anfrage_id)
+                                    return antwort(HTTPStatus.CONFLICT, {
+                                        "fehler": "Das MensaMax-Konto eines gewählten Kindes wurde geändert. Die Auswahl dafür wurde verworfen. "
+                                                  "Es wurde nichts gesendet. Bitte die Tage neu ankreuzen.", "verworfen": geaendert})
+                                anbieter = self.speicher.anbieter_parameter()
+
+                            def fortschritt(kind_nr: int, kinder_: int, woche_nr: int, anzahl: int) -> None:
+                                lauf["fortschritt"] = {"kind_nr": kind_nr, "kinder": kinder_, "woche_nr": woche_nr, "wochen": anzahl}
+
+                            try:
+                                meldungen = abruf_modul.mensamax_abrufen(self.speicher, geheim, self.jetzt(), self.kanal, wochen,
+                                                                         fortschritt=fortschritt, abbruch=lauf["abbruch"].is_set,
+                                                                         anbieter=anbieter)
+                            except Exception as problem:  # noqa: BLE001 - nie bestellen; die Wochen gelten als „Stand unbekannt“
+                                self._abruf_fehler_eintragen(wochen, None, self.jetzt(),
+                                                             f"Der Abruf ist fehlgeschlagen ({type(problem).__name__}).")
+                                meldungen = ["Stand unbekannt"]
+                            finally:
+                                with self._laufend_sperre:  # ab hier ist kein Abbruch mehr möglich: entweder gesendet oder verworfen
+                                    if self._lesen.get(anfrage_id) is lauf:
+                                        del self._lesen[anfrage_id]
+                                    abgebrochen = lauf["abbruch"].is_set()  # ein späterer Abbruch stoppt die Klicks (_stopp)
+                            with self.schreib_sperre:
+                                if abgebrochen:
+                                    self._verwerfen(anfrage_id)
+                                    return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.LESEN_ABGEBROCHEN, "abgebrochen": True})
+                                probleme = [m for m in meldungen if "Stand unbekannt" in m]
+                                if probleme:
+                                    self._verwerfen(anfrage_id)
+                                    return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.LESEN_GESCHEITERT, "gelesen": True})
+                                neu = ansicht.bestell_vorschau(self._daten_belegt(), alle, self.jetzt(), self.einstellungen, "bestellen",
+                                                               echt=True, frist_gemeldet=self.frist_gemeldet(), menues=menues or None)
+                                neu["pause"] = automatik_modul.pause_grund(self.speicher)
+                                senden = ablauf.nach_dem_lesen(bestaetigte_tage, {(k, d.isoformat()) for k, d in lesen}, neu)
+                                if senden is None:
+                                    self._verwerfen(anfrage_id)
+                                    return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.LESEN_GEAENDERT, "neu_bestaetigen": True,
+                                                                         "gelesen": True})
+                                auswahl = ansicht.bestell_auswahl(neu)
+                                preise_neu = {(k["kind"], t["datum"]): t["preis_cent"] for k in neu["kinder"] for t in k["tage"]
+                                              if t["art"] == "bestellen"}
+                                menues_neu = {(k["kind"], t["datum"]): t["menue"] for k in neu["kinder"] for t in k["tage"]
+                                              if t["art"] == "bestellen" and t.get("menue")}
+                                konto_neu = buchen_modul.konto_stand(kennzeichen, [k["kind"] for k in neu["kinder"]])
+                            return self._bestellen_echt(anfrage_id, "bestellen", auswahl, alle, preise_neu, konto_neu, versuch,
+                                                        frozenset(), menues, menues_neu, belegt=True)
+                    except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as problem:
+                        self._ungesendet_endgueltig(anfrage_id)
+                        return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
+                    except Belegt:
+                        self._ungesendet_endgueltig(anfrage_id)
+                        return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
+                except AuftragVerworfen:
+                    if self._gestoppt(anfrage_id):  # noch im Versuch: bestellung_abbrechen hat die Kennung dauerhaft verworfen (Review PR #38)
+                        return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.LESEN_ABGEBROCHEN, "abgebrochen": True})
+                    raise
+        except AuftragVerworfen:
+            return fehler(HTTPStatus.CONFLICT, self.VERWORFEN_TEXT)
+        except WirdBeendet:
+            return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
+
+    def _ungesendet_endgueltig(self, anfrage_id: str) -> None:
+        """Im eigenen (ersten) Versuch: verwirft die Kennung, wenn nichts gesendet oder gespeichert wurde; „nichts gesendet“ ist endgültig."""
+        with self.schreib_sperre:
+            if not self.speicher.buchungen(anfrage_id) and self.speicher.bestellanfrage_laden(anfrage_id) is None:
+                self._verwerfen(anfrage_id)
+
+    def bestellung_abbrechen(self, anfrage_id) -> tuple[HTTPStatus, dict]:
+        """Bricht einen laufenden Auftrag von Hand ab (Entscheidung des Nutzers vom 20.12.2026), auch die kombinierte Aktion (Kennung
+        ohne Endung): Während des Lesens wird nichts gesendet; beim Senden bleiben schon gesendete Tage, jeder weitere Tag wird vor
+        seinem Klick mit ablauf.ABGEBROCHEN_GRUND übersprungen, und das Ergebnis ist der Bericht. Ein noch nicht eingetroffener
+        Auftrag wird verworfen und sendet nie. Ein fertiger Auftrag bleibt unberührt ({"abgebrochen": False})."""
+        if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64 or ist_automatik_kennung(anfrage_id):
+            return fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
+        kennungen = [anfrage_id] + ([anfrage_id + ablauf.BEIDES_ENDUNG_AB, anfrage_id + ablauf.BEIDES_ENDUNG_BE]
+                                    if len(anfrage_id) <= 61 else [])
+        with self._laufend_sperre:  # sofort vormerken: Jede weitere Prüfung vor einem Klick sieht den Abbruch
+            getroffen = self._stoppen(kennungen)
+        # Bestätigt wird erst unter der Schreibsperre, die der Browser von der letzten Prüfung vor einem Klick bis nach dem Klick hält
+        # (klick_sperre): Ein Klick, dessen Prüfung den Abbruch noch nicht sah, liegt damit ganz vor der Bestätigung und steht im
+        # Bericht; nach der Bestätigung sendet kein Klick mehr (Review PR #38, Runde 10).
+        with self.schreib_sperre, self.speicher.eine_transaktion():
+            with self._laufend_sperre:  # inzwischen eingetroffen? Dann gilt der Abbruch für den laufenden Auftrag
+                getroffen = self._stoppen(kennungen) or getroffen
+            if getroffen:  # erst dauerhaft sperren, dann bestätigen (Review PR #38, Runden 7 und 9)
+                self._abbruch_sichern(kennungen)
+                return antwort(HTTPStatus.OK, {"abgebrochen": True})
+            if any(self.speicher.buchungen(k) or self.speicher.bestellanfrage_laden(k) is not None for k in kennungen):
+                return antwort(HTTPStatus.OK, {"abgebrochen": False})
+            for k in kennungen:
+                self.speicher.anfrage_klaeren(k, self.jetzt())
+        return antwort(HTTPStatus.OK, {"abgebrochen": True})
+
+    def _stoppen(self, kennungen: list[str]) -> bool:
+        """Unter _laufend_sperre: merkt den Abbruch für jede laufende, vorgemerkte oder lesende Kennung vor."""
+        getroffen = False
+        for k in kennungen:
+            lauf = self._lesen.get(k)
+            if lauf is not None:
+                lauf["abbruch"].set()
+            if lauf is not None or k in self._laufend or k in self._vorgemerkt:
+                self._stopp.add(k)
+                getroffen = True
+        return getroffen
+
+    def fortschritt(self, anfrage_id: str) -> dict:
+        """Nur lesen: Stand des Lesens vor dem Bestellen oder der gesendeten Teile. Verwirft nie eine Kennung."""
+        with self._laufend_sperre:
+            lauf = self._lesen.get(anfrage_id)
+            lesen = dict(lauf["fortschritt"] or {}) if lauf is not None else None
+        return {**buchen_modul.fortschritt(self.speicher, anfrage_id), **({"lesen": lesen} if lauf is not None else {})}
+
+    def beides(self, eingabe) -> tuple[HTTPStatus, dict]:
+        """Bestellen und abbestellen in einem Zug (Konzept: „Kombinierte Aktion“): erst der Auftrag <Kennung>-ab, und nur wenn MensaMax
+        jede Abbestellung bestätigt hat, der Auftrag <Kennung>-be. Ungelesene Tage sind ausgeschlossen. Beide Kennungen gelten von
+        Anfang an als laufend; bleibt der Bestellteil ungesendet, wird seine Kennung verworfen. Eine Wiederholung derselben Kennung
+        liefert die gespeicherten Ergebnisse und sendet nie ein zweites Mal."""
+        anfrage_id = eingabe.get("anfrage_id") if isinstance(eingabe, dict) else None
+        if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 61 or ist_automatik_kennung(anfrage_id):
+            return fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
+        teile = {}
+        for aktion, endung in (("abbestellen", ablauf.BEIDES_ENDUNG_AB), ("bestellen", ablauf.BEIDES_ENDUNG_BE)):
+            teil = eingabe.get(aktion)
+            if not isinstance(teil, dict) or "anfrage_id" in teil or teil.get("lesen") or ("aktion" in teil and teil["aktion"] != aktion):
+                return fehler(HTTPStatus.BAD_REQUEST, "Bitte beide Teile der bestätigten Vorschau senden.")
+            teile[aktion] = {**teil, "anfrage_id": anfrage_id + endung, "aktion": aktion}
+        if set(eingabe) != {"anfrage_id", "abbestellen", "bestellen"}:
+            return fehler(HTTPStatus.BAD_REQUEST, "Ungültige Angaben.")
+        id_ab, id_be = teile["abbestellen"]["anfrage_id"], teile["bestellen"]["anfrage_id"]
+        with self._laufend_sperre:  # parallele Kopien derselben Gesamtkennung: nur eine führt aus, die anderen lesen nach (Review PR #38, Runde 5)
+            if anfrage_id in self._beides:
+                return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
+            self._beides.add(anfrage_id)
+        try:
+            # Beide Teile sind schon vor der ersten Prüfung vorgemerkt und bleiben es bis zum Ende: Ein Abbruch in dieser Zeit gilt und wird
+            # nicht weggeräumt (Review PR #38, Runde 4); wer einen Teil nachfragt, hört „läuft“, bis er gesendet oder verworfen ist.
+            with self.auftrag_vorgemerkt(id_ab), self.auftrag_vorgemerkt(id_be):
+                return self._beides_lauf(anfrage_id, teile, id_ab, id_be)
+        except WirdBeendet:
+            return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
+        finally:
+            with self._laufend_sperre:
+                self._beides.discard(anfrage_id)
+
+    def _beides_lauf(self, anfrage_id, teile, id_ab, id_be) -> tuple[HTTPStatus, dict]:
+        """Teil von beides ab der geprüften Form der Eingabe, mit beiden Teilen vorgemerkt."""
+        try:  # beide Teile vollständig vor dem ersten Klick (Review PR #38): eine unvollständige Anfrage storniert nie
+            gepruefte = [self._bestell_eingabe(teil) for teil in teile.values()]
+            if sum(len(set(g[1][0])) for g in gepruefte) > ablauf.MAX_KIND_TAGE:
+                raise ValueError(f"Bitte die Auswahl auf höchstens {ablauf.MAX_KIND_TAGE} Tage über alle Kinder verkleinern.")
+        except ValueError as problem:
+            # Eine schon bekannte Kennung (gespeichertes Ergebnis, läuft, verworfen) beantwortet der Ablauf unten; er sendet nie ein zweites Mal.
+            if self._bekannte_kennung(teile["abbestellen"]["anfrage_id"]) is None:
+                return fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        else:
+            # Beide bestätigten Vorschauen müssen jetzt noch gelten, bevor abbestellt wird (Review PR #38); jeder Teil prüft vor seinem
+            # Senden erneut. Eine schon bekannte Kennung beantwortet der Ablauf unten.
+            with self.schreib_sperre:
+                if (self._bekannte_kennung(teile["abbestellen"]["anfrage_id"]) is None
+                        and self._bekannte_kennung(teile["bestellen"]["anfrage_id"]) is None
+                        and any(self._vorschau_passt(a, b, pa, pr, ko, me, mb)[0] is None for a, b, pr, ko, _, pa, me, mb in gepruefte)):
+                    # Abgelehnt heißt endgültig (Review PR #38, Runde 3): Beide ungesendeten Teile werden verworfen, damit eine verspätete
+                    # Kopie derselben Anfrage auch nach Rückkehr zum alten Stand nie ohne neue Bestätigung sendet.
+                    for teil in teile.values():
+                        self._ungesendet_verwerfen(teil["anfrage_id"])
+                    return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
+        with self.schreib_sperre:
+            # Beide Teile gemeinsam auswerten (Review PR #38, Runde 3): Ist der Bestellteil schon bekannt (verworfen, gespeichert oder
+            # laufend), der Abbestellteil aber nie begonnen, wird nicht mehr abbestellt; der Abbestellteil wird ebenfalls verworfen.
+            if self._bekannte_kennung(id_ab) is None and self._bekannte_kennung(id_be) is not None:
+                self._ungesendet_verwerfen(id_ab)
+                return fehler(HTTPStatus.CONFLICT, self.VERWORFEN_TEXT)
+        status_ab, ab = self.bestellen(teile["abbestellen"])
+        if status_ab not in (HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.ACCEPTED):
+            # Endgültig abgelehnt (etwa Seitenpause): Beide Teile sind ungesendet und werden gesperrt, damit eine Wiederholung derselben
+            # Kennung nie nur abbestellt (Review PR #38). Ein gleichzeitig laufender Versuch bleibt unberührt.
+            with self.schreib_sperre:
+                for kennung in (id_ab, id_be):
+                    self._ungesendet_verwerfen(kennung)
+            return status_ab, ab
+        if status_ab == HTTPStatus.ACCEPTED:  # derselbe Auftrag läuft schon in einer anderen Anfrage
+            return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
+        # Ein schon gespeicherter Bestellteil wird immer zurückgegeben, auch nach einem späten Abbruch: Er ist bestätigt, und eine Meldung
+        # „nicht gesendet“ wäre falsch (Review PR #38, Runde 8). bestellen sendet für ihn nie ein zweites Mal.
+        be_gespeichert = bool(self.speicher.buchungen(id_be)) or self.speicher.bestellanfrage_laden(id_be) is not None
+        if not ablauf.beides_weiter(ab) or (self._gestoppt(id_be) and not be_gespeichert):
+            with self.schreib_sperre:
+                self._ungesendet_verwerfen(id_be)
+            abgebrochen = self._gestoppt(id_be)
+            return antwort(status_ab, {"abbestellen": ab, "bestellen": None, "wiederholt": ab.get("wiederholt", False),
+                                       "stopp": ablauf.BEIDES_ABGEBROCHEN if abgebrochen else ablauf.BEIDES_GESTOPPT,
+                                       **({"abgebrochen": True} if abgebrochen else {})})
+        status_be, be = self.bestellen(teile["bestellen"])
+        if status_be == HTTPStatus.ACCEPTED:  # der Bestellteil läuft in einer anderen Anfrage: die Oberfläche liest beide nach
+            return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
+        if status_be not in (HTTPStatus.OK, HTTPStatus.CREATED):
+            with self.schreib_sperre:  # endgültig ungesendet: eine Wiederholung darf ihn nie nachholen
+                self._ungesendet_verwerfen(id_be)
+        abgebrochen = (self._gestoppt(id_be) and not be_gespeichert) or bool(ab.get("abgebrochen") or be.get("abgebrochen"))
+        zusatz = {"abgebrochen": True} if abgebrochen else {}
+        if status_be not in (HTTPStatus.OK, HTTPStatus.CREATED):
+            stopp = ablauf.BEIDES_ABGEBROCHEN if be.get("abgebrochen") else \
+                f"Das Bestellen wurde nicht gesendet: {be.get('fehler') or 'Der Auftrag läuft noch.'}"
+            return antwort(status_ab, {"abbestellen": ab, "bestellen": None, "wiederholt": ab.get("wiederholt", False), "stopp": stopp,
+                                       **zusatz})
+        return antwort(max(status_ab, status_be), {"abbestellen": ab, "bestellen": be, **zusatz,
+                                                   "wiederholt": ab.get("wiederholt", False) and be.get("wiederholt", False)})
+
+    def _vorschau_passt(self, aktion, bestaetigt, paare, preise, konto, menues, menues_bestaetigt):
+        """Unter der Schreibsperre: die aktuelle Vorschau und die Kontokennzeichen, wenn sie genau der bestätigten Vorschau entsprechen
+        (Tage, Summe, Einzelpreise, Menüs, Konten), sonst (None, None)."""
+        vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
+                                            frist_gemeldet=self.frist_gemeldet(), menues=menues or None)
+        aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"] if t["art"] == aktion}
+        konten = self.speicher.mensamax_kennzeichen()
+        # Das Menü je Tag gehört zur bestätigten Vorschau: gewähltes (beim Bestellen) bzw. gelesenes bestelltes Menü (beim Abbestellen).
+        aktuelle_menues = {(k["kind"], t["datum"]): t["menue"] for k in vorschau["kinder"] for t in k["tage"]
+                           if t["art"] == aktion and t.get("menue")}
+        if (ansicht.bestell_auswahl(vorschau) != bestaetigt or aktuelle_preise != preise or aktuelle_menues != (menues_bestaetigt or {})
+                or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
+            return None, None
+        return vorschau, konten
+
+    def _ungesendet_verwerfen(self, kennung: str) -> None:
+        """Unter der Schreibsperre: verwirft eine Kennung, die nie gesendet hat und gerade in keinem Versuch läuft."""
+        with self._laufend_sperre:
+            if kennung in self._laufend:
+                return
+        if not self.speicher.buchungen(kennung) and self.speicher.bestellanfrage_laden(kennung) is None:
+            self._verwerfen(kennung)
 
     def frist_gemeldet(self) -> frozenset[tuple[str, str]]:
         """(Kind, ISO-Datum), für die MensaMax beim Abbestellen nach der abgelaufenen Bestellfrist gefragt hat: Die Vorschau warnt
@@ -824,36 +1132,41 @@ class Dienst:
 
     def _bestellen_echt(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch,
                         trotz_frist: frozenset = frozenset(), menues: dict | None = None,
-                        menues_bestaetigt: dict | None = None) -> tuple[HTTPStatus, dict]:
+                        menues_bestaetigt: dict | None = None, belegt: bool = False) -> tuple[HTTPStatus, dict]:
+        """belegt: Der Aufrufer hält den Browser schon (Lesen vor dem Bestellen); dann ohne zweites Belegen."""
         with self.schreib_sperre:
             beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
         if beantwortet:
             return beantwortet
+        # Ab hier führt nur dieser (erste) Versuch aus. Jede Ablehnung ohne Versand ist endgültig: Die Kennung wird noch während dieses
+        # Versuchs verworfen, damit eine verspätete oder parallele Kopie nie ohne neue Bestätigung sendet (Review PR #38, Runde 5).
+        status, daten = self._bestellen_erster_versuch(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist,
+                                                       menues, menues_bestaetigt, belegt)
+        if 400 <= status < 500:
+            self._ungesendet_endgueltig(anfrage_id)
+        return status, daten
+
+    def _bestellen_erster_versuch(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist, menues,
+                                  menues_bestaetigt, belegt) -> tuple[HTTPStatus, dict]:
         try:
             abruf_modul.playwright_pruefen()
             geheim = self.geheim()
-            with self.browser_belegen():
+            with nullcontext() if belegt else self.browser_belegen():
                 with self.schreib_sperre:
                     beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
                     if beantwortet:
                         return beantwortet
+                    if self._gestoppt(anfrage_id):  # vor dem ersten Klick abgebrochen: nichts senden, nie nachholen
+                        self._verwerfen(anfrage_id)
+                        return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
                     pause = automatik_modul.pause_grund(self.speicher)
                     if pause:
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
                     anbieter = self.speicher.anbieter_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
-                    vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
-                                                        frist_gemeldet=self.frist_gemeldet(), menues=menues or None)
-                    aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
-                                       if t["art"] == aktion}
-                    konten = self.speicher.mensamax_kennzeichen()
-                    # Das Menü je Tag gehört zur bestätigten Vorschau: gewähltes (beim Bestellen) bzw. gelesenes bestelltes Menü (beim Abbestellen).
-                    aktuelle_menues = {(k["kind"], t["datum"]): t["menue"] for k in vorschau["kinder"] for t in k["tage"]
-                                       if t["art"] == aktion and t.get("menue")}
-                    if (ansicht.bestell_auswahl(vorschau) != bestaetigt or aktuelle_preise != preise
-                            or aktuelle_menues != (menues_bestaetigt or {})
-                            or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
-                        return fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet. "
-                                      "Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+                    vorschau, konten = self._vorschau_passt(aktion, bestaetigt, paare, preise, konto, menues, menues_bestaetigt)
+                    if vorschau is None:  # endgültig: eine verspätete Kopie derselben Kennung sendet nie (Review PR #38, Runde 3)
+                        self._verwerfen(anfrage_id)
+                        return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
                     with self.speicher.eine_transaktion():
                         if self.speicher.anfrage_verworfen(anfrage_id):
                             raise AuftragVerworfen(anfrage_id)
@@ -866,7 +1179,7 @@ class Dienst:
                     ergebnis = buchen_modul.ausfuehren(
                         self.speicher, geheim, anfrage_id, aktion, ergebnis, senden, self.jetzt, self.kanal,
                         self.buchen_fn or mensamax.buchen,
-                        lambda kind, tag: self._vor_klick_manuell(aktion, kind, tag, anbieter), sperre=self.schreib_sperre,
+                        lambda kind, tag: self._vor_klick_manuell(aktion, kind, tag, anbieter, anfrage_id), sperre=self.schreib_sperre,
                         anbieter=anbieter, trotz_frist=trotz_frist)
         except buchen_modul.BuchungAbgelehnt as problem:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
@@ -874,11 +1187,15 @@ class Dienst:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except Belegt:
             return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
-        return antwort(HTTPStatus.CREATED, {**self._einordnen(anfrage_id, ergebnis), "wiederholt": False})
+        return antwort(HTTPStatus.CREATED, {**self._einordnen(anfrage_id, ergebnis), "wiederholt": False,
+                                            **({"abgebrochen": True} if self._gestoppt(anfrage_id) else {})})
 
-    def _vor_klick_manuell(self, aktion: str, kind: str, tag: date, anbieter: dict | None = None) -> str | None:
-        """Unmittelbar vor jedem Klick: Frist, Pause und (nur beim Bestellen) der aktuelle Wochentag des Kindes. Läuft unter der
-        Schreibsperre: Eine gleichzeitig gespeicherte Änderung der Wochentage wirkt entweder vor dem Klick oder danach."""
+    def _vor_klick_manuell(self, aktion: str, kind: str, tag: date, anbieter: dict | None = None,
+                           anfrage_id: str | None = None) -> str | None:
+        """Unmittelbar vor jedem Klick: Abbruch auf Wunsch, Frist, Pause und (nur beim Bestellen) der aktuelle Wochentag des Kindes.
+        Läuft unter der Schreibsperre: Eine gleichzeitig gespeicherte Änderung der Wochentage wirkt entweder vor dem Klick oder danach."""
+        if anfrage_id is not None and self._gestoppt(anfrage_id):
+            return ablauf.ABGEBROCHEN_GRUND
         if anbieter is not None and self._anbieter_geaendert(anbieter, kind):
             return ANBIETER_GEAENDERT
         grund = buchen_modul.frist_grund(self.einstellungen, aktion, tag, self.jetzt())

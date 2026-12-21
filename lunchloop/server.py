@@ -15,7 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import einstellungen, mensamax, regeln
+from . import einstellungen
+from .bestellkern import mensamax, regeln
 from .dienst import ERSTES_DATUM, LETZTES_DATUM, Dienst, antwort, fehler
 
 STATISCH = Path(__file__).parent / "static"
@@ -145,7 +146,7 @@ def handler_bauen(app: Anwendung):
                 return
             # 200 Tage mit bis zu 60 Menüzeichen, auch als JSON-Escapes und nochmals in der Bestätigung.
             grenze = MAX_KOERPER
-            if methode == "POST" and teile.path in ("/api/vorschau", "/api/bestellen"):
+            if methode == "POST" and teile.path in ("/api/vorschau", "/api/bestellen", "/api/bestellen/beides"):
                 grenze = 384 * 1024
             eingabe, problem = self._eingabe(grenze)
             if problem:
@@ -237,11 +238,16 @@ def handler_bauen(app: Anwendung):
                     return dienst.abruf_abbrechen((eingabe or {}).get("nr") if isinstance(eingabe, dict) else None)
                 if muster == ("POST", "vorschau"):
                     return dienst.vorschau(eingabe)
-                if muster == ("POST", "bestellen"):
-                    return dienst.bestellen(eingabe)
+                if muster in (("POST", "bestellen"), ("POST", "bestellen", "beides")):  # beides: erst abbestellen, dann bestellen
+                    status, daten = (dienst.bestellen if len(teile) == 1 else dienst.beides)(eingabe)
+                    dienst.abschluss_merken((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None, status, daten)
+                    return status, daten
+                if muster == ("POST", "abschluesse", "quittieren"):  # die Oberfläche hat den Ausgang gezeigt
+                    return dienst.abschluss_quittieren((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None)
+                if muster == ("POST", "bestellen", "abbrechen"):  # bricht einen laufenden Auftrag ab; Gesendetes bleibt
+                    return dienst.bestellung_abbrechen((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None)
                 if methode == "GET" and teile[0] == "fortschritt" and len(teile) == 2 and 8 <= len(teile[1]) <= 64:
-                    from . import buchen
-                    return antwort(HTTPStatus.OK, buchen.fortschritt(dienst.speicher, teile[1]))
+                    return antwort(HTTPStatus.OK, dienst.fortschritt(teile[1]))
                 if methode == "GET" and teile[0] == "auftrag" and len(teile) >= 2:  # die Kennung darf einen Schrägstrich enthalten (wie beim Bestellen)
                     return dienst.auftrag_status("/".join(teile[1:]))
                 if muster == ("GET", "automatik"):

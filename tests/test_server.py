@@ -175,7 +175,14 @@ class Server(unittest.TestCase):
         for pfad, methode, inhalt in [("vorschau", "vorschau", {"tage": tage}),
                                       ("bestellen", "bestellen", {"tage": tage, "anfrage_id": "test-200",
                                        "bestaetigt": {"tage": tage, "preise": preise, "summe_cent": 76000,
-                                                      "aktion": "bestellen", "konto_stand": "test"}})]:
+                                                      "aktion": "bestellen", "konto_stand": "test"}}),
+                                      # Review PR #38 (Runde 9): die kombinierte Aktion mit ebenso langen Menünamen
+                                      ("bestellen/beides", "beides", {"anfrage_id": "test-beides-200", "abbestellen": {
+                                          "tage": tage[:1], "bestaetigt": {"tage": tage[:1], "preise": preise[:1], "summe_cent": 380,
+                                                                           "aktion": "abbestellen", "konto_stand": "test"}},
+                                       "bestellen": {"tage": tage[1:], "bestaetigt": {
+                                           "tage": tage[1:], "preise": preise[1:], "summe_cent": 75620, "aktion": "bestellen",
+                                           "konto_stand": "test"}}})]:
             with patch.object(self.dienst, methode, return_value=(200, {})) as ziel:
                 self.assertEqual(self.anfrage("POST", "/api/" + pfad, inhalt)[0], 200)
                 ziel.assert_called_once_with(inhalt)
@@ -212,6 +219,15 @@ class Server(unittest.TestCase):
         status, inhalt = self.anfrage("GET", "/api/auftraege")
         self.assertEqual((status, inhalt), (200, {"auftraege": []}))
 
+
+    def test_bestellung_abbrechen_nur_mit_token_und_nur_fuer_die_genannte_kennung(self):
+        self.assertEqual(self.anfrage("POST", "/api/bestellen/abbrechen", {"anfrage_id": "auftrag-1"}, token=False)[0], 401)
+        self.assertEqual(self.anfrage("POST", "/api/bestellen/abbrechen", {})[0], 400)
+        with self.dienst.auftrag_laufend("auftrag-1", []):
+            self.assertEqual(self.anfrage("POST", "/api/bestellen/abbrechen", {"anfrage_id": "auftrag-1"}), (200, {"abgebrochen": True}))
+            self.assertEqual(self.dienst._stopp, {"auftrag-1"})
+        self.assertEqual(self.dienst._stopp, set())  # der Wunsch endet mit dem Auftrag
+        self.assertEqual(self.anfrage("POST", "/api/bestellen/lesen-abbrechen", {"anfrage_id": "auftrag-1"})[0], 404)
 
 if __name__ == "__main__":
     unittest.main()
