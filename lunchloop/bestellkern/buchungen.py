@@ -2,7 +2,8 @@
 # Angepasst für LunchLoop: Importe (eigene Module statt homebase-Pakete), Parameter anbieter (Adresse und Menü als Einstellung), Texte; Menü je Tag: ausfuehren gibt das Menü der Zeile (senden["menue"]) als menue_je_tag an mensamax.buchen weiter; klaeren prüft das gesendete Menü und wertet eine Abbestellung auch ohne Standardmenü am Tag nur als bestätigt, wenn der Status dieses Menüs eindeutig „nicht bestellt“ gelesen wurde, sonst bleibt sie offen (an homebase zurückmelden). offene_wochen: bis zwölf statt acht Wochen voraus (in homebase PR #55 übernommen). klaeren schließt Einträge vergangener Wochen ohne Nachweis als „nicht gebucht“ (MensaMax zeigt sie nicht mehr; nur LunchLoop, homebase übernimmt es mit dem gemeinsamen Kern). fortschritt ohne Sonderfall für fehlenden Speicher (LunchLoop hat immer einen).
 # Paket 2: Teil des gemeinsamen Kerns (bisher lunchloop/buchen.py); App-Name in Texten aus app.angaben().
 # Kern 1.1.0: ausfuehren/_block mit durchgang (Preis aus MensaMax, preis_hinweis, spätere Teile nur bei gesendetem, unbestätigtem Tag gestoppt);
-# ergebnis_erneuern nennt den Hinweis eines bestätigten Tages als grund.
+# vor_senden speichert den angenommenen Preis und den Preishinweis zusammen mit „gesendet“ (buchung_senden); ergebnis_erneuern nennt den
+# Hinweis eines bestätigten Tages als grund, auch nach klaeren().
 """Bestellen und Abbestellen bei MensaMax. Ablauf: KONZEPT.md, Abschnitt 4 („Ablauf einer Bestellung“).
 
 Jede Aktion hat eine feste Kennung und je Kind und Tag einen Eintrag im Aktionsprotokoll (speicher.buchungen):
@@ -52,8 +53,9 @@ def ergebnis_erneuern(speicher, daten: dict, anfrage_id: str, grundlage: dict | 
     ergebnis.setdefault("aktion", zeilen[0]["aktion"] if zeilen else "bestellen")
     for b in zeilen:
         eintrag = _zeile(daten, b)
-        if b["zustand"] == "bestaetigt":  # ein Grund ist hier ein Hinweis (z. B. abweichender Preis im Durchgang)
-            ergebnis["gebucht"].append({**eintrag, "preis_cent": b["preis_cent"], **({"grund": b["grund"]} if b["grund"] else {})})
+        if b["zustand"] == "bestaetigt":  # ein Grund ist hier ein Hinweis: abweichender oder unbekannter Preis im Durchgang (vor dem Klick gespeichert)
+            hinweis = b["grund"] or b.get("preis_hinweis")
+            ergebnis["gebucht"].append({**eintrag, "preis_cent": b["preis_cent"], **({"grund": hinweis} if hinweis else {})})
             ergebnis["summe_cent"] += b["preis_cent"] or 0
         elif b["zustand"] == "nicht_gebucht":
             ergebnis["nicht_gebucht"].append({**eintrag, "grund": b["grund"] or "Nicht gebucht."})
@@ -187,7 +189,7 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
         if z.get("menue"):
             menues.setdefault(z["kind"], {})[tag] = z["menue"]
 
-    def vor_senden(kind: str, tag: date) -> None:
+    def vor_senden(kind: str, tag: date, *gelesen: int | None) -> None:
         # Mit sperre hält der Browserlauf sie über Prüfung, Übergang zu „gesendet“ und Klick (klick_sperre): Eine vorher bestätigte
         # Änderung (z. B. Automatik ausgeschaltet) rutscht nie dazwischen durch.
         # Die Zuordnung kann sich während des Browserlaufs ändern (z. B. in einem anderen Tab): Dann nie auf das neue Konto senden.
@@ -196,7 +198,13 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
         grund = frist_fn(kind, tag) if frist_fn else None  # Aufträge dauern: Die Frist gilt im Augenblick des Sendens
         if grund:
             raise mensamax.NichtSenden(grund)
-        speicher.buchung_senden(anfrage_id, kind, tag.isoformat(), jetzt_fn())
+        if gelesen:  # Durchgang: Den angenommenen Preis und den Hinweis vor dem Klick speichern, nicht erst nach dem Nachlesen.
+            # Fällt danach der Browser aus oder endet die App, bestätigt klaeren() den Tag mit genau diesem Preis und Hinweis.
+            vorschau = auftraege[kind][mensamax.montag(tag)][tag]
+            speicher.buchung_senden(anfrage_id, kind, tag.isoformat(), jetzt_fn(), preis_cent=gelesen[0],
+                                    preis_hinweis=preis_hinweis(vorschau, gelesen[0]))
+        else:
+            speicher.buchung_senden(anfrage_id, kind, tag.isoformat(), jetzt_fn())
 
     ergebnisse: dict = {}
     fehler_text = None
@@ -218,7 +226,6 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
 
     # Endgültige Zustände zuerst nur berechnen; gespeichert wird alles zusammen mit dem gelesenen Stand in einer Transaktion.
     endgueltig: dict[tuple[str, str], tuple[str, str | None, bool]] = {}  # (Kind, Datum) -> (Zustand, Grund, manuell) aus dem Browserlauf
-    gelesener_preis: dict[tuple[str, str], int | None] = {}  # Durchgang: Preis, den MensaMax vor dem Klick zeigte
     nicht_gesendet: dict[tuple[str, str], str] = {}  # (Kind, Datum) -> Grund, falls die Aktion noch "geplant" ist
     gelesen: dict[str, dict] = {}
     for kind, wochen in auftraege.items():
@@ -229,8 +236,6 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
                 if isinstance(wert, dict) and tag in wert.get("tage", {}):
                     r = wert["tage"][tag]
                     endgueltig[(kind, tag.isoformat())] = (r["ergebnis"], r["grund"], bool(r.get("manuell")))
-                    if durchgang and "preis_cent" in r:
-                        gelesener_preis[(kind, tag.isoformat())] = r["preis_cent"]
                 elif isinstance(wert, str):  # Fehlertext: in dieser Woche wurde nichts gesendet
                     nicht_gesendet[(kind, tag.isoformat())] = wert
             if isinstance(wert, dict):
@@ -267,13 +272,8 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
         for b in zeilen:
             neu = zustand_von(b)
             if neu is not None:
-                preis = {}
-                if (schluessel := (b["kind"], b["datum"])) in gelesener_preis:  # Durchgang: der Preis, zu dem gesendet wurde
-                    preis = {"preis_cent": gelesener_preis[schluessel]}
-                    if neu[0] == "bestaetigt":
-                        neu = (neu[0], preis_hinweis(b["preis_cent"], gelesener_preis[schluessel]), neu[2])
                 speicher.buchung_setzen(anfrage_id, b["kind"], b["datum"], neu[0], neu[1], jetzt_fn(), nur_aus=("geplant", "gesendet"),
-                                        manuell=neu[2], **preis)
+                                        manuell=neu[2])
                 speicher.protokollieren("mensamax-buchen", f"{b['kind']} {b['datum']} {b['aktion']}", neu[0] == "bestaetigt",
                                         f"{neu[0]}: {neu[1]}" if neu[1] else neu[0], jetzt_fn())
         return ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, grundlage, jetzt_fn())

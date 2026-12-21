@@ -119,7 +119,7 @@ class Anbieter:
                         # wie Portal.buchen_woche: klick_sperre umschließt Prüfung, Speichern von „gesendet“ und den Klick
                         with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
                             try:  # Scheitert das Speichern des Zustands, wird nicht gesendet
-                                vor_senden(konto.kind, tag)
+                                vor_senden(konto.kind, tag, *((aktuell_preis,) if preis_offen and ziel_bestellt else ()))
                             except mensamax.NichtSenden as grund:
                                 ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": str(grund)}
                                 continue

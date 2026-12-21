@@ -890,7 +890,8 @@ class Portal:
 
         preis_offen (nur Bestellen, ein Durchgang mit ungelesenen Tagen, Entscheidung des Nutzers vom 21.12.2026): Jeder Preis, den
         MensaMax unmittelbar vor dem Klick zeigt, wird angenommen, auch ein unbekannter oder von der Vorschau abweichender. Der so
-        gelesene Preis steht im Ergebnis des Tages ("preis_cent"); der Aufrufer meldet Abweichungen danach. Alle anderen Prüfungen
+        gelesene Preis geht vor dem Klick an vor_senden(tag, preis_cent), damit der Aufrufer ihn mit "gesendet" dauerhaft speichert,
+        und steht zusätzlich im Ergebnis des Tages ("preis_cent"); der Aufrufer meldet Abweichungen danach. Alle anderen Prüfungen
         (Stand, Menü, Knopf, Seitenaufbau) gelten unverändert.
 
         Rückgabe: {"woche": Auswertung der Woche oder Fehlertext, "tage": {Tag: {"gesendet": bool, "ergebnis": "bestaetigt" |
@@ -1086,7 +1087,8 @@ class Portal:
                     continue
                 with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
                     try:
-                        vor_senden(tag)  # speichert "gesendet", bevor irgendetwas ausgelöst wird
+                        # speichert "gesendet", bevor irgendetwas ausgelöst wird; im Durchgang mit dem Preis, den MensaMax gerade zeigt
+                        vor_senden(tag, heute["preis_cent"]) if offen_preis else vor_senden(tag)
                     except NichtSenden as grund:  # z. B. Frist inzwischen abgelaufen, Konto geändert
                         nein(tag, str(grund))
                         continue
@@ -1308,7 +1310,8 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
 
     Ergebnis je Kind: {"wochen": {Montag: Ergebnis von Portal.buchen_woche | Fehlertext}}. Ein Fehlertext heißt: In dieser Woche
     wurde nichts gesendet. Ein Fehler nach dem Senden steckt dagegen im Ergebnis der Woche (Tage "unklar").
-    vor_senden(kind, tag) speichert den Zustand "gesendet" unmittelbar vor jedem Klick; klick_sperre siehe Portal.buchen_woche.
+    vor_senden(kind, tag) speichert den Zustand "gesendet" unmittelbar vor jedem Klick (mit preis_offen: vor_senden(kind, tag, preis_cent)
+    mit dem Preis, den MensaMax vor dem Klick zeigt); klick_sperre siehe Portal.buchen_woche.
     menue_je_tag: Kind -> Tag -> Menü dieses Tages (siehe Portal.buchen_woche, menues); ohne Eintrag gilt das Menü des Kindes.
     preis_offen: siehe Portal.buchen_woche (ein Durchgang mit ungelesenen Tagen nimmt jeden Preis an und meldet ihn danach).
     """
@@ -1364,7 +1367,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             continue
                         try:
                             wahl = {t: m for t, m in (menue_je_tag or {}).get(konto.kind, {}).items() if t in wochen[w]}
-                            je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, kind=konto.kind: vor_senden(kind, tag),
+                            je_woche[w] = sitzung.buchen_woche(w, wochen[w], aktion, lambda tag, *preis, kind=konto.kind: vor_senden(kind, tag, *preis),
                                                                klick_sperre, **({"trotz_frist": frozenset(trotz_frist)} if trotz_frist else {}),
                                                                **({"menues": wahl} if wahl else {}),
                                                                **({"preis_offen": True} if preis_offen else {}))

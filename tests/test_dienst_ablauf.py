@@ -12,7 +12,7 @@ from lunchloop import abruf
 from lunchloop import dienst as dienst_modul
 from lunchloop.bestellkern import ablauf, buchungen
 
-from .test_dienst import DienstBasis
+from .test_dienst import JETZT, DienstBasis
 from .kern.test_buchen import MONTAG, DIENSTAG
 
 WOCHE3 = date(2026, 12, 14)  # beim Abruf der Tests nicht gelesen: „Stand unbekannt“
@@ -98,6 +98,38 @@ class LesenDannBestellen(DienstBasis):
         self.assertTrue(wieder["wiederholt"])
         self.assertEqual({g["datum"]: g.get("grund") for g in wieder["gebucht"]}, {g["datum"]: g.get("grund") for g in antwort["gebucht"]})
         self.assertEqual(len(self.anbieter.gesendet), 2)
+
+    def test_angenommener_preis_bleibt_nach_einem_ausfall_nach_dem_klick_erhalten(self):
+        # Codex-Review PR #39: Der Preis, zu dem gesendet wurde, steht schon mit „gesendet“ im Protokoll. Fällt danach der Browser
+        # aus, bestätigt die spätere Klärung den Tag mit diesem Preis und dem Hinweis, nie mit dem alten Preis der Vorschau.
+        self.abrufen()
+        tage, b = self.bestaetigung(("anna", MONTAG))
+        self.anbieter.preise[MONTAG] = 410
+        self.anbieter.preise[WOCHE3_DI] = None
+        self.anbieter.absturz_nach_senden = True
+        for kennung, sicher, lesen, bestaetigt in (("auftrag-absturz-1", [("anna", MONTAG)], [("ben", WOCHE3_DI)], b),
+                                                    ("auftrag-absturz-2", [], [("ben", WOCHE3_DI)], "auto")):  # Ben im ersten Lauf nie gesendet
+            status, antwort = self.lesen_bestellen(sicher=sicher, lesen=lesen, bestaetigt=bestaetigt, kennung=kennung)
+            self.assertEqual(status, HTTPStatus.CREATED, antwort)
+            self.assertEqual(antwort["gebucht"], [])  # der Browser fiel nach dem Klick aus
+        zeilen = {(z["kind"], z["datum"]): z for k in ("auftrag-absturz-1", "auftrag-absturz-2") for z in self.dienst.speicher.buchungen(k)}
+        self.assertEqual((zeilen[("anna", "2026-12-07")]["zustand"], zeilen[("anna", "2026-12-07")]["preis_cent"]), ("unklar", 410))
+        self.assertEqual((zeilen[("ben", "2026-12-15")]["zustand"], zeilen[("ben", "2026-12-15")]["preis_cent"]), ("unklar", None))
+        # MensaMax hat beide Bestellungen ausgeführt; ein späterer Abruf klärt sie.
+        self.anbieter.absturz_nach_senden = False
+        self.anbieter.bestellt |= {("anna", MONTAG), ("ben", WOCHE3_DI)}
+        spaeter = JETZT + timedelta(minutes=5)
+        self.dienst.jetzt_fest = spaeter
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), spaeter, None, [MONTAG, WOCHE3])
+        self.dienst.buchungen_klaeren()
+        anna = self.dienst.speicher.bestellanfrage_laden("auftrag-absturz-1")
+        self.assertEqual([(g["kind"], g["datum"], g["preis_cent"], g["grund"]) for g in anna["gebucht"]],
+                         [("anna", "2026-12-07", 410, "Bestellt zu 4,10 € statt 3,80 € laut Vorschau.")])
+        self.assertEqual(anna["summe_cent"], 410)
+        ben = self.dienst.speicher.bestellanfrage_laden("auftrag-absturz-2")
+        self.assertEqual([(g["kind"], g["datum"], g["preis_cent"]) for g in ben["gebucht"]], [("ben", "2026-12-15", None)])
+        self.assertIn("nicht erkennbar", ben["gebucht"][0]["grund"])
+        self.assertEqual(ben["ohne_preis"], 1)
 
     def test_unbekannter_preis_wird_bestellt_und_gemeldet(self):
         self.anbieter.preise[WOCHE3] = None

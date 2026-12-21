@@ -55,10 +55,11 @@ class Speicher(Protocol):
     def buchung_planen(self, anfrage_id: str, aktion: str, zeilen: list[tuple], jetzt: datetime,
                        konten: dict[str, str] | None = None) -> str | None: ...
 
-    def buchung_senden(self, anfrage_id: str, kind: str, datum: str, jetzt: datetime) -> None: ...
+    def buchung_senden(self, anfrage_id: str, kind: str, datum: str, jetzt: datetime, preis_cent: int | None = ...,
+                       preis_hinweis: str | None = None) -> None: ...  # preis_cent und preis_hinweis ab Kern 1.1.0 (Durchgang)
 
     def buchung_setzen(self, anfrage_id: str, kind: str, datum: str, zustand: str, grund: str | None, jetzt: datetime,
-                       nur_aus: tuple[str, ...] = ..., manuell: bool = False, preis_cent: int | None = ...) -> bool: ...  # preis_cent ab Kern 1.1.0
+                       nur_aus: tuple[str, ...] = ..., manuell: bool = False) -> bool: ...
 
     def buchungen(self, anfrage_id: str | None = None, nur_offen: bool = False) -> list[dict]: ...
 
