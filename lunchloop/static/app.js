@@ -1599,6 +1599,11 @@ function tagAusMerkung(schluessel) {
 }
 
 /* Warum ein ungelesener Tag nicht bestellt wurde, wenn das Ergebnis keinen Grund nennt: der Stand nach dem Durchgang. */
+/* Grund eines nicht gesendeten Tages im Ergebnis des Durchgangs: „schon bestellt“ ausdrücklich ohne Senden. */
+function uebersprungenText(grund) {
+  return grund === "schon bestellt" ? "Schon bestellt – nichts gesendet" : grund;
+}
+
 function lesenGrund(t) {
   const tag = tagZu(t.kind + "|" + t.datum) || tagAusMerkung(t.kind + "|" + t.datum);  // außerhalb des geladenen Fensters gilt der nachgeladene Stand
   if (!tag) return "MensaMax zeigt den Tag nicht";
@@ -1697,16 +1702,24 @@ async function lesenDannBestellen(erst, knopf, status) {
     const e = r.daten, lesenSchluessel = new Set(erst.lesen.map((t) => t.kind + "|" + t.datum));
     const bearbeitet = new Set(["gebucht", "nicht_gebucht", "unklar", "stand_unbekannt"].flatMap((l) => (e[l] || []).map((z) => z.kind + "|" + z.datum)));
     const grund = Object.fromEntries((e.uebersprungen || []).map((z) => [z.kind + "|" + z.datum, z.grund]));
-    const nicht = erst.lesen.filter((t) => !bearbeitet.has(t.kind + "|" + t.datum))
-      .map((t) => ({name: namen[t.kind] || t.kind, datum: t.datum, grund: grund[t.kind + "|" + t.datum] || lesenGrund(t)}));
+    // Jeder gewählte Tag ohne Ausgang steht mit Grund unter „Nicht bestellt“, auch ein sicherer Tag, den MensaMax inzwischen schon
+    // bestellt zeigt (Review PR #39): Er verschwindet nie aus dem Ergebnis.
+    const ohneAusgang = [...erst.gewaehlt, ...erst.lesen].filter((t, i, alle) => !bearbeitet.has(t.kind + "|" + t.datum)
+      && alle.findIndex((u) => u.kind === t.kind && u.datum === t.datum) === i);
+    const nichtSchluessel = new Set(ohneAusgang.map((t) => t.kind + "|" + t.datum));
+    const nicht = ohneAusgang.map((t) => {
+      const schluessel = t.kind + "|" + t.datum;
+      return {name: namen[t.kind] || t.kind, datum: t.datum,
+              grund: uebersprungenText(grund[schluessel] || (lesenSchluessel.has(schluessel) ? lesenGrund(t) : "Nicht gesendet"))};
+    });
     const liste = () => ergebnisListe("Nicht bestellt", nicht, "");
-    const ohneGelesene = {...e, uebersprungen: (e.uebersprungen || []).filter((z) => !lesenSchluessel.has(z.kind + "|" + z.datum))};  // stehen unter „Nicht bestellt“
+    const ohneGelesene = {...e, uebersprungen: (e.uebersprungen || []).filter((z) => !nichtSchluessel.has(z.kind + "|" + z.datum))};  // stehen unter „Nicht bestellt“
     // Preisabweichungen sind erlaubt und werden nur gemeldet: Der Grund steht am bestätigten Tag, hier zusätzlich ein Hinweis oben.
     const abweichend = (e.gebucht || []).filter((g) => g.grund).length;
     const preisHinweis = abweichend ? el("p", {klasse: "meldung", id: "preis-hinweis"}, `Hinweis: Bei ${abweichend} Essen weicht der Preis von der Vorschau ab oder war in MensaMax nicht erkennbar. Bestellt ist trotzdem; die Preise stehen unten.`) : null;
     auswahlAbziehen([...erst.gewaehlt, ...erst.lesen]);
     if (!bearbeitet.size) {
-      ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "MensaMax bietet keinen der Tage zum Bestellen an. Es wurde nichts gesendet."), liste(),
+      ergebnisAnzeigen(ctx, () => fensterOeffnen("Nichts bestellt", el("p", {klasse: "meldung", id: "lesen-nichts"}, "Es wurde nichts gesendet. Den Grund je Tag nennt die Liste."), liste(),
         el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Es wurde nichts bestellt. ");
     } else {
       ergebnisAnzeigen(ctx, () => ergebnisZeigen(ohneGelesene, null, e.abgebrochen ? abbruchHinweis(e) : null, [liste()], preisHinweis));

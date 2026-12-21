@@ -14,7 +14,7 @@ from lunchloop import abruf, geheim, mensamax, server, speicher
 from lunchloop.dienst import Dienst
 
 from .kern.hilfen import JETZT, browser_starten, expect, sync_playwright
-from .kern.test_buchen import Anbieter, MONTAG
+from .kern.test_buchen import Anbieter, DIENSTAG, MONTAG
 
 BREITEN = {"handy": {"width": 375, "height": 760}, "pc": {"width": 1280, "height": 800}}
 
@@ -3203,7 +3203,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#bestaetigen").click()
         seite.get_by_role("heading", name="Ergebnis").wait_for()
         self.assertEqual([(k, d.isoformat()) for k, d, a_ in self.anbieter.gesendet], [("anna", "2026-12-15")])
-        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: schon bestellt")  # nicht „MensaMax zeigt den Tag nicht“
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: Schon bestellt – nichts gesendet")  # nicht „MensaMax zeigt den Tag nicht“
 
     def test_abbestellen_und_beides_nehmen_nie_ungelesene_tage(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
@@ -3258,7 +3258,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("heading", name="Ergebnis").wait_for()
         self.assertEqual([(k, d.isoformat()) for k, d, a in self.anbieter.gesendet], [("anna", "2026-12-15")])  # der bestellte Tag wird nie erneut gesendet
         expect(seite.locator("#fenster")).to_contain_text("Nicht bestellt")
-        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: schon bestellt")
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: Schon bestellt – nichts gesendet")
 
     def test_ist_beim_durchgang_nichts_zu_bestellen_wird_nichts_gesendet(self):
         seite = self.ungelesene_woche()
@@ -3268,10 +3268,28 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").click()
         seite.locator("#lesen-nichts").wait_for()
-        expect(seite.locator("#fenster")).to_contain_text("MensaMax bietet keinen der Tage zum Bestellen an. Es wurde nichts gesendet.")
-        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: schon bestellt")
+        expect(seite.locator("#fenster")).to_contain_text("Es wurde nichts gesendet. Den Grund je Tag nennt die Liste.")
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: Schon bestellt – nichts gesendet")
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+
+    def test_sicherer_und_ungelesener_tag_schon_bestellt_stehen_beide_mit_grund_im_ergebnis(self):
+        # Review PR #39 (P2): Ist auch der sichere Tag inzwischen bestellt, verschwindet er nicht aus dem Ergebnis.
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="2 Wochen", exact=True).check()
+        seite.locator('[id="w-anna|2026-12-14"]').wait_for()
+        for schluessel in ("anna|2026-12-08", "anna|2026-12-14"):
+            seite.locator(f'[id="w-{schluessel}"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#lesen-hinweis").wait_for()
+        self.anbieter.bestellt = {("anna", DIENSTAG), ("anna", MONTAG + timedelta(days=7))}  # inzwischen anderswo bestellt
+        seite.locator("#bestaetigen").click()
+        seite.locator("#lesen-nichts").wait_for()
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Di., 08.12.: Schon bestellt – nichts gesendet")
+        expect(seite.locator("#fenster")).to_contain_text("Anna, Mo., 14.12.: Schon bestellt – nichts gesendet")
+        self.assertNotIn("MensaMax zeigt den Tag nicht", seite.locator("#fenster").inner_text())
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_tage_hinter_der_grenze_von_mensamax_heissen_noch_nicht_bestellbar_nicht_unbekannt(self):
         seite = self.ungelesene_woche()

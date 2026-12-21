@@ -807,7 +807,11 @@ class Dienst:
         except ValueError as problem:
             return self._bekannte_kennung(anfrage_id) or fehler(HTTPStatus.BAD_REQUEST, str(problem))
         bestaetigte_tage = {(k, d): (preise.get((k, d)), menues_bestaetigt.get((k, d))) for k, d in bestaetigt[0]}
-        if set(bestaetigte_tage) != {(k, d.isoformat()) for k, d in sicher}:
+        # Das Menü jedes bekannten Tages gehört zur Bestätigung (wie im Weg ohne ungelesene Tage): gewählt und bestätigt müssen
+        # übereinstimmen, auch ein fehlendes Menü (Standardmenü) gegenüber einem bestätigten anderen. Sonst wird nichts gesendet.
+        sichere = set(sicher)
+        gewaehlte_menues = {(k, d.isoformat()): m for (k, d), m in menues.items() if (k, d) in sichere}
+        if set(bestaetigte_tage) != {(k, d.isoformat()) for k, d in sicher} or gewaehlte_menues != menues_bestaetigt:
             return fehler(HTTPStatus.BAD_REQUEST, "Die Bestätigung passt nicht zur Auswahl. Bitte die Vorschau neu anzeigen.")
         alle = list(dict.fromkeys(sicher + lesen))
         try:

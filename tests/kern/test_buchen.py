@@ -55,7 +55,8 @@ class Anbieter:
         self.preise: dict[date, int] = {}
         self.ablehnen: set[tuple[str, date]] = set()  # MensaMax führt den Klick nicht aus (z. B. Frist, Guthaben)
         self.seitenfehler: str | None = None  # unbekannter Seitenaufbau vor dem Senden
-        self.seitenfehler_kinder: set[str] = set()  # dasselbe nur für diese Kinder
+        self.seitenfehler_kinder: set[str] = set()  # dasselbe ab diesem Kind: wie mensamax.buchen stoppt es auch alle weiteren Kinder
+        self.anmeldefehler_kinder: set[str] = set()  # Anmeldung nur dieses Kindes scheitert (kein Seitenfehler): die anderen laufen weiter
         self.nach_senden_defekt: set[tuple[str, date]] = set()  # Wochenseite danach nicht lesbar (Tag des Kindes)
         self.absturz_nach_senden: bool = False  # Prozess/Verbindung bricht nach "gesendet" ab
         self.aufrufe: list[dict] = []
@@ -85,15 +86,21 @@ class Anbieter:
         self.trotz.append(sorted(trotz_frist))
         frist_nein: set[tuple[str, date]] = set()
         ergebnis = {}
+        seitenstopp = None  # wie mensamax.buchen: eine geänderte Seite stoppt auch alle weiteren Wochen und Kinder
         for konto in konten:
             je_woche = {}
             ergebnis[konto.kind] = {"wochen": je_woche}
+            if konto.kind in self.seitenfehler_kinder and not seitenstopp:
+                seitenstopp = f"{self.seitenfehler or 'Unbekannter Seitenaufbau.'} Nichts gesendet."
             for montag, tage in auftraege[konto.kind].items():
+                if konto.kind in self.anmeldefehler_kinder:
+                    je_woche[montag] = "Anmeldung bei MensaMax fehlgeschlagen. Nichts gesendet."
+                    continue
                 if self._zeile_fehlt(konto.kind, menue):
                     je_woche[montag] = "Menüzeile im Speiseplan nicht erkennbar. Nichts gesendet."
                     continue
-                if self.seitenfehler or konto.kind in self.seitenfehler_kinder:
-                    je_woche[montag] = f"{self.seitenfehler or 'Unbekannter Seitenaufbau.'} Nichts gesendet."
+                if self.seitenfehler or seitenstopp:
+                    je_woche[montag] = seitenstopp or f"{self.seitenfehler} Nichts gesendet."
                     continue
                 ziel_bestellt = aktion == "bestellen"
                 ergebnis_tage, gesendet = {}, []
@@ -369,6 +376,14 @@ class Fehlerfaelle(BuchenBasis):
         _, ergebnis = self.senden(("anna", MONTAG), ("ben", MONTAG))
         self.assertEqual([g["kind"] for g in ergebnis["gebucht"]], ["anna"])
         self.assertEqual([g["kind"] for g in ergebnis["nicht_gebucht"]], ["ben"])
+
+    def test_seitenfehler_des_ersten_kindes_stoppt_auch_das_zweite(self):
+        # wie mensamax.buchen (seitenstopp): Nach einer geänderten Seite wird für kein weiteres Kind mehr geklickt.
+        self.abrufen()
+        self.anbieter.seitenfehler_kinder = {"anna"}
+        _, ergebnis = self.senden(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual((ergebnis["gebucht"], sorted(g["kind"] for g in ergebnis["nicht_gebucht"])), ([], ["anna", "ben"]))
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_ablehnung_durch_mensamax_ist_nie_gebucht(self):
         self.abrufen()
