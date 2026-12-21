@@ -34,8 +34,14 @@ Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist e
 | `neuLaden()` | baut die sichtbare Ansicht neu auf | Router |
 | `sichtbar()` | zeigt die App gerade die Bestellansicht? | Adresse `#/woche` |
 
-Danach zeigt `ansicht(ziel)` die Bestellansicht. Nach jeder Statusabfrage ruft die App `statusUebernehmen(daten)` auf (ohne gültige Antwort mit
-`null`) und in regelmäßigen Abständen sowie nach dem Schließen von `#fenster` `ansichtAbgleichen(ok)`.
+Reihenfolge beim Start: `einrichten()`, dann den Status laden und mit `statusUebernehmen(daten)` übergeben, dann `ansicht(ziel)`. Die Ansicht braucht
+aus dem Status das heutige Datum (`jetzt`, ISO-Zeit in Europe/Berlin). Fehlt es, ruft sie selbst `statusLaden()` auf; gelingt auch das nicht, zeigt sie
+eine Meldung mit „Erneut laden“ statt der Tafel.
+
+Nach jeder Statusabfrage ruft die App `statusUebernehmen(daten)` auf (ohne gültige Antwort mit `null`). In regelmäßigen Abständen und nach dem Schließen
+von `#fenster` folgt `ansichtAbgleichen(ok)`, solange die Bestellansicht sichtbar ist. Eine eigene Sperre braucht die App dafür nicht: Unter einem offenen
+Fenster, Formular oder Kalender baut die Funktion nichts neu auf und holt es beim nächsten Aufruf nach. Ist `ok` falsch, zeigt sie immer „Stand unbekannt“.
+Deshalb muss das Versprechen von `neuLaden()` erst enden, wenn die Ansicht aufgebaut ist.
 
 **Ohne Menüwahl** (`menuewahl: false`) gibt es keine Auswahl je Tag, und es wird nie ein Menü gesendet: Bestellt wird das Standardmenü. Ein anders
 bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. Der Server der App muss ein Menü je Tag zusätzlich selbst ablehnen

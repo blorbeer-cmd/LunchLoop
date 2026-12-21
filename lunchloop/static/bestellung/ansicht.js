@@ -14,6 +14,12 @@ import {app, heuteIso, zustand} from "./zustand.js";
 /* Oben der gewählte Zeitraum als Tafel mit der Aktionsleiste, darunter die Zwölf-Wochen-Übersicht. Die Leiste bestellt oder bestellt ab, was angehakt ist;
    ohne Haken meint sie die offenen bzw. bestellten Tage des Zeitraums. Beides öffnet zuerst die Vorschau. */
 export async function ansicht(ziel) {
+  // Ohne gültigen Stand der App ist das heutige Datum unbekannt: erst laden; gelingt das nicht, eine Meldung statt einer Tafel zeigen.
+  if (!standGueltig()) await app.statusLaden();
+  if (!standGueltig()) {
+    ziel.replaceChildren(el("p", {klasse: "meldung schlecht", role: "alert"}, `Der Stand von ${app.name} konnte nicht geladen werden. Die Bestellungen lassen sich gerade nicht anzeigen.`), erneutLaden());
+    return;
+  }
   const nr = ++zustand.zeilenNr;  // gemeinsame Nummerierung mit statusZeilenAktualisieren: nur die jüngste Antwort zählt
   zustand.von = zustand.von ? montagVon(zustand.von) : montagVon(heuteIso());
   const r = await app.api("GET", uebersichtPfad());
@@ -21,13 +27,14 @@ export async function ansicht(ziel) {
   zustand.laedt = false;
   if (!r.ok) {
     if (r.status === 400) { zustand.von = null; zustand.fensterVon = null; zustand.spanne = 1; zustand.wochen = UEBERSICHT_WOCHEN; zustand.eigen = null; }  // ein abgelehnter Start bleibt nicht gespeichert
-    ziel.replaceChildren(el("p", {klasse: "meldung schlecht"}, r.daten.fehler), el("button", {klasse: "knopf", type: "button", onclick: () => app.neuLaden()}, "Erneut laden"));
+    ziel.replaceChildren(el("p", {klasse: "meldung schlecht"}, r.daten.fehler), erneutLaden());
     return;
   }
   const u = uebersichtNormalisieren(r.daten);
   zustand.unbekannt = false;  // gültiger Stand: die Aktionsleiste rechnet wieder
   preiseMerken(u.kinder);
   zustand.uebersicht = u;
+  neuaufbauOffen = false;
   const kopf = el("div", {klasse: "seitenkopf"},
     el("h1", {}, "Essen"),
     el("div", {klasse: "seitenkopf-rechts"},
@@ -41,6 +48,9 @@ export async function ansicht(ziel) {
   auswahlAktualisieren();
   if (document.body.classList.contains("ohneverbindung")) zeilenUnbekannt();  // Fehlerbanner aktiv: nie „Nicht bestellt“ aufbauen
 }
+
+function standGueltig() { return /^\d{4}-\d{2}-\d{2}$/.test(heuteIso()); }
+function erneutLaden() { return el("button", {klasse: "knopf", type: "button", onclick: () => app.neuLaden()}, "Erneut laden"); }
 
 /* Lässt sich der Stand nicht laden, gilt jede angezeigte Zeile als „Stand unbekannt“ (Eingaben und Fokus bleiben erhalten). */
 export function zeilenUnbekannt() {
@@ -131,10 +141,16 @@ export function statusUebernehmen(daten) {
 }
 
 /* Die sichtbare Ansicht mit dem Dienst abgleichen, nachdem die App ihren Status geladen hat (ok: ob das gelang). Neu aufgebaut wird nur bei Abweichungen
-   und nie unter einem offenen Formular oder Kalender. */
+   und nie unter einem offenen Fenster, Formular oder Kalender; der Neuaufbau folgt dann beim nächsten Abgleich. Unter einem offenen Fenster ändert sich
+   nur „Stand unbekannt“. */
+let neuaufbauOffen = false;  // zurückgestellter Neuaufbau: Der Abgleich hat den neuen Stand schon übernommen und meldet dieselbe Abweichung nicht immer noch einmal
 export async function ansichtAbgleichen(ok) {
   if (!ok) { zeilenUnbekannt(); return; }
-  if (!ansichtAufgebaut()) return;
-  if (!await statusZeilenAktualisieren() && !document.activeElement.closest("details[open]") && !$("#kalender").open) app.neuLaden();
+  if (!ansichtAufgebaut() || $("#fenster").open) return;
+  if (!await statusZeilenAktualisieren()) neuaufbauOffen = true;
+  if (!neuaufbauOffen || $("#fenster").open || $("#kalender").open || document.activeElement.closest("details[open]")) return;  // das Fenster kann sich während der Abfrage geöffnet haben
+  const fokus = document.activeElement.id;  // z. B. der Auslöser eines eben geschlossenen Fensters: Er wird ersetzt und behält den Tastaturfokus
+  await app.neuLaden();
+  if (fokus && document.activeElement === document.body) document.getElementById(fokus)?.focus({preventScroll: true});
 }
 export function ansichtAufgebaut() { return !!(document.querySelector("#wochenkarte") || document.querySelector("#wochenleer")); }

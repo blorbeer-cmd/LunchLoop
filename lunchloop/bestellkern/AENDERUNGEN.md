@@ -63,3 +63,5 @@ zusammenpassen. Die Python-Module sind unverändert.
   LunchLoop bleibt gleich.
 - `menuewahl: false` (homebase) blendet die Menüwahl je Tag aus, passend zu `MENUEWAHL = False` im Server.
 - Neues, freiwilliges Feld `planhinweis` je Tag der Übersicht: Text der App in der Zelle, ohne Einfluss auf das Bestellen.
+- Für die Einbindung abgesichert: Die erste Ansicht lädt einen fehlenden Status selbst oder meldet den Fehler, und der Abgleich baut die
+  Tafel nie unter einem offenen Fenster neu auf, sondern holt das danach nach und erhält den Tastaturfokus.
