@@ -132,6 +132,7 @@ class Dienst:
         self.browser_sperre = threading.Lock()
         self._laufend_sperre = threading.Lock()
         self._vorgemerkt: dict[str, int] = {}  # Kennung -> Anzahl: zweiter Teil einer kombinierten Aktion, gilt bis zum Senden als laufend
+        self._beides: set[str] = set()  # Gesamtkennungen laufender kombinierter Aktionen: eine parallele Kopie hört „läuft“
         self._laufend: dict[str, list[list[tuple[str, str]]]] = {}
         self._abschluesse: dict[str, dict] = {}  # Kennung -> Abschluss ohne Eintrag unter „Meldungen“, bis die Oberfläche ihn gezeigt hat
         self._stopp: set[str] = set()  # Kennungen laufender Aufträge, die auf Wunsch abgebrochen werden: kein weiterer Klick
@@ -841,6 +842,15 @@ class Dienst:
             beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
         if beantwortet:
             return beantwortet
+        # Wie beim Bestellen ohne ungelesene Tage (Review PR #38, Runde 5): Ab hier führt nur dieser (erste) Versuch aus, und jede Ablehnung
+        # ohne Versand ist endgültig. Die Kennung wird verworfen, damit eine verspätete oder parallele Kopie nie ohne neue Bestätigung sendet.
+        status, daten = self._durchgang_erster_versuch(anfrage_id, versuch, alle, sicher, kinder, konten, konto_bestaetigt, menues, preise)
+        if 400 <= status < 500:
+            self._ungesendet_endgueltig(anfrage_id)
+        return status, daten
+
+    def _durchgang_erster_versuch(self, anfrage_id, versuch, alle, sicher, kinder, konten, konto_bestaetigt, menues,
+                                  preise) -> tuple[HTTPStatus, dict]:
         try:
             abruf_modul.playwright_pruefen()
             geheim = self.geheim()
@@ -889,18 +899,15 @@ class Dienst:
                         lambda kind, tag: self._vor_klick_manuell("bestellen", kind, tag, anbieter, anfrage_id), sperre=self.schreib_sperre,
                         anbieter=anbieter, durchgang=True)
         except buchen_modul.BuchungAbgelehnt as problem:
-            self._lesen_ungesendet_verwerfen(anfrage_id)
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as problem:
-            self._lesen_ungesendet_verwerfen(anfrage_id)
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except Belegt:
-            self._lesen_ungesendet_verwerfen(anfrage_id)
             return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
         return antwort(HTTPStatus.CREATED, {**self._einordnen(anfrage_id, ergebnis), "wiederholt": False,
                                             **({"abgebrochen": True} if self._gestoppt(anfrage_id) else {})})
 
-    def _lesen_ungesendet_verwerfen(self, anfrage_id: str) -> None:
+    def _ungesendet_endgueltig(self, anfrage_id: str) -> None:
         """Im eigenen (ersten) Versuch: verwirft die Kennung, wenn nichts gesendet oder gespeichert wurde; „nichts gesendet“ ist endgültig."""
         with self.schreib_sperre:
             if not self.speicher.buchungen(anfrage_id) and self.speicher.bestellanfrage_laden(anfrage_id) is None:
@@ -958,6 +965,10 @@ class Dienst:
         if set(eingabe) != {"anfrage_id", "abbestellen", "bestellen"}:
             return fehler(HTTPStatus.BAD_REQUEST, "Ungültige Angaben.")
         id_ab, id_be = teile["abbestellen"]["anfrage_id"], teile["bestellen"]["anfrage_id"]
+        with self._laufend_sperre:  # parallele Kopien derselben Gesamtkennung: nur eine führt aus, die anderen lesen nach (Review PR #38, Runde 5)
+            if anfrage_id in self._beides:
+                return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
+            self._beides.add(anfrage_id)
         try:
             # Beide Teile sind schon vor der ersten Prüfung vorgemerkt und bleiben es bis zum Ende: Ein Abbruch in dieser Zeit gilt und wird
             # nicht weggeräumt (Review PR #38, Runde 4); wer einen Teil nachfragt, hört „läuft“, bis er gesendet oder verworfen ist.
@@ -965,6 +976,9 @@ class Dienst:
                 return self._beides_lauf(anfrage_id, teile, id_ab, id_be)
         except WirdBeendet:
             return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
+        finally:
+            with self._laufend_sperre:
+                self._beides.discard(anfrage_id)
 
     def _beides_lauf(self, anfrage_id, teile, id_ab, id_be) -> tuple[HTTPStatus, dict]:
         """Teil von beides ab der geprüften Form der Eingabe, mit beiden Teilen vorgemerkt."""
@@ -1076,6 +1090,16 @@ class Dienst:
             beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
         if beantwortet:
             return beantwortet
+        # Ab hier führt nur dieser (erste) Versuch aus. Jede Ablehnung ohne Versand ist endgültig: Die Kennung wird noch während dieses
+        # Versuchs verworfen, damit eine verspätete oder parallele Kopie nie ohne neue Bestätigung sendet (Review PR #38, Runde 5).
+        status, daten = self._bestellen_erster_versuch(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist,
+                                                       menues, menues_bestaetigt, belegt)
+        if 400 <= status < 500:
+            self._ungesendet_endgueltig(anfrage_id)
+        return status, daten
+
+    def _bestellen_erster_versuch(self, anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist, menues,
+                                  menues_bestaetigt, belegt) -> tuple[HTTPStatus, dict]:
         try:
             abruf_modul.playwright_pruefen()
             geheim = self.geheim()
