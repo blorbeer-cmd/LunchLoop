@@ -54,6 +54,10 @@ class Belegt(Exception):
     """Ein anderer Browserlauf (Abruf, Bestellung, Automatik) läuft gerade."""
 
 
+STAND_GEAENDERT = ("Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und "
+                   "erneut bestätigen.")
+
+
 def antwort(status: HTTPStatus, inhalt: dict) -> tuple[HTTPStatus, dict]:
     return status, inhalt
 
@@ -788,8 +792,11 @@ class Dienst:
                 if preise is None or eingabe["bestaetigt"].get("konto_stand") is None:
                     raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
                 menues_bestaetigt = bestaetigte_menues(eingabe)
-                if sum(p for p in preise.values() if p is not None) != bestaetigt[1]:  # die erst zu lesenden Tage zählen noch nicht mit
-                    raise ValueError("Die bestätigte Summe passt nicht zu den Einzelpreisen. Bitte die Vorschau neu anzeigen.")
+                # Genau ein Preis je bestätigtem Tag, keine fremden Einträge, und die Summe passt dazu; die erst zu lesenden Tage zählen
+                # noch nicht mit (Review PR #38).
+                if set(preise) != set(bestaetigt[0]) or sum(p or 0 for p in preise.values()) != bestaetigt[1] \
+                        or any(p is not None and p < 0 for p in preise.values()):
+                    raise ValueError("Die bestätigten Einzelpreise passen nicht zur Auswahl. Bitte die Vorschau neu anzeigen.")
             elif "bestaetigt" in eingabe or ("tage" in eingabe and tage != []):
                 raise ValueError("Ungültige Auswahl.")
             else:
@@ -940,6 +947,14 @@ class Dienst:
             # Eine schon bekannte Kennung (gespeichertes Ergebnis, läuft, verworfen) beantwortet der Ablauf unten; er sendet nie ein zweites Mal.
             if self._bekannte_kennung(teile["abbestellen"]["anfrage_id"]) is None:
                 return fehler(HTTPStatus.BAD_REQUEST, str(problem))
+        else:
+            # Beide bestätigten Vorschauen müssen jetzt noch gelten, bevor abbestellt wird (Review PR #38); jeder Teil prüft vor seinem
+            # Senden erneut. Eine schon bekannte Kennung beantwortet der Ablauf unten.
+            with self.schreib_sperre:
+                neu = (self._bekannte_kennung(teile["abbestellen"]["anfrage_id"]) is None
+                       and self._bekannte_kennung(teile["bestellen"]["anfrage_id"]) is None)
+                if neu and any(self._vorschau_passt(a, b, pa, pr, ko, me, mb)[0] is None for a, b, pr, ko, _, pa, me, mb in gepruefte):
+                    return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
         id_ab, id_be = teile["abbestellen"]["anfrage_id"], teile["bestellen"]["anfrage_id"]
         try:
             # Wer einen Teil nachfragt, hört „läuft“, bis er gesendet oder verworfen ist; ein früher Abbruch trifft so beide Teile, auch bevor
@@ -979,6 +994,21 @@ class Dienst:
                                        **zusatz})
         return antwort(max(status_ab, status_be), {"abbestellen": ab, "bestellen": be, **zusatz,
                                                    "wiederholt": ab.get("wiederholt", False) and be.get("wiederholt", False)})
+
+    def _vorschau_passt(self, aktion, bestaetigt, paare, preise, konto, menues, menues_bestaetigt):
+        """Unter der Schreibsperre: die aktuelle Vorschau und die Kontokennzeichen, wenn sie genau der bestätigten Vorschau entsprechen
+        (Tage, Summe, Einzelpreise, Menüs, Konten), sonst (None, None)."""
+        vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
+                                            frist_gemeldet=self.frist_gemeldet(), menues=menues or None)
+        aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"] if t["art"] == aktion}
+        konten = self.speicher.mensamax_kennzeichen()
+        # Das Menü je Tag gehört zur bestätigten Vorschau: gewähltes (beim Bestellen) bzw. gelesenes bestelltes Menü (beim Abbestellen).
+        aktuelle_menues = {(k["kind"], t["datum"]): t["menue"] for k in vorschau["kinder"] for t in k["tage"]
+                           if t["art"] == aktion and t.get("menue")}
+        if (ansicht.bestell_auswahl(vorschau) != bestaetigt or aktuelle_preise != preise or aktuelle_menues != (menues_bestaetigt or {})
+                or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
+            return None, None
+        return vorschau, konten
 
     def _ungesendet_verwerfen(self, kennung: str) -> None:
         """Unter der Schreibsperre: verwirft eine Kennung, die nie gesendet hat und gerade in keinem Versuch läuft."""
@@ -1029,19 +1059,9 @@ class Dienst:
                     if pause:
                         return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
                     anbieter = self.speicher.anbieter_parameter()  # dieselbe Konfiguration für Planung, Kennzeichen und Browser
-                    vorschau = ansicht.bestell_vorschau(self._daten_belegt(), paare, self.jetzt(), self.einstellungen, aktion, echt=True,
-                                                        frist_gemeldet=self.frist_gemeldet(), menues=menues or None)
-                    aktuelle_preise = {(k["kind"], t["datum"]): t["preis_cent"] for k in vorschau["kinder"] for t in k["tage"]
-                                       if t["art"] == aktion}
-                    konten = self.speicher.mensamax_kennzeichen()
-                    # Das Menü je Tag gehört zur bestätigten Vorschau: gewähltes (beim Bestellen) bzw. gelesenes bestelltes Menü (beim Abbestellen).
-                    aktuelle_menues = {(k["kind"], t["datum"]): t["menue"] for k in vorschau["kinder"] for t in k["tage"]
-                                       if t["art"] == aktion and t.get("menue")}
-                    if (ansicht.bestell_auswahl(vorschau) != bestaetigt or aktuelle_preise != preise
-                            or aktuelle_menues != (menues_bestaetigt or {})
-                            or buchen_modul.konto_stand(konten, [k["kind"] for k in vorschau["kinder"]]) != konto):
-                        return fehler(HTTPStatus.CONFLICT, "Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet. "
-                                      "Bitte die Vorschau neu anzeigen und erneut bestätigen.")
+                    vorschau, konten = self._vorschau_passt(aktion, bestaetigt, paare, preise, konto, menues, menues_bestaetigt)
+                    if vorschau is None:
+                        return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
                     with self.speicher.eine_transaktion():
                         if self.speicher.anfrage_verworfen(anfrage_id):
                             raise AuftragVerworfen(anfrage_id)
