@@ -705,6 +705,49 @@ class Beides(DienstBasis):
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertIn(("anna", MONTAG), self.anbieter.bestellt)
 
+    def test_abgelehnte_vorschau_sperrt_beide_teile_auch_nach_rueckkehr_zum_alten_stand(self):
+        # Review PR #38 (Runde 3): eine verspätete Kopie derselben Anfrage sendet nach der Ablehnung nie ohne neue Bestätigung.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-beides-alt", "abbestellen": self.teil("abbestellen", ("anna", MONTAG)),
+                   "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", DIENSTAG)}  # inzwischen anderswo bestellt
+        self.abrufen()
+        status, antwort = self.dienst.beides(anfrage)
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.anbieter.bestellt = {("anna", MONTAG)}  # zurück zum alten Stand
+        self.abrufen()
+        status, antwort = self.dienst.beides(anfrage)
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
+
+    def test_einzelauftrag_mit_veralteter_vorschau_bleibt_gesperrt(self):
+        # Review PR #38 (Runde 3), gleiche Regel ohne Doppelauftrag
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-einzeln-alt", "aktion": "bestellen", **self.teil("bestellen", ("ben", DIENSTAG))}
+        self.anbieter.bestellt = {("ben", DIENSTAG)}
+        self.abrufen()
+        self.assertEqual(self.dienst.bestellen(anfrage)[0], HTTPStatus.CONFLICT)
+        self.anbieter.bestellt = set()
+        self.abrufen()
+        status, antwort = self.dienst.bestellen(anfrage)
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_verworfener_bestellteil_verhindert_das_abbestellen(self):
+        # Review PR #38 (Runde 3): beide Teile gemeinsam auswerten, nie nur abbestellen.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        self.assertEqual(self.dienst.auftrag_status("auftrag-beides-1" + ablauf.BEIDES_ENDUNG_BE)[1]["status"], "unbekannt")  # verwirft
+        status, antwort = self.beides()
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
+        status, _ = self.beides()  # auch eine Wiederholung storniert nicht
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_zusammen_hoechstens_200_tage(self):
         def teil(aktion, kind, start, anzahl):
             tage = [{"kind": kind, "datum": (start + timedelta(days=i)).isoformat()} for i in range(anzahl)]
