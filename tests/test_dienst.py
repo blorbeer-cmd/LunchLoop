@@ -11,6 +11,7 @@ from http import HTTPStatus
 from unittest.mock import patch
 
 from lunchloop import abruf, automatik as automatik_modul, buchen as buchen_modul, einstellungen, geheim, mensamax
+from lunchloop.bestellkern import steuerung
 from lunchloop.dienst import Dienst
 from lunchloop.konto import MensaMaxKonto
 
@@ -71,6 +72,37 @@ class DienstBasis(unittest.TestCase):
         status, v = self.vorschau_mit_konten({"aktion": aktion, "tage": [{"kind": k, "datum": t.isoformat()} for k, t in paare]})
         self.assertEqual(status, HTTPStatus.OK, v)
         return {(k["kind"], t["datum"]): t for k in v["kinder"] for t in k["tage"]}
+
+
+class OhneMenuewahl(DienstBasis):
+    """Kern 1.2.0, Schalter MENUEWAHL = False (homebase, Entscheidung des Nutzers vom 20.12.2026): Ein Menü je Tag wird in Vorschau,
+    bestätigter Bestellung und im Durchgang mit ungelesenen Tagen abgelehnt, ohne zu senden; ohne Menüangabe gilt das Standardmenü."""
+
+    def setUp(self):
+        super().setUp()
+        self.dienst.MENUEWAHL = False
+        self.abrufen()
+
+    def test_menue_je_tag_wird_ohne_versand_abgelehnt(self):
+        tage = [{"kind": "anna", "datum": MONTAG.isoformat(), "menue": "Allergikeressen"}]
+        status, antwort = self.vorschau_mit_konten({"aktion": "bestellen", "tage": tage})
+        self.assertEqual((status, antwort["fehler"]), (HTTPStatus.BAD_REQUEST, steuerung.OHNE_MENUEWAHL))
+        bestaetigt = {"aktion": "bestellen", "tage": tage, "summe_cent": 420, "preise": [{"kind": "anna", "datum": MONTAG.isoformat(),
+                      "preis_cent": 420}], "konto_stand": self.konten()}
+        status, antwort = self.dienst.bestellen({"anfrage_id": "auftrag-menue-x1", "aktion": "bestellen", "tage": tage, "bestaetigt": bestaetigt})
+        self.assertEqual((status, antwort["fehler"]), (HTTPStatus.BAD_REQUEST, steuerung.OHNE_MENUEWAHL))
+        ungelesen = MONTAG + timedelta(weeks=3)
+        status, antwort = self.dienst.bestellen({"anfrage_id": "auftrag-menue-x2", "aktion": "bestellen", "tage": [], "konten": self.konten(),
+                                                 "lesen": [{"kind": "ben", "datum": ungelesen.isoformat(), "menue": "Allergikeressen"}]})
+        self.assertEqual((status, antwort["fehler"]), (HTTPStatus.BAD_REQUEST, steuerung.OHNE_MENUEWAHL))
+        self.assertEqual((self.anbieter.gesendet, self.anbieter.aufrufe), ([], []))
+
+    def test_ohne_menuangabe_wird_das_standardmenue_bestellt(self):
+        status, antwort = self.bestellen(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual({(g["kind"], g["datum"]) for g in antwort["gebucht"]}, {("anna", "2026-12-07"), ("ben", "2026-12-07")})
+        self.assertEqual(self.anbieter.aufrufe[0]["menue"], {"anna": "Tagesessen Kita", "ben": "Tagesessen Kita"})
+        self.assertIsNone(self.anbieter.aufrufe[0]["menue_je_tag"])
 
 
 class Bestellen(DienstBasis):
