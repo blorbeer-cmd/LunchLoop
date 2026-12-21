@@ -338,6 +338,11 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(antwort["verworfen"], ["anna"])
         self.assertEqual(self.anbieter.gesendet, [])
+        # Abgelehnt heißt endgültig (Review PR #38, Runde 3): dieselbe Kennung mit passender Zuordnung sendet nie ohne neue Auswahl.
+        status, antwort = self.dienst.bestellen({"anfrage_id": "auftrag-konto-1", "aktion": "bestellen",
+                                                 "lesen": [{"kind": "anna", "datum": WOCHE3.isoformat()}], "konten": konten})
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_wiederholte_kennung_sendet_nie_ein_zweites_mal(self):
         status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)], kennung="auftrag-lesen-fest")
