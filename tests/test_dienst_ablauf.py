@@ -2,6 +2,7 @@
 """Ungelesene Tage in einem Durchgang bestellen (je Woche lesen und gleich klicken), und die kombinierte Aktion (erst abbestellen, dann bestellen) laufen im Dienst.
 Mensahaus wird simuliert, nie angesprochen. Erfundene Daten für zwei Kinder."""
 
+import sqlite3
 import threading
 import unittest
 from datetime import date, timedelta
@@ -851,9 +852,13 @@ class Beides(DienstBasis):
             ergebnis = echt_bestellen(eingabe)
             if not faeden:
                 self.dienst.browser_sperre.release()  # der andere Abruf ist vorbei
-                faeden.append(threading.Thread(target=lambda: zweite.append(self.dienst.beides(anfrage))))
+                def zweite_kopie():
+                    zweite.append(self.dienst.beides(anfrage))
+                    klickt.set()  # fertig ohne Klick: auch dann geht es weiter
+
+                faeden.append(threading.Thread(target=zweite_kopie))
                 faeden[0].start()
-                klickt.wait(2)
+                klickt.wait(5)  # bis die zweite Kopie klickt oder fertig ist
             return ergebnis
 
         self.anbieter.beim_klick = beim_klick
@@ -881,6 +886,33 @@ class Beides(DienstBasis):
         status, antwort = self.dienst.bestellen(anfrage)
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_bestaetigter_abbruch_haelt_auch_nach_einem_speicherfehler(self):
+        # Review PR #38 (Runde 6): Abbruch während des Abbestellens, danach ein vorübergehender Datenbankfehler beim Verwerfen des
+        # Bestellteils. Die Wiederholung derselben Kennung (ohne Statusabfrage) darf den Bestellteil nie nachholen.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-beides-1", "abbestellen": self.teil("abbestellen", ("anna", MONTAG)),
+                   "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
+
+        def abbrechen(kind, tag):
+            self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-beides-1")[1], {"abgebrochen": True})
+
+        echt_verwerfen = self.dienst._ungesendet_verwerfen
+
+        def verwerfen(kennung):
+            if kennung.endswith(ablauf.BEIDES_ENDUNG_BE):
+                raise sqlite3.OperationalError("database is locked")
+            return echt_verwerfen(kennung)
+
+        self.anbieter.beim_klick = abbrechen
+        with patch.object(self.dienst, "_ungesendet_verwerfen", side_effect=verwerfen), self.assertRaises(sqlite3.OperationalError):
+            self.dienst.beides(anfrage)
+        self.anbieter.beim_klick = None
+        status, antwort = self.dienst.beides(anfrage)
+        self.assertIsNone(antwort.get("bestellen"), antwort)
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen")])
+        self.assertEqual(self.anbieter.bestellt, set())
 
     def test_zusammen_hoechstens_200_tage(self):
         def teil(aktion, kind, start, anzahl):
