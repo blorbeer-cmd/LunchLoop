@@ -35,7 +35,7 @@ class Grenzen(unittest.TestCase):
 
     def test_kern_liegt_ohne_unterordner_und_nur_mit_erwarteten_dateien_vor(self):
         ordner = WURZEL / KERN_ORDNER
-        andere = sorted(p.name for p in ordner.iterdir() if p.name != "__pycache__" and p.suffix not in (".py", ".md") and p.name != "VERSION")
+        andere = sorted(p.name for p in ordner.iterdir() if p.name != "__pycache__" and p.suffix not in (".py", ".md") and p.name not in ("VERSION", "LICENSE"))
         self.assertEqual(andere, [])
 
     def test_version_hat_die_form_x_y_z_und_steht_in_den_aenderungen(self):

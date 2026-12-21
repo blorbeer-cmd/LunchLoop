@@ -264,13 +264,15 @@ def bestell_ergebnis_start(vorschau: dict, aktion: str, nur: frozenset | None) -
 
 
 def bestellen(speicher, simulator, daten: dict, paare: list[tuple[str, date]], anfrage_id: str,
-              jetzt: datetime, einst: Einstellungen, aktion: str = "bestellen", nur: frozenset | None = None) -> dict:
-    """Bestellt alle bestellbaren Tage, liest danach jeden Tag erneut und meldet je Tag das Ergebnis.
+              jetzt: datetime, einst: Einstellungen, aktion: str = "bestellen", nur: frozenset | None = None,
+              echt: bool = True, einordnen=None) -> dict:
+    """Bestellt alle bestellbaren Tage im Simulator, liest danach jeden Tag erneut und meldet je Tag das Ergebnis.
 
     Nur bestätigte Tage gelten als gebucht. Ohne Bestätigung heißt es "unklar", nie "gebucht".
-    nur: Kind-Tag-Paare der bestätigten Vorschau; andere Tage werden nie gesendet.
+    nur: Kind-Tag-Paare der bestätigten Vorschau; andere Tage werden nie gesendet. echt und einordnen wie bei bestell_vorschau
+    (homebase mit Beispieldaten: echt=False und der Plan-Haken des Familienplans).
     """
-    vorschau = bestell_vorschau(daten, paare, jetzt, einst, aktion)
+    vorschau = bestell_vorschau(daten, paare, jetzt, einst, aktion, echt=echt, einordnen=einordnen)
     ergebnis, senden = bestell_ergebnis_start(vorschau, aktion, nur)
     senden_fn = simulator.bestellen if aktion == "bestellen" else simulator.abbestellen
     for z in senden:
