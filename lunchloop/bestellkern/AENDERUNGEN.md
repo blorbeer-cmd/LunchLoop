@@ -31,7 +31,8 @@ akzeptabel, weise nur danach darauf hin.“).
   an `vor_senden(kind, tag, preis_cent)` und steht im Ergebnis des Tages (`preis_cent`). Neu `mensamax.SCHON_BESTELLT`.
 - `buchungen.ausfuehren(durchgang=True)`: Der gelesene Preis wird vor dem Klick zusammen mit „gesendet“ zum Preis der Buchung, eine
   Abweichung oder ein unbekannter Preis als Hinweis (`preis_hinweis`). Er erscheint am bestätigten Tag im Ergebnis als `grund`, auch wenn
-  erst `klaeren()` nach einem Ausfall bestätigt. Spätere Teile stoppen nur nach einem gesendeten, nicht bestätigten Tag.
+  erst `klaeren()` nach einem Ausfall bestätigt. Spätere Teile stoppen nach einem gesendeten, nicht bestätigten Tag und dauerhaft nach
+  einer geänderten Seite (auch wenn in diesem Teil nichts gesendet wurde); andere ungesendete Tage halten sie nicht auf.
 - Entfällt: `ablauf.nach_dem_lesen`, `LESEN_GEAENDERT`, `LESEN_GESCHEITERT`, `LESEN_ABGEBROCHEN` (kein Lesen vor dem Bestellen mehr).
 - App-Schnittstelle: `speicher.buchung_senden(..., preis_cent=…, preis_hinweis=…)` speichert Preis und Hinweis mit „gesendet“;
   `speicher.buchungen()` liefert `preis_hinweis` (neue Spalte, ältere Datenbanken werden beim Start ergänzt).

@@ -3304,6 +3304,15 @@ class Oberflaeche(unittest.TestCase):
         expect(fenster).to_contain_text("14. Dezember: 3,80 €")
         expect(fenster).to_contain_text("15. Dezember: Bestellt, der Preis war in MensaMax nicht erkennbar")
         expect(fenster).to_contain_text("Summe: 3,80 € bekannt, 1 Preis offen")
+        expect(seite.locator("#preis-hinweis")).to_contain_text("Bei 1 Essen")
+        # Erneut geöffnet über „Meldungen“ → „Ansehen“: dieselben Preisangaben (Review PR #39).
+        seite.get_by_role("button", name="Schließen", exact=True).click()
+        seite.get_by_role("link", name="Meldungen").click()
+        seite.locator("#auftraege").get_by_role("button", name="Ansehen").first.click()
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        expect(fenster).to_contain_text("14. Dezember: 3,80 €")
+        expect(fenster).to_contain_text("15. Dezember: Bestellt, der Preis war in MensaMax nicht erkennbar")
+        expect(seite.locator("#preis-hinweis")).to_contain_text("Bei 1 Essen")
 
     def test_tage_hinter_der_grenze_von_mensamax_heissen_noch_nicht_bestellbar_nicht_unbekannt(self):
         seite = self.ungelesene_woche()

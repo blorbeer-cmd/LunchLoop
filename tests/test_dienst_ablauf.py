@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from lunchloop import abruf
 from lunchloop import dienst as dienst_modul
-from lunchloop.bestellkern import ablauf, buchungen
+from lunchloop.bestellkern import ablauf, buchungen, seitencheck
 
 from .test_dienst import JETZT, DienstBasis
 from .kern.test_buchen import MONTAG, DIENSTAG
@@ -172,6 +172,32 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
         self.assertEqual(len(self.anbieter.aufrufe), 2)
         self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("ben", WOCHE3_DI)])
+
+    def test_geaenderte_seite_stoppt_alle_spaeteren_teile_desselben_auftrags(self):
+        # Review PR #39 (P1): Auch ohne gesendeten Tag hebt ein späterer Teil den Seitenstopp nie auf (dort ist die Seite vielleicht
+        # wieder lesbar, die Pause würde aufgehoben). Drei Teile, nur der erste sieht die geänderte Seite: nichts wird gesendet.
+        echt = self.anbieter
+
+        def erster_teil_mit_geaenderter_seite(*args, **kwargs):
+            echt.seitenfehler = seitencheck.meldung([seitencheck.MARKIERUNG]) if not echt.aufrufe else None
+            return echt(*args, **kwargs)
+
+        self.dienst.buchen_fn = erster_teil_mit_geaenderter_seite
+        with patch.object(buchungen, "BLOCKGROESSE", 1):
+            status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("anna", WOCHE3_DI), ("ben", WOCHE3_DI)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual((len(echt.aufrufe), echt.gesendet, antwort["gebucht"]), (1, [], []))
+        gruende = {(z["kind"], z["datum"]): z["grund"] for z in antwort["nicht_gebucht"] + antwort["unklar"]}
+        self.assertEqual(set(gruende), {("anna", "2026-12-14"), ("anna", "2026-12-15"), ("ben", "2026-12-15")})
+        self.assertIn("geänderte Seite", gruende[("ben", "2026-12-15")])
+
+    def test_schon_bestellte_tage_halten_drei_teile_nicht_auf(self):
+        self.anbieter.bestellt = {("anna", WOCHE3)}
+        with patch.object(buchungen, "BLOCKGROESSE", 1):
+            status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("anna", WOCHE3_DI), ("ben", WOCHE3_DI)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(len(self.anbieter.aufrufe), 3)
+        self.assertEqual(sorted((k, t) for k, t, _ in self.anbieter.gesendet), [("anna", WOCHE3_DI), ("ben", WOCHE3_DI)])
 
     def test_gesendeter_aber_nicht_bestaetigter_tag_stoppt_spaetere_teile(self):
         self.anbieter.ablehnen = {("anna", WOCHE3)}  # MensaMax zeigt nach dem Klick keine Änderung
