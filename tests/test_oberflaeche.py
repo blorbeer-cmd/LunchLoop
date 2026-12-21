@@ -3449,21 +3449,22 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
     def test_ausgang_nach_geschlossenem_app_fenster_erscheint_beim_naechsten_oeffnen(self):
-        # Review PR #38: Das ganze App-Fenster wird während des Lesens geschlossen; der Dienst hält den Ausgang vor.
+        # Review PR #38: Das ganze App-Fenster wird geschlossen, bevor etwas gesendet ist; der Dienst hält den Ausgang vor.
         seite = self.ungelesene_woche()
         begonnen, weiter = threading.Event(), threading.Event()
-        echt = mensamax.lesen
-        def lesen_haelt(*args, **kwargs):
+        echt = abruf.playwright_pruefen
+        def start_haelt():  # der Dienst hängt vor dem Start des Browsers
             begonnen.set()
             weiter.wait(10)
-            return echt(*args, **kwargs)
+            return echt()
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
-        with patch.object(mensamax, "lesen", lesen_haelt):
+        with patch.object(abruf, "playwright_pruefen", start_haelt):
             seite.locator("#bestaetigen").click()
             self.assertTrue(begonnen.wait(10))
+            kennung = next(iter(self.dienst._laufend))
             seite.close()  # App-Fenster zu: niemand empfängt die Antwort
-            self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."
+            self.assertEqual(self.dienst.bestellung_abbrechen(kennung)[1], {"abgebrochen": True})  # etwa aus einem zweiten Fenster
             weiter.set()
             for _ in range(100):  # der Dienst arbeitet ohne Seite weiter; es gibt kein Ereignis im Browser, auf das gewartet werden kann
                 if self.dienst.abschluesse():
