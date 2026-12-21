@@ -5,7 +5,7 @@ import {fensterOeffnen} from "./fenster.js";
 import {$, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
-import {bestelltesMenue, fristVorbei, kindAktiv, menueDe, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagSichtbar, waehlbar, wochentagAus} from "./tage.js";
+import {bestelltesMenue, fristVorbei, kindAktiv, menueDe, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagInTafel, tagSichtbar, waehlbar, wochentagAus} from "./tage.js";
 import {bereichBis, fensterWochen, kalenderOeffnen, SPANNEN, spanneSetzen, wocheSetzen, zeitraumLaedt} from "./zeitraum.js";
 import {app, wochenName, zustand} from "./zustand.js";
 
@@ -77,7 +77,7 @@ export function planHinweis(kind, t) {
 }
 
 /* Der Zeitraum: Tage als Zeilen, Kinder als Spalten, bei mehreren Wochen mit einer Zeile je Woche. Ein Tag erscheint, wenn er für mindestens
-   ein Kind sichtbar ist. Oben im selben Rahmen: blättern, Kinder, Zeitraum, Wochentage, Auswahl und die Knöpfe zum Bestellen. */
+   ein Kind sichtbar ist oder einen Planhinweis trägt. Oben im selben Rahmen: blättern, Kinder, Zeitraum, Wochentage, Auswahl und die Knöpfe zum Bestellen. */
 export function wochenKarte(kinder, montag) {
   zustand.kinder = kinder;
   for (const id of [...zustand.kinderAus]) if (!kinder.some((k) => k.id === id)) zustand.kinderAus.delete(id);  // entfernte Kinder fallen aus der Wahl
@@ -155,7 +155,7 @@ export function wochenKarte(kinder, montag) {
     el("button", {klasse: "chip kal-knopf" + (eigen ? " aktiv" : ""), type: "button", id: "eigener-zeitraum", "aria-haspopup": "dialog", "aria-pressed": eigen ? "true" : "false",
       onclick: kalenderOeffnen}, symbol("kalender"), eigen ? `Eigener Zeitraum: ${datumKnapp(eigen.von)}–${datumKnapp(eigen.bis)}` : "Eigener Zeitraum …"));
   const tageWahl = el("div", {klasse: "chips filter", role: "group", "aria-label": "Wochentage"}, el("span", {klasse: "chips-titel", "aria-hidden": "true"}, "Wochentage"),
-    WOCHENTAGE_ALLE.filter(([kz]) => WOCHENTAGE.some(([w]) => w === kz) || kinder.some((k) => k.tage.some((t) => tagSichtbar(t) && KUERZEL_TAG[new Date(t.datum + "T12:00:00").getDay()] === kz)))
+    WOCHENTAGE_ALLE.filter(([kz]) => WOCHENTAGE.some(([w]) => w === kz) || kinder.some((k) => k.tage.some((t) => tagInTafel(t) && KUERZEL_TAG[new Date(t.datum + "T12:00:00").getDay()] === kz)))
       .map(([kz, text]) => el("label", {klasse: "chip"}, el("input", {type: "checkbox", checked: !zustand.wochentageAus.has(kz), "data-wochentag": kz,
         onchange: (e) => { if (e.target.checked) zustand.wochentageAus.delete(kz); else zustand.wochentageAus.add(kz); wocheNeuZeichnen(); document.querySelector(`[data-wochentag="${kz}"]`)?.focus(); }}), text)));
   return el("section", {klasse: "woche karte", id: "wochenkarte", "aria-label": `${name}, ${datumKurz(montag)} bis ${datumKurz(bis)}`},
