@@ -957,16 +957,15 @@ class Dienst:
             return fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
         kennungen = [anfrage_id] + ([anfrage_id + ablauf.BEIDES_ENDUNG_AB, anfrage_id + ablauf.BEIDES_ENDUNG_BE]
                                     if len(anfrage_id) <= 61 else [])
-        with self._laufend_sperre:
+        with self._laufend_sperre:  # sofort vormerken: Jede weitere Prüfung vor einem Klick sieht den Abbruch
             getroffen = self._stoppen(kennungen)
-        if getroffen:
-            with self.speicher.eine_transaktion():
-                self._abbruch_sichern(kennungen)
-            return antwort(HTTPStatus.OK, {"abgebrochen": True})
+        # Bestätigt wird erst unter der Schreibsperre, die der Browser von der letzten Prüfung vor einem Klick bis nach dem Klick hält
+        # (klick_sperre): Ein Klick, dessen Prüfung den Abbruch noch nicht sah, liegt damit ganz vor der Bestätigung und steht im
+        # Bericht; nach der Bestätigung sendet kein Klick mehr (Review PR #38, Runde 10).
         with self.schreib_sperre, self.speicher.eine_transaktion():
             with self._laufend_sperre:  # inzwischen eingetroffen? Dann gilt der Abbruch für den laufenden Auftrag
-                getroffen = self._stoppen(kennungen)
-            if getroffen:  # auch hier erst dauerhaft sperren, dann bestätigen (Review PR #38, Runde 7)
+                getroffen = self._stoppen(kennungen) or getroffen
+            if getroffen:  # erst dauerhaft sperren, dann bestätigen (Review PR #38, Runden 7 und 9)
                 self._abbruch_sichern(kennungen)
                 return antwort(HTTPStatus.OK, {"abgebrochen": True})
             if any(self.speicher.buchungen(k) or self.speicher.bestellanfrage_laden(k) is not None for k in kennungen):

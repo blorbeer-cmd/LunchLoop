@@ -3452,6 +3452,24 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertTrue(seite.evaluate("zustand.auswahl.has('anna|2026-12-14')"))  # die Auswahl bleibt
 
+    def abbrechen_im_haengenden_klick(self, seite, weiter, waehrenddessen=None):
+        """Review PR #38 (Runde 10): Der Dienst bestätigt einen Abbruch erst nach dem gerade laufenden Klick. Deshalb erst warten, bis
+        der Abbruch vorgemerkt ist, dann den hängenden Klick freigeben und die Antwort abwarten."""
+        vorgemerkt, echt = threading.Event(), self.dienst._stoppen
+
+        def stoppen(kennungen):
+            getroffen = echt(kennungen)
+            vorgemerkt.set()
+            return getroffen
+
+        with patch.object(self.dienst, "_stoppen", side_effect=stoppen), \
+                seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
+            seite.get_by_role("button", name="Bestellung abbrechen").click()
+            self.assertTrue(vorgemerkt.wait(15))
+            if waehrenddessen:
+                waehrenddessen()
+            weiter.set()
+
     def test_bestellung_abbrechen_behaelt_gesendetes_und_zeigt_den_bericht(self):
         self.kinder_anlegen()
         weiter, erster = threading.Event(), threading.Event()
@@ -3468,9 +3486,8 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#bestaetigen").click()
         try:
             self.assertTrue(erster.wait(15))
-            with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
-                seite.get_by_role("button", name="Bestellung abbrechen").click()
-            expect(seite.get_by_role("button", name="Wird abgebrochen …")).to_be_disabled()
+            self.abbrechen_im_haengenden_klick(seite, weiter, lambda: expect(
+                seite.get_by_role("button", name="Wird abgebrochen …")).to_be_disabled())
         finally:
             weiter.set()
         seite.get_by_role("heading", name="Ergebnis").wait_for(timeout=15000)
@@ -3496,8 +3513,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#bestaetigen").click()
         try:
             self.assertTrue(erster.wait(15))
-            with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
-                seite.get_by_role("button", name="Bestellung abbrechen").click()
+            self.abbrechen_im_haengenden_klick(seite, weiter)
         finally:
             weiter.set()
         stopp = seite.locator("#ergebnis-stopp")
@@ -3573,8 +3589,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
         try:
             self.assertTrue(erster.wait(15))
-            with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
-                seite.get_by_role("button", name="Bestellung abbrechen").click()
+            self.abbrechen_im_haengenden_klick(seite, weiter)
         finally:
             weiter.set()
         seite.locator("#ergebnis-stopp").wait_for(timeout=15000)
