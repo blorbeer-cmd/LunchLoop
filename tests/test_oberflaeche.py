@@ -3435,9 +3435,11 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("statusLaden()")  # die Seite wartet nicht mehr auf den Auftrag; der Dienst hält ihn noch vor
         expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
         self.assertEqual(hinweis.locator(".banner").count(), 1)
-        hinweis.get_by_role("button", name="Ansehen").click()
+        with seite.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):  # erst nach dem Anzeigen
+            hinweis.get_by_role("button", name="Ansehen").click()
         expect(seite.locator("#fenster")).to_contain_text("Ein anderer MensaMax-Abruf läuft gerade.")
         self.assertEqual(seite.locator("#abschluss-text").count(), 0)  # der eigene Hinweis dieser Seite, nicht der allgemeine
+        self.assertEqual(self.dienst.abschluesse(), [])
         self.assertEqual(self.anbieter.gesendet, [])
 
     def test_bestellung_abbrechen_vor_dem_ersten_klick_sendet_nichts(self):
