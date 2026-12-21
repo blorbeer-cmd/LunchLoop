@@ -1499,6 +1499,7 @@ async function abrufen(alle = false) {
     zeigen(r.daten.fehler); sperren(false);
     // Ein abgelehnter Start kann den Abrufstand entwertet haben: Zeilen sofort neu lesen.
     if (!await statusLaden()) { zeilenUnbekannt(); return; }  // ohne gültigen Status keine alten Zeilen stehen lassen
+    zeigen(r.daten.fehler);  // statusLaden schreibt den Abrufstand des Dienstes; der Grund der Ablehnung bleibt sichtbar
     if ($("#wochenkarte")) await statusZeilenAktualisieren();
     return;
   }
