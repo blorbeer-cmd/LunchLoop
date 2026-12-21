@@ -84,13 +84,15 @@ export async function statusZeilenAktualisieren() {
       const q = document.querySelector(`[data-quadrat="${CSS.escape(kind.id + "|" + t.datum)}"]`);
       if (q) quadratSetzen(q, kind, t, t.datum);
       if (!wocheBis || t.datum < zustand.von || t.datum > wocheBis) continue;  // Zeilen gibt es nur für den angezeigten Zeitraum
+      // Planhinweis der App: steht auch in einer leeren Zelle ohne Bestellzeile (nur das andere Kind hat an diesem Tag Betreuung); ein anderer Text baut neu auf.
+      const hinweis = document.querySelector(`[data-planhinweis="${CSS.escape(kind.id + "|" + t.datum)}"]`);
+      if ((hinweis ? hinweis.textContent : "") !== (erwartet.has(t.datum) && t.planhinweis || "")) abweichung = true;
       const zeile = document.querySelector(`[data-zeile="${CSS.escape(kind.id + "|" + t.datum)}"]`);
       const sichtbar = tagSichtbar(t) && erwartet.has(t.datum);  // dieselbe Regel wie in wochenKarte
       if (!!zeile !== sichtbar) abweichung = true;  // fehlende oder nicht mehr erwartete Zeile: Ansicht neu aufbauen
       if (!tagSichtbar(t) || !waehlbar(t, kind)) zustand.auswahl.delete(kind.id + "|" + t.datum);  // ein nicht mehr wählbarer Tag (auch ausgeblendet, Frist vorbei) bleibt nicht in der Auswahl
       if (!zeile) continue;
       if (!!zeile.querySelector("input") !== zelleBedienbar(kind, t)) { abweichung = true; zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
-      if ((zeile.querySelector(".plan-hinweis")?.textContent ?? "") !== (t.planhinweis || "")) abweichung = true;  // anderer Planhinweis der App: Zelle neu aufbauen
       if ((zeile.dataset.angebote || "[]") !== JSON.stringify(t.angebote || [])) abweichung = true;  // andere Menüs oder Preise: Zelle samt Menüwahl neu aufbauen
       statusSetzen(zeile.querySelector(".status"), statusEff(kind.id, t));
       zeile.dataset.status = statusEff(kind.id, t);
