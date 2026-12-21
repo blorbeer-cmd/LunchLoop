@@ -44,9 +44,11 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
     echt=True (immer in LunchLoop): Bestellt wird nur, was MensaMax als Gericht mit bekanntem Preis anzeigt; ohne Gericht
     oder Preis ist ein Klick nicht möglich bzw. nicht prüfbar.
 
-    einordnen (Plan-Haken der App, nur Bestellen): einordnen(kind, tag) -> Grund oder None. Mit Grund wird der Tag ausgelassen
-    (homebase: Familienplan und Ausnahmen). Ohne Haken gelten die Wochentage des Kindes (daten["kinder"][..]["wochentage"]).
-    Abbestellen hängt nie vom Plan ab."""
+    einordnen (Plan-Haken der App, nur Bestellen): einordnen(kind, tag) -> Grund, ("pruefen", Text) oder None. Mit Grund wird der
+    Tag ausgelassen (homebase: Familienplan und Ausnahmen). ("pruefen", Text) heißt: Der Plan ist für diesen Tag unklar (homebase:
+    kein Wochenrhythmus, Betreuung zur Mittagszeit geändert). Der Tag wird nicht bestellt; ein schon bestellter, unbekannter oder
+    geschlossener Tag zeigt aber zuerst diesen Stand (seit Kern 1.2.0). Ohne Haken gelten die Wochentage des Kindes
+    (daten["kinder"][..]["wochentage"]). Abbestellen hängt nie vom Plan ab."""
     if aktion == "abbestellen":
         return _abbestell_vorschau(daten, paare, jetzt, einst, frist_gemeldet)
     namen = {k["id"]: k["name"] for k in daten["kinder"]}
@@ -72,8 +74,8 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
                     status = regeln.NICHT_BESTELLT  # das Standardmenü gibt es an diesem Tag nicht, das gewählte schon
             if regeln.tag_vergangen(tag_, jetzt):
                 art, text = "pruefen", "Tag liegt in der Vergangenheit – keine Änderung mehr möglich"
-            elif (plan_grund := einordnen(kind_id, tag_)) is not None:
-                art, text = "ausgelassen", plan_grund
+            elif (plan := _plan(einordnen, kind_id, tag_))[0] == "ausgelassen":
+                art, text = plan
             elif status == regeln.BESTELLT:
                 art, text = "bestellt", "schon bestellt"
             elif status == regeln.UNBEKANNT:
@@ -83,6 +85,8 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
             elif status == regeln.KEIN_ANGEBOT and eintrag and eintrag.get("keine_ausgabe"):
                 # Schließtag laut MensaMax mit belastbarem Stand (veraltet wäre er oben "Stand unbekannt"): ausgelassen, mit Grund.
                 art, text = "ausgelassen", eintrag["keine_ausgabe"]
+            elif plan[0] == "pruefen":
+                art, text = plan
             elif grenze is not None and regeln.frist_abgelaufen(jetzt, grenze):
                 art, text = "pruefen", "Bestellfrist abgelaufen"
             elif echt and status == regeln.KEIN_ANGEBOT:
@@ -116,6 +120,19 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
     }
 
 
+def _plan(einordnen, kind: str, tag: date) -> tuple[str | None, str | None]:
+    """Antwort des Plan-Hakens als (Art, Text): ("ausgelassen", Grund), ("pruefen", Text) oder (None, None). Eine andere Antwort ist
+    ein Fehler der App (ValueError) und bestellt nie."""
+    antwort = einordnen(kind, tag)
+    if antwort is None:
+        return None, None
+    if isinstance(antwort, str) and antwort:
+        return "ausgelassen", antwort
+    if isinstance(antwort, tuple) and len(antwort) == 2 and antwort[0] == "pruefen" and isinstance(antwort[1], str) and antwort[1]:
+        return antwort
+    raise ValueError("Plan-Haken: Grund, (\"pruefen\", Text) oder None erwartet.")
+
+
 def durchgang_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
                        preise: dict[tuple[str, str], int | None] | None = None, menues: dict[tuple[str, date], str] | None = None,
                        einordnen=None, offen: set[tuple[str, str]] = frozenset()) -> dict:
@@ -141,8 +158,8 @@ def durchgang_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: dateti
             wahl = (menues or {}).get((kind_id, tag_))
             if regeln.tag_vergangen(tag_, jetzt):
                 art, text = "pruefen", "Tag liegt in der Vergangenheit – keine Änderung mehr möglich"
-            elif (plan_grund := einordnen(kind_id, tag_)) is not None:
-                art, text = "ausgelassen", plan_grund
+            elif (plan := _plan(einordnen, kind_id, tag_))[0] is not None:
+                art, text = plan
             elif grenze is not None and regeln.frist_abgelaufen(jetzt, grenze):
                 art, text = "pruefen", "Bestellfrist abgelaufen"
             elif (kind_id, tag_.isoformat()) in offen:

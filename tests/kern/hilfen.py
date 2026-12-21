@@ -60,8 +60,8 @@ from .app import Ablage, Speicher, kind_speichern, konto, regeln  # noqa: E402
 MensaMaxKonto = konto.MensaMaxKonto
 
 JETZT = datetime(2026, 12, 3, 7, 0, tzinfo=regeln.ZEITZONE)  # Donnerstag
-ANNA = MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-test")
-BEN = MensaMaxKonto("ben", "Testprojekt", "Kita Sonnenschein", "ben-test")
+ANNA = MensaMaxKonto("anna", "Testprojekt", "Kita-Sonnenschein", "anna-test")
+BEN = MensaMaxKonto("ben", "Testprojekt", "Kita-Sonnenschein", "ben-test")
 
 
 def speicher_mit_zwei_kindern(test: unittest.TestCase) -> tuple[Speicher, Ablage]:
