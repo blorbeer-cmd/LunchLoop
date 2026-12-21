@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from datetime import date, timedelta
+from http import HTTPStatus
 from unittest.mock import patch
 
 from lunchloop import abruf, geheim, mensamax, server, speicher
@@ -3365,6 +3366,32 @@ class Oberflaeche(unittest.TestCase):
         hinweis = seite.locator("#ergebnis-hinweis")
         expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
         self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))
+        hinweis.get_by_role("button", name="Ansehen").click()
+        seite.locator("#lesen-geaendert").wait_for()
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_statusabfrage_ersetzt_den_hinweis_zur_neuen_vorschau_nicht(self):
+        # Review PR #38 (Runde 7): Der Dienst hält denselben Ausgang noch vor; die nächste Statusabfrage darf den Hinweis mit „Ansehen“ zur
+        # neuen Vorschau nicht durch den allgemeinen Text „Nichts gesendet“ ersetzen.
+        seite = self.ungelesene_woche()
+        gehalten = []
+        seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
+            seite.locator("#bestaetigen").click()
+        seite.wait_for_function("() => zustand.abrufLokal === true")
+        seite.evaluate("document.getElementById('fenster').close()")
+        fehler = "MensaMax wurde gelesen. Es wurde noch nichts gesendet: Bitte die Vorschau mit den Preisen prüfen und bestätigen."
+        kennung = gehalten[0].request.post_data_json["anfrage_id"]
+        self.dienst.abschluss_merken(kennung, HTTPStatus.CONFLICT, {"fehler": fehler, "neu_bestaetigen": True})  # wie der Dienst
+        gehalten[0].fulfill(status=409, json={"fehler": fehler, "neu_bestaetigen": True, "gelesen": True})
+        hinweis = seite.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
+        seite.wait_for_function("() => !zustand.wartet.size")
+        seite.evaluate("statusLaden()")  # die Seite wartet nicht mehr auf den Auftrag; der Dienst hält ihn noch vor
+        expect(hinweis).to_contain_text("Bitte die neue Vorschau prüfen und bestätigen.")
+        self.assertEqual(hinweis.locator(".banner").count(), 1)
         hinweis.get_by_role("button", name="Ansehen").click()
         seite.locator("#lesen-geaendert").wait_for()
         self.assertEqual(self.anbieter.gesendet, [])

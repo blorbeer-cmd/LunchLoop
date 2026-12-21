@@ -142,6 +142,8 @@ async function statusAnwenden(nr) {
 function abschluesseZeigen(liste) {
   for (const a of liste || []) {
     if (zustand.wartet.has(a.id)) continue;  // die Antwort kommt hier gleich selbst an
+    // Schon als Hinweis da (etwa mit „Ansehen“ zur neuen Vorschau): nie durch den allgemeinen Text ersetzen (Review PR #38, Runde 7)
+    if (document.querySelector(`#ergebnis-hinweis [data-auftrag="${CSS.escape(a.id)}"]`)) continue;
     ergebnisAnzeigen({marke: -1, id: a.id}, () => fensterOeffnen("Nichts gesendet", el("p", {klasse: "meldung schlecht", id: "abschluss-text"}, a.text),
       el("p", {klasse: "muted small"}, "Die Tage bitte bei Bedarf neu auswählen und bestätigen."),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Schließen")), "Eine Bestellung wurde nicht gesendet. ");
