@@ -95,9 +95,15 @@ function bannerZeigen(status) {
 function abrufstandZeigen(abruf) {
   if (!zustand.abrufLokal) {
     const e = $("#abrufstand");
-    if (e) e.textContent = abrufText(abruf) + (abruf && abruf.zustand === "laeuft" ? "" : (zustand.abrufTeil || ""));
+    if (e) e.textContent = abrufstandText(abruf);
   }
   abrufSperreAnwenden();
+}
+/* Text der Abrufzeile. Der Grund eines abgelehnten Starts bleibt stehen, bis ein neuer Abruf startet (hier oder in einem anderen Fenster);
+   eine Statusabfrage ersetzt ihn nie durch den bisherigen Stand (Review PR #39). */
+function abrufstandText(abruf) {
+  if (abruf && abruf.zustand === "laeuft") { zustand.abrufAbgelehnt = null; return abrufText(abruf); }
+  return zustand.abrufAbgelehnt || abrufText(abruf) + (zustand.abrufTeil || "");
 }
 /* Läuft ein Abruf (in diesem oder einem anderen Fenster, auch vom gekoppelten Handy), sind alle Wege zum Abruf gesperrt: der Knopf oben, „12 Wochen abrufen“
    und „Jetzt nachsehen“. Der Dienst lehnt einen zweiten Abruf sonst mit HTTP 409 ab. Gilt auch nach dem Neuaufbau der Ansicht. */
@@ -386,7 +392,7 @@ async function ansichtWoche(ziel) {
   const kopf = el("div", {klasse: "seitenkopf"},
     el("h1", {}, "Essen"),
     el("div", {klasse: "seitenkopf-rechts"},
-      el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufText(zustand.status && zustand.status.abruf) + (zustand.abrufTeil || "")),
+      el("span", {id: "abrufstand", klasse: "muted small", role: "status"}, abrufstandText(zustand.status && zustand.status.abruf)),
       el("button", {klasse: "knopf symbolknopf", type: "button", id: "abrufen", "aria-label": "MensaMax für den angezeigten Zeitraum abrufen", title: "Jetzt bei MensaMax nachsehen (angezeigter Zeitraum)", onclick: () => abrufen()}, symbol("abrufen"))));
   if (!u.kinder.length) {
     ziel.replaceChildren(kopf, el("p", {klasse: "meldung", id: "wochenleer"}, "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen."));
@@ -1474,6 +1480,7 @@ async function abrufen(alle = false) {
   if (zustand.laedt) return;  // der Zeitraum wechselt gerade: gelesen wird erst, wenn der angezeigte Zeitraum feststeht
   if (zustand.abrufLokal) return;  // dieses Fenster startet oder liest schon: nie ein zweiter Start
   zustand.abrufLokal = true;  // gilt ab hier, auch vor der Antwort auf den Start: eine Statusabfrage dazwischen gibt die Knöpfe nicht frei
+  zustand.abrufAbgelehnt = null;  // ein neuer Start ersetzt den Grund einer früheren Ablehnung
   sperren(true);
   const grenze = zustand.status && zustand.status.abrufbar_bis;  // letzter abrufbarer Montag
   const heute = montagVon(heuteIso());
@@ -1489,17 +1496,17 @@ async function abrufen(alle = false) {
   }
   // Der kurze Abruf liest nur den sichtbaren Zeitraum und braucht dort eine abrufbare Woche; der Übersichtsknopf liest das ganze Fenster und hängt nicht an der Tabellenwoche.
   const leer = wochen < 1 || (!alle && (sichtbarBis < heute || (grenze && sichtbarVon > isoPlus(grenze, 6))));
-  if (leer) { zustand.abrufLokal = false; sperren(false); $("#abrufstand").textContent = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
+  if (leer) { zustand.abrufLokal = false; sperren(false); zustand.abrufAbgelehnt = "Dieser Zeitraum liegt außerhalb der abrufbaren Wochen."; $("#abrufstand").textContent = zustand.abrufAbgelehnt; return; }  // nie eine Anfrage für null oder negative Wochen, nie für unsichtbare Wochen allein
   const teil = alle && wochen < zustand.wochen;
   zustand.abrufTeil = teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : "";  // bleibt nach dem Neuaufbau der Ansicht sichtbar
   const r = await api("POST", "abruf", {datum, wochen});
   const zeigen = (text) => { const e = $("#abrufstand"); if (e) e.textContent = text; };  // die Ansicht kann inzwischen gewechselt haben
   if (!r.ok) {
     zustand.abrufLokal = false;  // abgelehnter Start: die Sperre richtet sich wieder nach dem Stand des Dienstes
+    zustand.abrufAbgelehnt = r.daten.fehler;  // bleibt bis zum nächsten Start sichtbar, auch nach Statusabfragen
     zeigen(r.daten.fehler); sperren(false);
     // Ein abgelehnter Start kann den Abrufstand entwertet haben: Zeilen sofort neu lesen.
     if (!await statusLaden()) { zeilenUnbekannt(); return; }  // ohne gültigen Status keine alten Zeilen stehen lassen
-    zeigen(r.daten.fehler);  // statusLaden schreibt den Abrufstand des Dienstes; der Grund der Ablehnung bleibt sichtbar
     if ($("#wochenkarte")) await statusZeilenAktualisieren();
     return;
   }

@@ -1957,6 +1957,14 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#abrufen")).to_be_enabled()
         expect(seite.locator("#abrufen-alle")).to_be_enabled()
         self.assertFalse(seite.evaluate("zustand.abrufLokal"))
+        # Review PR #39: Auch die nächste (regelmäßige) Statusabfrage und ein Neuaufbau der Ansicht lassen den Grund stehen.
+        seite.evaluate("statusLaden().then(() => neuLaden())")
+        seite.wait_for_function("() => zustand.laedt !== true")
+        self.assertIn("Es läuft schon ein Abruf.", seite.locator("#abrufstand").text_content())
+        # Erst ein neuer Start ersetzt ihn.
+        seite.unroute("**/api/abruf")
+        seite.locator("#abrufen-alle").click()
+        expect(seite.locator("#abrufstand")).not_to_contain_text("Es läuft schon ein Abruf.")
 
     def test_wochenwahl_der_kinder_gibt_zustand_und_verfuegbarkeit_aus(self):
         self.kinder_anlegen()
