@@ -784,7 +784,7 @@ class Dienst:
             if tage:
                 bestaetigt = bestaetigung_eingabe(eingabe)
                 preise = bestaetigte_preise(eingabe)
-                if preise is None or eingabe["bestaetigt"].get("konto_stand") is None:
+                if preise is None or not isinstance(eingabe["bestaetigt"].get("konto_stand"), str):
                     raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
                 menues_bestaetigt = bestaetigte_menues(eingabe)
                 # Genau ein Preis je bestätigtem Tag, keine fremden Einträge, und die Summe passt dazu; die erst zu lesenden Tage zählen
@@ -796,6 +796,7 @@ class Dienst:
                 raise ValueError("Ungültige Auswahl.")
             else:
                 bestaetigt, preise, menues_bestaetigt = (frozenset(), 0), {}, {}
+            konto_bestaetigt = eingabe["bestaetigt"]["konto_stand"] if tage else None
             if set(eingabe) - {"anfrage_id", "aktion", "tage", "bestaetigt", "lesen", "konten"}:
                 raise ValueError("Ungültige Angaben.")
             lesen = ablauf.lesen_eingabe(eingabe, bekannt, aktion, sicher)
@@ -818,7 +819,8 @@ class Dienst:
             lauf = self._lesen.setdefault(anfrage_id, {"abbruch": threading.Event(), "fortschritt": None, "versuche": 0})
             lauf["versuche"] += 1
         try:
-            return self._lesen_lauf(anfrage_id, lauf, alle, sicher, lesen, kinder, konten, wochen, menues, bestaetigt, bestaetigte_tage)
+            return self._lesen_lauf(anfrage_id, lauf, alle, sicher, lesen, kinder, konten, wochen, menues, bestaetigt, bestaetigte_tage,
+                                    konto_bestaetigt)
         finally:
             with self._laufend_sperre:
                 lauf["versuche"] -= 1
@@ -827,7 +829,7 @@ class Dienst:
                 self._stopp_aufraeumen(anfrage_id)
 
     def _lesen_lauf(self, anfrage_id, lauf, alle, sicher, lesen, kinder, konten, wochen, menues, bestaetigt,
-                    bestaetigte_tage) -> tuple[HTTPStatus, dict]:
+                    bestaetigte_tage, konto_bestaetigt) -> tuple[HTTPStatus, dict]:
         """Teil von _lesen_dann_bestellen ab der geprüften Eingabe; lauf["abbruch"] stoppt alles bis zur Entscheidung zum Senden."""
         try:
             with self.auftrag_laufend(anfrage_id, alle) as versuch:
@@ -846,12 +848,20 @@ class Dienst:
                             if lauf["abbruch"].is_set():  # vor dem Lesen abgebrochen
                                 self._verwerfen(anfrage_id)
                                 return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.LESEN_ABGEBROCHEN, "abgebrochen": True})
+                            # Jede Ablehnung hier ist endgültig: Die Kennung wird verworfen, damit eine verspätete Kopie derselben
+                            # Anfrage nach Ende der Pause oder Rückkehr des Kontos nie ohne neue Bestätigung sendet (Review PR #38, Runde 4).
                             pause = automatik_modul.pause_grund(self.speicher)
                             if pause:
+                                self._verwerfen(anfrage_id)
                                 return fehler(HTTPStatus.CONFLICT, f"{pause} Es wurde nichts gesendet.")
                             kennzeichen = self.speicher.mensamax_kennzeichen()
+                            # Die bestätigte Vorschau der bekannten Tage gehört zu den Konten von damals (Review PR #38, Runde 4)
+                            if sicher and buchen_modul.konto_stand(kennzeichen, [k for k, _ in sicher]) != konto_bestaetigt:
+                                self._verwerfen(anfrage_id)
+                                return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
                             geaendert = sorted(k for k in kinder if buchen_modul.konto_stand(kennzeichen, [k]) != konten[k])
                             if geaendert:
+                                self._verwerfen(anfrage_id)
                                 return antwort(HTTPStatus.CONFLICT, {
                                     "fehler": "Das MensaMax-Konto eines gewählten Kindes wurde geändert. Die Auswahl dafür wurde verworfen. "
                                               "Es wurde nichts gesendet. Bitte die Tage neu ankreuzen.", "verworfen": geaendert})
@@ -898,13 +908,21 @@ class Dienst:
                         return self._bestellen_echt(anfrage_id, "bestellen", auswahl, alle, preise_neu, konto_neu, versuch,
                                                     frozenset(), menues, menues_neu, belegt=True)
                 except (abruf_modul.AbrufFehler, geheim_modul.GeheimFehler) as problem:
+                    self._lesen_ungesendet_verwerfen(anfrage_id)
                     return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
                 except Belegt:
+                    self._lesen_ungesendet_verwerfen(anfrage_id)
                     return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
         except AuftragVerworfen:
             return fehler(HTTPStatus.CONFLICT, self.VERWORFEN_TEXT)
         except WirdBeendet:
             return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
+
+    def _lesen_ungesendet_verwerfen(self, anfrage_id: str) -> None:
+        """Im eigenen (ersten) Versuch: verwirft die Kennung, wenn nichts gesendet oder gespeichert wurde; „nichts gesendet“ ist endgültig."""
+        with self.schreib_sperre:
+            if not self.speicher.buchungen(anfrage_id) and self.speicher.bestellanfrage_laden(anfrage_id) is None:
+                self._verwerfen(anfrage_id)
 
     def bestellung_abbrechen(self, anfrage_id) -> tuple[HTTPStatus, dict]:
         """Bricht einen laufenden Auftrag von Hand ab (Entscheidung des Nutzers vom 20.12.2026), auch die kombinierte Aktion (Kennung
@@ -963,6 +981,17 @@ class Dienst:
             teile[aktion] = {**teil, "anfrage_id": anfrage_id + endung, "aktion": aktion}
         if set(eingabe) != {"anfrage_id", "abbestellen", "bestellen"}:
             return fehler(HTTPStatus.BAD_REQUEST, "Ungültige Angaben.")
+        id_ab, id_be = teile["abbestellen"]["anfrage_id"], teile["bestellen"]["anfrage_id"]
+        try:
+            # Beide Teile sind schon vor der ersten Prüfung vorgemerkt und bleiben es bis zum Ende: Ein Abbruch in dieser Zeit gilt und wird
+            # nicht weggeräumt (Review PR #38, Runde 4); wer einen Teil nachfragt, hört „läuft“, bis er gesendet oder verworfen ist.
+            with self.auftrag_vorgemerkt(id_ab), self.auftrag_vorgemerkt(id_be):
+                return self._beides_lauf(anfrage_id, teile, id_ab, id_be)
+        except WirdBeendet:
+            return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
+
+    def _beides_lauf(self, anfrage_id, teile, id_ab, id_be) -> tuple[HTTPStatus, dict]:
+        """Teil von beides ab der geprüften Form der Eingabe, mit beiden Teilen vorgemerkt."""
         try:  # beide Teile vollständig vor dem ersten Klick (Review PR #38): eine unvollständige Anfrage storniert nie
             gepruefte = [self._bestell_eingabe(teil) for teil in teile.values()]
             if sum(len(set(g[1][0])) for g in gepruefte) > ablauf.MAX_KIND_TAGE:
@@ -983,43 +1012,36 @@ class Dienst:
                     for teil in teile.values():
                         self._ungesendet_verwerfen(teil["anfrage_id"])
                     return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
-        id_ab, id_be = teile["abbestellen"]["anfrage_id"], teile["bestellen"]["anfrage_id"]
         with self.schreib_sperre:
             # Beide Teile gemeinsam auswerten (Review PR #38, Runde 3): Ist der Bestellteil schon bekannt (verworfen, gespeichert oder
             # laufend), der Abbestellteil aber nie begonnen, wird nicht mehr abbestellt; der Abbestellteil wird ebenfalls verworfen.
             if self._bekannte_kennung(id_ab) is None and self._bekannte_kennung(id_be) is not None:
                 self._ungesendet_verwerfen(id_ab)
                 return fehler(HTTPStatus.CONFLICT, self.VERWORFEN_TEXT)
-        try:
-            # Wer einen Teil nachfragt, hört „läuft“, bis er gesendet oder verworfen ist; ein früher Abbruch trifft so beide Teile, auch bevor
-            # der Abbestellteil als laufend gilt (Review PR #38, Codex Runde 4).
-            with self.auftrag_vorgemerkt(id_ab), self.auftrag_vorgemerkt(id_be):
-                status_ab, ab = self.bestellen(teile["abbestellen"])
-                if status_ab not in (HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.ACCEPTED):
-                    # Endgültig abgelehnt (etwa Seitenpause): Beide Teile sind ungesendet und werden gesperrt, damit eine Wiederholung derselben
-                    # Kennung nie nur abbestellt (Review PR #38). Ein gleichzeitig laufender Versuch bleibt unberührt.
-                    with self.schreib_sperre:
-                        for kennung in (id_ab, id_be):
-                            self._ungesendet_verwerfen(kennung)
-                    return status_ab, ab
-                if status_ab == HTTPStatus.ACCEPTED:  # derselbe Auftrag läuft schon in einer anderen Anfrage
-                    return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
-                if not ablauf.beides_weiter(ab) or self._gestoppt(id_be):
-                    with self.schreib_sperre:
-                        self._ungesendet_verwerfen(id_be)
-                    abgebrochen = self._gestoppt(id_be)
-                    return antwort(status_ab, {"abbestellen": ab, "bestellen": None, "wiederholt": ab.get("wiederholt", False),
-                                               "stopp": ablauf.BEIDES_ABGEBROCHEN if abgebrochen else ablauf.BEIDES_GESTOPPT,
-                                               **({"abgebrochen": True} if abgebrochen else {})})
-                status_be, be = self.bestellen(teile["bestellen"])
-                if status_be == HTTPStatus.ACCEPTED:  # der Bestellteil läuft in einer anderen Anfrage: die Oberfläche liest beide nach
-                    return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
-                if status_be not in (HTTPStatus.OK, HTTPStatus.CREATED):
-                    with self.schreib_sperre:  # endgültig ungesendet: eine Wiederholung darf ihn nie nachholen
-                        self._ungesendet_verwerfen(id_be)
-                abgebrochen = self._gestoppt(id_be) or bool(ab.get("abgebrochen") or be.get("abgebrochen"))
-        except WirdBeendet:
-            return fehler(HTTPStatus.CONFLICT, BEENDET_TEXT)
+        status_ab, ab = self.bestellen(teile["abbestellen"])
+        if status_ab not in (HTTPStatus.OK, HTTPStatus.CREATED, HTTPStatus.ACCEPTED):
+            # Endgültig abgelehnt (etwa Seitenpause): Beide Teile sind ungesendet und werden gesperrt, damit eine Wiederholung derselben
+            # Kennung nie nur abbestellt (Review PR #38). Ein gleichzeitig laufender Versuch bleibt unberührt.
+            with self.schreib_sperre:
+                for kennung in (id_ab, id_be):
+                    self._ungesendet_verwerfen(kennung)
+            return status_ab, ab
+        if status_ab == HTTPStatus.ACCEPTED:  # derselbe Auftrag läuft schon in einer anderen Anfrage
+            return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
+        if not ablauf.beides_weiter(ab) or self._gestoppt(id_be):
+            with self.schreib_sperre:
+                self._ungesendet_verwerfen(id_be)
+            abgebrochen = self._gestoppt(id_be)
+            return antwort(status_ab, {"abbestellen": ab, "bestellen": None, "wiederholt": ab.get("wiederholt", False),
+                                       "stopp": ablauf.BEIDES_ABGEBROCHEN if abgebrochen else ablauf.BEIDES_GESTOPPT,
+                                       **({"abgebrochen": True} if abgebrochen else {})})
+        status_be, be = self.bestellen(teile["bestellen"])
+        if status_be == HTTPStatus.ACCEPTED:  # der Bestellteil läuft in einer anderen Anfrage: die Oberfläche liest beide nach
+            return antwort(HTTPStatus.ACCEPTED, {"status": "laeuft", "anfrage_id": anfrage_id})
+        if status_be not in (HTTPStatus.OK, HTTPStatus.CREATED):
+            with self.schreib_sperre:  # endgültig ungesendet: eine Wiederholung darf ihn nie nachholen
+                self._ungesendet_verwerfen(id_be)
+        abgebrochen = self._gestoppt(id_be) or bool(ab.get("abgebrochen") or be.get("abgebrochen"))
         zusatz = {"abgebrochen": True} if abgebrochen else {}
         if status_be not in (HTTPStatus.OK, HTTPStatus.CREATED):
             stopp = ablauf.BEIDES_ABGEBROCHEN if be.get("abgebrochen") else \
