@@ -344,6 +344,44 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_alte_kontobestaetigung_der_bekannten_tage_sendet_nichts(self):
+        # Review PR #38 (Runde 4): aktuelle Einzelkennzeichen in „konten“ ersetzen nie die Kontozuordnung der bestätigten Vorschau.
+        self.abrufen()
+        tage, b = self.bestaetigung(("anna", MONTAG))
+        status, antwort = self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
+                                        "benutzer": "anna-neu", "kennwort": "neues-kennwort"})
+        self.assertEqual(status, HTTPStatus.OK, antwort)
+        self.abrufen()
+        eingabe = {"anfrage_id": "auftrag-konto-alt", "aktion": "bestellen", "tage": tage, "bestaetigt": b,
+                   "lesen": [{"kind": "ben", "datum": WOCHE3_DI.isoformat()}], "konten": self.konten()}
+        status, antwort = self.dienst.bestellen(eingabe)
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        status, _ = self.dienst.bestellen(eingabe)  # auch eine Wiederholung sendet nie
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_abgelehnt_wegen_seitenpause_bleibt_auch_nach_der_freigabe_gesperrt(self):
+        # Review PR #38 (Runde 4): Pause, Freigabe, Wiederholung derselben Anfrage ergibt keine Klicks.
+        self.abrufen()
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", self.dienst.jetzt())
+        status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3)], kennung="auftrag-lesen-pause")
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.dienst.speicher.seitencheck_setzen(None, self.dienst.jetzt())
+        self.assertIsNone(automatik_pause(self.dienst))
+        status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3)], kennung="auftrag-lesen-pause")
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_belegter_browser_verwirft_den_durchgang(self):
+        # Review PR #38 (Runde 4), im Durchgang übernommen: „nichts gesendet“ ist endgültig, auch wenn der Browser belegt war.
+        with patch.object(self.dienst, "browser_belegen", side_effect=dienst_modul.Belegt()):
+            status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3)], kennung="auftrag-belegt-1")
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3)], kennung="auftrag-belegt-1")
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_wiederholte_kennung_sendet_nie_ein_zweites_mal(self):
         status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)], kennung="auftrag-lesen-fest")
         self.assertEqual(status, HTTPStatus.CREATED)
@@ -752,6 +790,30 @@ class Beides(DienstBasis):
         status, _ = self.beides()  # auch eine Wiederholung storniert nicht
         self.assertEqual(status, HTTPStatus.CONFLICT)
         self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_abbruch_waehrend_der_vorpruefung_bleibt_wirksam(self):
+        # Review PR #38 (Runde 4): ein bestätigter Abbruch während der ersten Prüfung von <id>-ab darf nicht weggeräumt werden.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-beides-1", "abbestellen": self.teil("abbestellen", ("anna", MONTAG)),
+                   "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
+        echt, bestaetigt = self.dienst._frueherer_auftrag, []
+
+        def frueherer_auftrag(kennung, versuch=None):
+            if kennung.endswith(ablauf.BEIDES_ENDUNG_AB) and not bestaetigt:
+                ergebnis = []
+                faden = threading.Thread(target=lambda: ergebnis.append(self.dienst.bestellung_abbrechen("auftrag-beides-1")))
+                faden.start()
+                faden.join(5)
+                bestaetigt.append(ergebnis[0][1])
+            return echt(kennung, versuch)
+
+        with patch.object(self.dienst, "_frueherer_auftrag", side_effect=frueherer_auftrag):
+            status, antwort = self.dienst.beides(anfrage)
+        self.assertEqual(bestaetigt, [{"abgebrochen": True}])
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
 
     def test_zusammen_hoechstens_200_tage(self):
         def teil(aktion, kind, start, anzahl):
