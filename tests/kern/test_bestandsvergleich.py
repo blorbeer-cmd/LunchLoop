@@ -115,7 +115,7 @@ class BestandsvergleichTests(unittest.TestCase):
     def test_anderes_konto_wird_nicht_mit_dem_alten_verglichen(self):
         from .hilfen import MensaMaxKonto, kind_speichern
         self.lesen("anna", woche(bestellt=(0,)), JETZT)
-        kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-neu"))
+        kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita-Sonnenschein", "anna-neu"))
         self.konto = self.speicher.mensamax_kennzeichen()
         self.lesen("anna", woche(), SPAETER)
         self.assertEqual(self.speicher.hinweise(), [])

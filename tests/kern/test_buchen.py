@@ -321,7 +321,7 @@ class Normalfall(BuchenBasis):
                          ("https://mensahaus.de/Login.aspx", "Mittag Kita"))
 
     def test_nicht_gewaehlter_wochentag_wird_nie_bestellt(self):
-        kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-test"),
+        kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita-Sonnenschein", "anna-test"),
                                      ("mo", "mi"))
         self.abrufen()
         vorschau = self.vorschau([("anna", MONTAG), ("anna", DIENSTAG)])
@@ -523,7 +523,7 @@ class Fehlerfaelle(BuchenBasis):
         vorschau = self.vorschau([("anna", MONTAG)])
         ergebnis, senden = buchen.planen(self.speicher, "konto-0001", "bestellen", vorschau, ansicht.bestell_auswahl(vorschau)[0], self.jetzt,
                                          self.speicher.mensamax_kennzeichen())
-        kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita Sonnenschein", "anna-neu"))
+        kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita-Sonnenschein", "anna-neu"))
         ergebnis = buchen.ausfuehren(self.speicher, self.geheim, "konto-0001", "bestellen", ergebnis, senden, self.jetzt_fn, None, self.anbieter)
         self.assertEqual((ergebnis["gebucht"], self.anbieter.gesendet), ([], []))
         self.assertIn("Konto", ergebnis["nicht_gebucht"][0]["grund"])

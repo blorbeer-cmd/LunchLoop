@@ -198,7 +198,7 @@ class LokalerAnbieterPortal(mensamax.Portal):
                 if ({json.dumps(self.portaltext_fehler_nach_klick)}) {{
                   console.error('Kontostand von Erika Beispiel: 3,20 EUR');
                   console.error('Moritzbeispiel is not defined');
-                  setTimeout(() => {{ throw new TypeError('Moritz Beispiel, Kita Sonnenschein, 12,50 EUR'); }}, 0);
+                  setTimeout(() => {{ throw new TypeError('Moritz Beispiel, Kita-Sonnenschein, 12,50 EUR'); }}, 0);
                 }}
                 const hinweisZeigen = (text) => {{
                   const hinweis = document.createElement('span');
