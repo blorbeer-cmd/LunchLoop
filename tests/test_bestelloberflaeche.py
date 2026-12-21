@@ -204,6 +204,26 @@ class Planhinweis(Bestellansicht):
         expect(seite.locator("#bestaetigen")).to_contain_text("1 Essen bestellen")
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_hinweis_in_einer_leeren_zelle_folgt_dem_abgleich(self):
+        self.kinder_anlegen()
+        zuordnung = next(k["zuordnung"] for k in self.dienst.kinder_json() if k["id"] == "ben")
+        self.dienst.kind_speichern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test",
+                                    "zuordnung": zuordnung, "wochentage_aus": ["mo"]})
+        self.hinweise = {"ben|2026-12-07": "Abholung klären"}
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        hinweise = seite.locator("[data-planhinweis]")
+        expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_be_visible()
+        expect(seite.locator('[data-zeile="ben|2026-12-07"]')).to_have_count(0)  # montags nur Anna: bei Ben eine leere Zelle
+        expect(hinweise).to_have_text(["Abholung klären"])
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))
+        for neu in ("Oma holt ab", None, "Abholung klären"):  # geändert, entfernt, neu
+            with self.subTest(neu=neu):
+                self.hinweise = {"ben|2026-12-07": neu} if neu else {}
+                seite.evaluate("async () => { if (!await statusZeilenAktualisieren()) await neuLaden(); }")
+                expect(hinweise).to_have_text([neu] if neu else [])
+        self.hinweise["ben|2026-12-12"] = "Samstag"  # Tag ohne Zeile in der Tafel: kein Hinweis und kein ständiger Neuaufbau
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))
+
 
 if __name__ == "__main__":
     unittest.main()
