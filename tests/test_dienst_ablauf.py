@@ -858,20 +858,27 @@ class Beides(DienstBasis):
         self.abrufen()
         anfrage = {"anfrage_id": "auftrag-beides-1", "abbestellen": self.teil("abbestellen", ("anna", MONTAG)),
                    "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
-        echt, bestaetigt = self.dienst._frueherer_auftrag, []
+        echt, echt_stoppen, ergebnis, faeden = self.dienst._frueherer_auftrag, self.dienst._stoppen, [], []
+        vorgemerkt = threading.Event()
+
+        def stoppen(kennungen):
+            getroffen = echt_stoppen(kennungen)
+            vorgemerkt.set()
+            return getroffen
 
         def frueherer_auftrag(kennung, versuch=None):
-            if kennung.endswith(ablauf.BEIDES_ENDUNG_AB) and not bestaetigt:
-                ergebnis = []
-                faden = threading.Thread(target=lambda: ergebnis.append(self.dienst.bestellung_abbrechen("auftrag-beides-1")))
-                faden.start()
-                faden.join(5)
-                bestaetigt.append(ergebnis[0][1])
+            if kennung.endswith(ablauf.BEIDES_ENDUNG_AB) and not faeden:
+                # Die Prüfung hält die Schreibsperre: Bestätigt wird erst danach (Review PR #38, Runde 10), vorgemerkt aber sofort
+                faeden.append(threading.Thread(target=lambda: ergebnis.append(self.dienst.bestellung_abbrechen("auftrag-beides-1"))))
+                faeden[0].start()
+                self.assertTrue(vorgemerkt.wait(5))
             return echt(kennung, versuch)
 
-        with patch.object(self.dienst, "_frueherer_auftrag", side_effect=frueherer_auftrag):
+        with patch.object(self.dienst, "_frueherer_auftrag", side_effect=frueherer_auftrag), \
+                patch.object(self.dienst, "_stoppen", side_effect=stoppen):
             status, antwort = self.dienst.beides(anfrage)
-        self.assertEqual(bestaetigt, [{"abgebrochen": True}])
+            faeden[0].join(5)
+        self.assertEqual([e[1] for e in ergebnis], [{"abgebrochen": True}])
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
@@ -1061,6 +1068,39 @@ class Beides(DienstBasis):
         self.assertEqual(len(gruende), 1)
         self.assertIn("Bestellung", gruende[0] or "")
         self.assertIn(("ben", DIENSTAG, "bestellen"), self.anbieter.gesendet)
+
+    def test_abbruch_zwischen_letzter_pruefung_und_klick_wird_erst_nach_dem_klick_bestaetigt(self):
+        # Review PR #38 (Runde 10): Der Abbruch kommt, nachdem die Prüfung vor dem ersten Klick gelaufen ist, aber bevor „gesendet“
+        # gespeichert ist. Er darf erst nach diesem Klick bestätigt werden, und danach sendet kein weiterer Tag.
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-zwei-kinder", "aktion": "bestellen", **self.teil("bestellen", ("anna", MONTAG), ("ben", DIENSTAG))}
+        vorgemerkt, bestaetigt, antworten, beim_klick_bestaetigt = threading.Event(), threading.Event(), [], []
+        echt_stoppen, echt_senden = self.dienst._stoppen, self.dienst.speicher.buchung_senden
+
+        def stoppen(kennungen):
+            getroffen = echt_stoppen(kennungen)
+            vorgemerkt.set()
+            return getroffen
+
+        def abbrechen():
+            antworten.append(self.dienst.bestellung_abbrechen("auftrag-zwei-kinder"))
+            bestaetigt.set()
+
+        def senden(*args):
+            if not antworten and not vorgemerkt.is_set():  # nur beim ersten Tag: die Prüfung ist durch, der Abbruch kommt jetzt
+                threading.Thread(target=abbrechen, daemon=True).start()
+                self.assertTrue(vorgemerkt.wait(5))
+            return echt_senden(*args)
+
+        self.anbieter.beim_klick = lambda kind, tag: beim_klick_bestaetigt.append(bestaetigt.is_set())
+        with patch.object(self.dienst, "_stoppen", side_effect=stoppen), \
+                patch.object(self.dienst.speicher, "buchung_senden", side_effect=senden):
+            status, antwort = self.dienst.bestellen(anfrage)
+            self.assertTrue(bestaetigt.wait(5))
+        self.assertEqual(antworten[0][1], {"abgebrochen": True})
+        self.assertEqual(beim_klick_bestaetigt, [False])  # der eine Klick lag vor der Bestätigung
+        self.assertEqual(len(self.anbieter.gesendet), 1, self.anbieter.gesendet)
+        self.assertEqual(sum(len(antwort.get(f, [])) for f in ("gebucht", "unklar")), 1, antwort)
 
     def test_zusammen_hoechstens_200_tage(self):
         def teil(aktion, kind, start, anzahl):
