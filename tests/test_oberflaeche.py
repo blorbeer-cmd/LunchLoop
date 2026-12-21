@@ -3526,9 +3526,10 @@ class Oberflaeche(unittest.TestCase):
         # Review PR #38 (Runde 6): Die Antwort ist da, das Fenster lädt aber noch Status und Übersicht. Wird das App-Fenster jetzt
         # geschlossen, muss die Meldung beim nächsten Öffnen erscheinen.
         seite = self.ungelesene_woche()
-        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."  # Lesen scheitert: nichts gesendet, Meldung im Fenster
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
+        # Im Durchgang (PR #39) liest jede Woche erst beim Senden; eine Seitenpause nach der Vorschau lehnt ab: nichts gesendet, Meldung im Fenster
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", JETZT)
         gehalten = []
         with seite.expect_response(lambda r: r.url.endswith("/api/bestellen")) as antwort:
             seite.locator("#bestaetigen").click()
