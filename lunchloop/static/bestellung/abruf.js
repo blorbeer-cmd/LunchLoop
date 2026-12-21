@@ -1,5 +1,5 @@
 /* MensaMax abrufen: Stand anzeigen, Knöpfe sperren, Abruf starten. */
-import {statusZeilenAktualisieren, zeilenUnbekannt} from "./ansicht.js";
+import {statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
 import {$, isoPlus, kalendertage, montagVon} from "./grund.js";
 import {bereichBis, fensterVon} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
@@ -83,7 +83,7 @@ export async function abrufen(alle = false) {
     zustand.abrufLokal = false;
     sperren(false);
     await app.statusLaden();
-    if (app.sichtbar() && !$("#fenster").open) app.neuLaden();
+    if (app.sichtbar() && !$("#fenster").open) vonSelbstNeuLaden();
   };
   warten();
 }

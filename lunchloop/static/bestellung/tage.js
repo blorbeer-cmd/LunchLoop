@@ -6,6 +6,9 @@ import {app, austauschbar, heuteIso, zustand} from "./zustand.js";
 /* Sichtbar und wählbar ist ein Tag ab heute, an einem gewählten Wochentag des Kindes oder schon bestellt (wie bisher). */
 export function tagSichtbar(t) { return t.datum >= heuteIso() && (t.gewaehlt || t.status === "bestellt"); }
 
+/* Eine Zeile in der Tafel bekommt auch ein Tag, zu dem die App nur einen Planhinweis hat (z. B. gemeinsamer Schließtag). Wählbar wird er dadurch nicht. */
+export function tagInTafel(t) { return tagSichtbar(t) || (!!t.planhinweis && t.datum >= heuteIso()); }
+
 /* Menü je Tag: Die Wahl in der Wochenansicht gilt nur für diesen noch nicht bestellten Tag (Schlüssel „kind|datum“). Anzeige und Preis folgen ihr;
    ohne Wahl gilt das Standardmenü des Kindes. Ein bestellter Tag zeigt das Menü, das MensaMax beim Lesen als bestellt meldet. */
 export function gewaehltesMenue(kindId, t) {
@@ -106,10 +109,10 @@ export function waehlbar(t, kind) {
 }
 export function fristVorbei(t) { return (t.status === "nicht_bestellt" && t.frist_bestellen_vorbei) || (t.status === "bestellt" && t.frist_abbestellen_vorbei); }
 
-/* Welche Tage der Zeitraum zeigt: sichtbare Tage der nicht ausgeblendeten Wochentage. */
+/* Welche Tage der Zeitraum zeigt: sichtbare Tage und Tage mit Planhinweis der nicht ausgeblendeten Wochentage. */
 export function tageImBereich(kinder, montag) {
   const alle = Array.from({length: 7 * zustand.spanne}, (_, i) => isoPlus(montag, i));
-  return alle.filter((d) => !wochentagAus(d) && kinder.some((k) => { const t = k.tage.find((x) => x.datum === d); return t && tagSichtbar(t); }));
+  return alle.filter((d) => !wochentagAus(d) && kinder.some((k) => { const t = k.tage.find((x) => x.datum === d); return t && tagInTafel(t); }));
 }
 
 /* Wählbare Tage des angezeigten Zeitraums mit dem gewünschten Status, nur für die gewählten Kinder und Wochentage: [{kind, schluessel}]. */

@@ -47,8 +47,9 @@ Deshalb muss das Versprechen von `neuLaden()` erst enden, wenn die Ansicht aufge
 bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. Der Server der App muss ein Menü je Tag zusätzlich selbst ablehnen
 (`MENUEWAHL = False` in der Steuerung des Bestellkerns).
 
-**Planhinweis:** Liefert die App an einem Tag der Übersicht das Feld `planhinweis` (Text), steht er in der Zelle des Kindes. Er ändert nichts daran, was
-sich bestellen lässt. LunchLoop nutzt das Feld nicht. Die App liefert nur Hinweise, die die angemeldete Person sehen darf.
+**Planhinweis:** Liefert die App an einem Tag der Übersicht das Feld `planhinweis` (Text), steht er in der Zelle des Kindes. Hat an
+einem Tag kein Kind Betreuung (z. B. Schließtag), bekommt der Tag dafür eine eigene Zeile ohne Kästchen. Ein Hinweis ändert nichts daran, was sich bestellen
+lässt. LunchLoop nutzt das Feld nicht. Die App liefert nur Hinweise, die die angemeldete Person sehen darf.
 
 ## Pfade der API
 

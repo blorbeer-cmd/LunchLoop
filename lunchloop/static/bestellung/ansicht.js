@@ -2,6 +2,7 @@
 import {abrufen, abrufstandText, abrufstandZeigen} from "./abruf.js";
 import {auswahlPruefen} from "./auswahl.js";
 import {abschluesseZeigen} from "./ergebnis.js";
+import {fokusZurueck} from "./fenster.js";
 import {$, el, euro, montagVon, statusSetzen, symbol} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren} from "./leiste.js";
@@ -24,7 +25,13 @@ export async function ansicht(ziel) {
   zustand.von = zustand.von ? montagVon(zustand.von) : montagVon(heuteIso());
   const r = await app.api("GET", uebersichtPfad());
   if (nr !== zustand.zeilenNr) return ansicht(ziel);  // eine jüngere Abfrage hat begonnen: neu lesen statt Älteres zu zeigen
+  const wechsel = zustand.laedt;  // ein anderer Zeitraum ersetzt die Tafel immer
   zustand.laedt = false;
+  if (vonSelbst && !wechsel && ansichtAufgebaut() && ($("#fenster").open || $("#kalender").open)) {  // erst jetzt wird die Tafel ersetzt: Inzwischen kann sich ein Fenster geöffnet haben
+    neuaufbauOffen = true;
+    if (!r.ok) zeilenUnbekannt();
+    return;
+  }
   if (!r.ok) {
     if (r.status === 400) { zustand.von = null; zustand.fensterVon = null; zustand.spanne = 1; zustand.wochen = UEBERSICHT_WOCHEN; zustand.eigen = null; }  // ein abgelehnter Start bleibt nicht gespeichert
     ziel.replaceChildren(el("p", {klasse: "meldung schlecht"}, r.daten.fehler), erneutLaden());
@@ -44,8 +51,10 @@ export async function ansicht(ziel) {
     ziel.replaceChildren(kopf, el("p", {klasse: "meldung", id: "wochenleer"}, app.leer));
     return;
   }
+  const fokus = ziel.contains(document.activeElement) ? document.activeElement.id : "";
   ziel.replaceChildren(kopf, aufgabenListe(u), wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von));
   auswahlAktualisieren();
+  fokusZurueck(fokus);  // das fokussierte Element wurde ersetzt, z. B. der Auslöser eines eben geschlossenen Fensters
   if (document.body.classList.contains("ohneverbindung")) zeilenUnbekannt();  // Fehlerbanner aktiv: nie „Nicht bestellt“ aufbauen
 }
 
@@ -149,8 +158,17 @@ export async function ansichtAbgleichen(ok) {
   if (!ansichtAufgebaut() || $("#fenster").open) return;
   if (!await statusZeilenAktualisieren()) neuaufbauOffen = true;
   if (!neuaufbauOffen || $("#fenster").open || $("#kalender").open || document.activeElement.closest("details[open]")) return;  // das Fenster kann sich während der Abfrage geöffnet haben
-  const fokus = document.activeElement.id;  // z. B. der Auslöser eines eben geschlossenen Fensters: Er wird ersetzt und behält den Tastaturfokus
-  await app.neuLaden();
-  if (fokus && document.activeElement === document.body) document.getElementById(fokus)?.focus({preventScroll: true});
+  await vonSelbstNeuLaden();
+}
+
+/* Neuaufbau, den niemand angefordert hat (Abgleich, Ende eines Abrufs): Er ersetzt die Tafel nie unter einem offenen Fenster oder Kalender. */
+let vonSelbst = 0;
+export async function vonSelbstNeuLaden() {
+  vonSelbst += 1;
+  try { await app.neuLaden(); } finally { vonSelbst -= 1; }
+}
+/* Nach dem Schließen des Kalenders einen zurückgestellten Neuaufbau nachholen (für #fenster ruft die App ansichtAbgleichen auf). */
+export async function neuaufbauNachholen() {
+  if (neuaufbauOffen && app.sichtbar() && !zustand.laedt && !zustand.unbekannt) await ansichtAbgleichen(true);
 }
 export function ansichtAufgebaut() { return !!(document.querySelector("#wochenkarte") || document.querySelector("#wochenleer")); }
