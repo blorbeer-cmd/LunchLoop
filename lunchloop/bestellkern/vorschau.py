@@ -3,6 +3,7 @@
 # Angepasst für LunchLoop: ohne Wochenrhythmus, Ausnahmen und Kalender. Welche Tage bestellt werden, bestimmen die festen
 # Wochentage je Kind (daten["kinder"][..]["wochentage"]); Bestellen gibt es nur bei echtem MensaMax.
 # Paket 2: Teil des gemeinsamen Kerns (bisher lunchloop/ansicht.py); Wort für die Einrichtung aus app.angaben(); Plan-Haken einordnen in bestell_vorschau.
+# Kern 1.1.0: durchgang_vorschau (ungelesene Tage in einem Durchgang bestellen, Entscheidung des Nutzers vom 21.12.2026).
 """Vorschau und Ergebnis von Bestellen und Abbestellen für einen Zeitraum oder einzelne Tage (Kind, Tage, Preis, Frist)."""
 
 from __future__ import annotations
@@ -113,6 +114,50 @@ def bestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime
         "frist_regel": frist_regel("bestellen", einst),
         "aktion": "bestellen",
     }
+
+
+def durchgang_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,
+                       preise: dict[tuple[str, str], int | None] | None = None, menues: dict[tuple[str, date], str] | None = None,
+                       einordnen=None, offen: set[tuple[str, str]] = frozenset()) -> dict:
+    """Plan eines Durchgangs mit ungelesenen Tagen (Entscheidung des Nutzers vom 21.12.2026: „Bestelle alles, was geht“), in der Form
+    von bestell_vorschau. Hier gelten nur die Regeln, die nicht vom Stand in MensaMax abhängen: Tag vorbei, kein gewählter Wochentag
+    (bzw. Plan-Haken einordnen), Bestellfrist aus den Einstellungen abgelaufen. Jeder andere Tag wird zum Bestellen geplant; ob er
+    offen ist, welches Menü angeboten wird und zu welchem Preis, liest das Portal unmittelbar vor dem Klick (Portal.buchen_woche mit
+    preis_offen). preise: bestätigter Preis je (Kind, ISO-Datum) der schon gelesenen Tage, nur für den Hinweis bei einer Abweichung;
+    ungelesene Tage haben keinen. menues: gewähltes Menü je (Kind, Tag). offen: (Kind, ISO-Datum) mit noch offener Aktion; sie
+    werden nicht gesendet, statt den ganzen Auftrag abzulehnen."""
+    namen = {k["id"]: k["name"] for k in daten["kinder"]}
+    if einordnen is None:
+        wochentage = {k["id"]: k["wochentage"] for k in daten["kinder"]}
+
+        def einordnen(kind: str, tag: date) -> str | None:
+            return None if regeln.wochentag_kuerzel(tag) in wochentage[kind] else "kein gewählter Wochentag"
+    ergebnis = []
+    for kind_id in [k["id"] for k in daten["kinder"] if any(p[0] == k["id"] for p in paare)]:
+        tage = []
+        zaehler = {"bestellen": 0, "bestellt": 0, "pruefen": 0, "ausgelassen": 0}
+        for tag_ in sorted({t for k, t in paare if k == kind_id}):
+            grenze = regeln.frist(tag_, einst.bestellen_tage_vorher, einst.bestellen_bis)
+            wahl = (menues or {}).get((kind_id, tag_))
+            if regeln.tag_vergangen(tag_, jetzt):
+                art, text = "pruefen", "Tag liegt in der Vergangenheit – keine Änderung mehr möglich"
+            elif (plan_grund := einordnen(kind_id, tag_)) is not None:
+                art, text = "ausgelassen", plan_grund
+            elif grenze is not None and regeln.frist_abgelaufen(jetzt, grenze):
+                art, text = "pruefen", "Bestellfrist abgelaufen"
+            elif (kind_id, tag_.isoformat()) in offen:
+                art, text = "pruefen", "Für diesen Tag ist noch eine Bestellung oder Abbestellung offen – nichts gesendet. Bitte in MensaMax prüfen."
+            else:
+                art, text = "bestellen", "wird gelesen und gleich bestellt, wenn MensaMax den Tag anbietet"
+            zaehler[art] += 1
+            tage.append({"datum": tag_.isoformat(), "titel": datum_lang(tag_), "art": art, "text": text,
+                         "preis_cent": (preise or {}).get((kind_id, tag_.isoformat())), "frist": _frist_text(tag_, "bestellen", jetzt, einst),
+                         **({"menue": wahl} if wahl is not None else {})})
+        ergebnis.append({"kind": kind_id, "name": namen[kind_id], "summe_cent": 0, "ohne_preis": zaehler["bestellen"], **zaehler,
+                         "tage": tage})
+    return {"kinder": ergebnis, "anzahl": sum(k["bestellen"] for k in ergebnis), "summe_cent": 0,
+            "ohne_preis": sum(k["ohne_preis"] for k in ergebnis), "frist_bekannt": einst.bestellen_tage_vorher is not None,
+            "frist_regel": frist_regel("bestellen", einst), "aktion": "bestellen", "durchgang": True}
 
 
 def _abbestell_vorschau(daten: dict, paare: list[tuple[str, date]], jetzt: datetime, einst: Einstellungen,

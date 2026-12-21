@@ -1,7 +1,7 @@
 # Herkunft: homebase homebase/speicher.py @ 7183be85ea73ad5f394b61692d779ea577dc9793 (Methoden _verbindung, eine_transaktion, protokollieren,
 # protokoll, sim_*, bestellanfrage*, anfrage_*, buchung_*, buchungen, einstellungen_*, automatik_*, bestellanfragen, essen_speichern, aufraeumen ohne Kalendertabelle, Klasse _Transaktion)
 # Angepasst für LunchLoop: eigenes, kleineres Schema (Kinder mit MensaMax-Konto statt Familiendatei, kein Wochenrhythmus, keine Kalender
-# und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen und Entwerten eines Abrufs von vor einem offenen Senden; Adresse und Menü gehören zum Kennzeichen der Quelle; daten() liest in einer Transaktion.
+# und Ausnahmen); Zuordnung der Konten und gelesener Stand (daten) neu geschrieben, einschließlich Rücklesen der Simulationsbuchungen und Entwerten eines Abrufs von vor einem offenen Senden; Adresse und Menü gehören zum Kennzeichen der Quelle; daten() liest in einer Transaktion. buchung_senden speichert im Durchgang mit ungelesenen Tagen den Preis vor dem Klick und den Preishinweis (Spalte preis_hinweis, Kern 1.1.0).
 """Dauerhafte Ablage von LunchLoop (SQLite im Datenordner, später %LOCALAPPDATA%\\LunchLoop).
 
 Kinder mit MensaMax-Konto, gelesener Bestellstand, Aktionsprotokoll der Buchungen, Einstellungen und der Zustand der Automatik.
@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS buchungen (
     konto TEXT,
     manuell INTEGER NOT NULL DEFAULT 0,
     menue TEXT,
+    preis_hinweis TEXT,
     geplant TEXT NOT NULL,
     gesendet TEXT,
     beendet TEXT,
@@ -147,6 +148,8 @@ class Speicher:
                 db.execute(befehl)
             if "menue" not in [z[1] for z in db.execute("PRAGMA table_info(buchungen)")]:  # Datenbank aus einer früheren Version: gesendetes Menü nachrüsten
                 db.execute("ALTER TABLE buchungen ADD COLUMN menue TEXT")
+            if "preis_hinweis" not in [z[1] for z in db.execute("PRAGMA table_info(buchungen)")]:  # Datenbank aus einer früheren Version: Preishinweis des Durchgangs nachrüsten
+                db.execute("ALTER TABLE buchungen ADD COLUMN preis_hinweis TEXT")
             if "menues" not in [z[1] for z in db.execute("PRAGMA table_info(abruf_essen)")]:  # Datenbank aus einer früheren Version: Menüs je Tag nachrüsten
                 db.execute("ALTER TABLE abruf_essen ADD COLUMN menues TEXT")
             if "menue" not in [z[1] for z in db.execute("PRAGMA table_info(kinder)")]:  # Datenbank aus einer früheren Version: Standardmenü je Kind nachrüsten
@@ -422,11 +425,17 @@ class Speicher:
                            (anfrage_id, kind, datum, aktion, preis, (konten or {}).get(kind), menue[0] if menue else None, zeit))
         return None
 
-    def buchung_senden(self, anfrage_id: str, kind: str, datum: str, jetzt: datetime) -> None:
-        """"geplant" -> "gesendet", unmittelbar bevor der Klick ausgelöst wird. Ohne diesen Zustand wird nie gesendet."""
+    def buchung_senden(self, anfrage_id: str, kind: str, datum: str, jetzt: datetime, preis_cent: int | None | object = ...,
+                       preis_hinweis: str | None = None) -> None:
+        """"geplant" -> "gesendet", unmittelbar bevor der Klick ausgelöst wird. Ohne diesen Zustand wird nie gesendet.
+        preis_cent (nur angegeben im Durchgang mit ungelesenen Tagen, Kern 1.1.0): der Preis, den MensaMax vor dem Klick zeigte; er
+        ersetzt den Preis der Vorschau im selben Schritt, zusammen mit dem Hinweis auf eine Abweichung (preis_hinweis). So bleibt der
+        angenommene Preis auch erhalten, wenn danach der Browser ausfällt oder die App beendet wird."""
+        preis = () if preis_cent is ... else (preis_cent, preis_hinweis)
+        setzen = ", preis_cent = ?, preis_hinweis = ?" if preis else ""
         with self.sperre, self._verbindung() as db:
-            geaendert = db.execute("UPDATE buchungen SET zustand = 'gesendet', gesendet = ? WHERE anfrage_id = ? AND kind = ? AND datum = ? "
-                                   "AND zustand = 'geplant'", (jetzt.isoformat(timespec="seconds"), anfrage_id, kind, datum)).rowcount
+            geaendert = db.execute(f"UPDATE buchungen SET zustand = 'gesendet', gesendet = ?{setzen} WHERE anfrage_id = ? AND kind = ? AND datum = ? "
+                                   "AND zustand = 'geplant'", (jetzt.isoformat(timespec="seconds"), *preis, anfrage_id, kind, datum)).rowcount
         if geaendert != 1:
             raise RuntimeError("Buchung nicht im Zustand 'geplant'.")
 
@@ -451,9 +460,9 @@ class Speicher:
         if nur_offen:
             bedingung.append("zustand IN ('geplant', 'gesendet', 'unklar')")
         with self._verbindung() as db:
-            zeilen = db.execute("SELECT anfrage_id, kind, datum, aktion, preis_cent, zustand, grund, konto, manuell, geplant, gesendet, beendet, menue FROM buchungen"
+            zeilen = db.execute("SELECT anfrage_id, kind, datum, aktion, preis_cent, zustand, grund, konto, manuell, geplant, gesendet, beendet, menue, preis_hinweis FROM buchungen"
                                 + (" WHERE " + " AND ".join(bedingung) if bedingung else "") + " ORDER BY geplant, kind, datum", werte).fetchall()
-        felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet", "menue")
+        felder = ("anfrage_id", "kind", "datum", "aktion", "preis_cent", "zustand", "grund", "konto", "manuell", "geplant", "gesendet", "beendet", "menue", "preis_hinweis")
         return [dict(zip(felder, z)) for z in zeilen]
 
     def letzte_auftraege(self, anzahl: int) -> list[tuple[str, str]]:

@@ -37,7 +37,7 @@ def auswertung(start: date, bestellt: set, preise: dict | None = None, kind: str
             klassen = ("speiseplan-menue", "tdselected") if ausgewaehlt else ("speiseplan-menue",)
             if (tag, name) in fremd_markiert:
                 klassen += ("tdwarnung",)
-            zellen.append(zelle(tag, i * 10 + nr + 1, kategorie=name, klassen=klassen, text=(gericht,), preis=f"{preis // 100},{preis % 100:02d} €"))
+            zellen.append(zelle(tag, i * 10 + nr + 1, kategorie=name, klassen=klassen, text=(gericht,), preis="" if preis is None else f"{preis // 100},{preis % 100:02d} €"))
     if all(start + timedelta(days=i) in ohne_standard for i in range(5)):
         # Standardzeile sichtbar, aber die ganze Woche „Keine Ausgabe“; nur die weiteren Zeilen haben Zellen
         return mensamax.woche_auswerten({**woche_geschlossen(start, tage=5), "items": zellen, "zeilen": [menue, *(zeilen or {})]}, start, menue)
@@ -55,7 +55,8 @@ class Anbieter:
         self.preise: dict[date, int] = {}
         self.ablehnen: set[tuple[str, date]] = set()  # MensaMax führt den Klick nicht aus (z. B. Frist, Guthaben)
         self.seitenfehler: str | None = None  # unbekannter Seitenaufbau vor dem Senden
-        self.seitenfehler_kinder: set[str] = set()  # dasselbe nur für diese Kinder
+        self.seitenfehler_kinder: set[str] = set()  # dasselbe ab diesem Kind: wie mensamax.buchen stoppt es auch alle weiteren Kinder
+        self.anmeldefehler_kinder: set[str] = set()  # Anmeldung nur dieses Kindes scheitert (kein Seitenfehler): die anderen laufen weiter
         self.nach_senden_defekt: set[tuple[str, date]] = set()  # Wochenseite danach nicht lesbar (Tag des Kindes)
         self.absturz_nach_senden: bool = False  # Prozess/Verbindung bricht nach "gesendet" ab
         self.aufrufe: list[dict] = []
@@ -79,20 +80,27 @@ class Anbieter:
         return bool(self.menue_je_kind) and self.menue_je_kind.get(kind, mensamax.MENUE) != mensamax.menue_von(menue if menue is not None else mensamax.MENUE, kind)
 
     def __call__(self, konten, geheim_, auftraege, aktion, vor_senden, kanal=None, klick_sperre=None, start_url=None, menue=None,
-                 trotz_frist=frozenset(), menue_je_tag=None):
-        self.aufrufe.append({"aktion": aktion, "auftraege": auftraege, "start_url": start_url, "menue": menue, "menue_je_tag": menue_je_tag})
+                 trotz_frist=frozenset(), menue_je_tag=None, preis_offen=False):
+        self.aufrufe.append({"aktion": aktion, "auftraege": auftraege, "start_url": start_url, "menue": menue, "menue_je_tag": menue_je_tag,
+                             "preis_offen": preis_offen})
         self.trotz.append(sorted(trotz_frist))
         frist_nein: set[tuple[str, date]] = set()
         ergebnis = {}
+        seitenstopp = None  # wie mensamax.buchen: eine geänderte Seite stoppt auch alle weiteren Wochen und Kinder
         for konto in konten:
             je_woche = {}
             ergebnis[konto.kind] = {"wochen": je_woche}
+            if konto.kind in self.seitenfehler_kinder and not seitenstopp:
+                seitenstopp = f"{self.seitenfehler or 'Unbekannter Seitenaufbau.'} Nichts gesendet."
             for montag, tage in auftraege[konto.kind].items():
+                if konto.kind in self.anmeldefehler_kinder:
+                    je_woche[montag] = "Anmeldung bei MensaMax fehlgeschlagen. Nichts gesendet."
+                    continue
                 if self._zeile_fehlt(konto.kind, menue):
                     je_woche[montag] = "Menüzeile im Speiseplan nicht erkennbar. Nichts gesendet."
                     continue
-                if self.seitenfehler or konto.kind in self.seitenfehler_kinder:
-                    je_woche[montag] = f"{self.seitenfehler or 'Unbekannter Seitenaufbau.'} Nichts gesendet."
+                if self.seitenfehler or seitenstopp:
+                    je_woche[montag] = seitenstopp or f"{self.seitenfehler} Nichts gesendet."
                     continue
                 ziel_bestellt = aktion == "bestellen"
                 ergebnis_tage, gesendet = {}, []
@@ -104,12 +112,12 @@ class Anbieter:
                     tagespreis = self.preise.get(tag, 380)
                     aktuell_preis = tagespreis if menue_tag == eigenes else (self.zeilen[menue_tag][1] if menue_tag in self.zeilen and self.zeilen[menue_tag][1] is not None else tagespreis)
                     if bestellt == ziel_bestellt:
-                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
+                        ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": mensamax.SCHON_BESTELLT if ziel_bestellt else "MensaMax zeigt schon den Zielzustand – nichts gesendet."}
                     elif (menue_tag != eigenes and menue_tag not in self.zeilen) or (menue_tag == eigenes and tag in self.ohne_standard):
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": f"MensaMax bietet „{menue_tag}“ nicht an – nichts gesendet."}
                     elif not ziel_bestellt and self.bestellt_menue.get(schluessel, eigenes) != menue_tag:
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": "Ein anderes Menü ist bestellt – nichts gesendet."}
-                    elif aktuell_preis != preis:
+                    elif aktuell_preis != preis and not (preis_offen and ziel_bestellt):
                         ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht",
                                               "grund": "Der Preis hat sich seit der Vorschau geändert – nichts gesendet."}
                     else:
@@ -118,7 +126,7 @@ class Anbieter:
                         # wie Portal.buchen_woche: klick_sperre umschließt Prüfung, Speichern von „gesendet“ und den Klick
                         with klick_sperre if klick_sperre is not None else contextlib.nullcontext():
                             try:  # Scheitert das Speichern des Zustands, wird nicht gesendet
-                                vor_senden(konto.kind, tag)
+                                vor_senden(konto.kind, tag, *((aktuell_preis,) if preis_offen and ziel_bestellt else ()))
                             except mensamax.NichtSenden as grund:
                                 ergebnis_tage[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": str(grund)}
                                 continue
@@ -141,7 +149,8 @@ class Anbieter:
                                     self.bestellt_menue[schluessel] = menue_tag
                                 else:
                                     self.bestellt_menue.pop(schluessel, None)
-                        ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt."}
+                        ergebnis_tage[tag] = {"gesendet": True, "ergebnis": "unklar", "grund": "Nach dem Senden nicht bestätigt.",
+                                              **({"preis_cent": aktuell_preis} if preis_offen and ziel_bestellt else {})}
                 woche_ = auswertung(montag, self.bestellt, self.preise, konto.kind, self.zeilen, self.bestellt_menue, eigenes, self.ohne_standard,
                                     self.fremd_markiert)
                 for tag in gesendet:
@@ -367,6 +376,14 @@ class Fehlerfaelle(BuchenBasis):
         _, ergebnis = self.senden(("anna", MONTAG), ("ben", MONTAG))
         self.assertEqual([g["kind"] for g in ergebnis["gebucht"]], ["anna"])
         self.assertEqual([g["kind"] for g in ergebnis["nicht_gebucht"]], ["ben"])
+
+    def test_seitenfehler_des_ersten_kindes_stoppt_auch_das_zweite(self):
+        # wie mensamax.buchen (seitenstopp): Nach einer geänderten Seite wird für kein weiteres Kind mehr geklickt.
+        self.abrufen()
+        self.anbieter.seitenfehler_kinder = {"anna"}
+        _, ergebnis = self.senden(("anna", MONTAG), ("ben", MONTAG))
+        self.assertEqual((ergebnis["gebucht"], sorted(g["kind"] for g in ergebnis["nicht_gebucht"])), ([], ["anna", "ben"]))
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_ablehnung_durch_mensamax_ist_nie_gebucht(self):
         self.abrufen()
