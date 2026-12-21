@@ -798,7 +798,9 @@ class Dienst:
                 raise ValueError("Ungültige Angaben.")
             lesen = ablauf.lesen_eingabe(eingabe, bekannt, aktion, sicher)
             menues = ablauf.bestell_menues({"tage": (tage or []) + eingabe["lesen"]})  # gewähltes Menü auch für ungelesene Tage
-            ablauf.lesen_wochen(lesen, regeln.lokal(self.jetzt()).date(), abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)  # nur Wochen, die MensaMax zeigt
+            # Nur Wochen, die MensaMax zeigt, für alle Kind-Tage: Auch ein als bekannt übermittelter Tag wird im Durchgang ohne neue
+            # Vorschau geplant, also gilt die Grenze auch für ihn (Review PR #39).
+            ablauf.lesen_wochen(lesen + sicher, regeln.lokal(self.jetzt()).date(), abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)
             konten = eingabe.get("konten")
             kinder = {k for k, _ in lesen} | {k for k, _ in sicher}
             if not isinstance(konten, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in konten.items()) \

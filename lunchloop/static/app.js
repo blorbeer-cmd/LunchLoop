@@ -1325,7 +1325,8 @@ function vorschauFenster(ab, be, hinweis = null, {kuerzen = null, zeitraum = nul
     if (lesenTitel) lesenTitel.textContent = `Lesen und gleich bestellen (${tage(nl)})`;
     hinweise.replaceChildren();
     if (nl) hinweise.append(el("p", {klasse: "meldung", id: "lesen-hinweis"},
-      (nb ? `${nb} Essen sicher: ${euro(b.v.summe_cent)}. ` : "") + `${tage(nl)} ${nl === 1 ? "wird" : "werden"} beim Bestellen gelesen und gleich bestellt, wenn MensaMax ${nl === 1 ? "ihn" : "sie"} anbietet, zum Preis, den MensaMax dann zeigt. Weicht ein Preis ab, steht das danach im Ergebnis.`));
+      (nb ? `${nb} Essen zuletzt gelesen zu ${euro(b.v.summe_cent)}. ` : "") + `${tage(nl)} ${nl === 1 ? "wird" : "werden"} beim Bestellen gelesen und gleich bestellt, wenn MensaMax ${nl === 1 ? "ihn" : "sie"} anbietet. `
+      + `Bei dieser Auswahl gilt für ${nb ? "alle Tage" : nl === 1 ? "ihn" : "sie"} der Preis, den MensaMax beim Klick zeigt, auch wenn er höher oder unbekannt ist. Abweichungen stehen danach im Ergebnis.`));
     if (!nl && (a || b)) hinweise.append(guthabenVorschau((b || a).kinder, a?.v, b?.v));
     if (a) hinweise.append(...vorschauHinweise(a.v, a.trotz, "abbestellen", a.kinder));
     if (b?.v) hinweise.append(...vorschauHinweise(b.v, [], "bestellen", b.kinder, a?.v));
