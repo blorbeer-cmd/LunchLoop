@@ -382,6 +382,24 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_ablehnung_im_durchgang_bleibt_endgueltig(self):
+        # Review PR #38 (Runde 5), im Durchgang übernommen: Der Anmeldespeicher fällt aus; die Wiederholung (ohne Statusabfrage) sendet nie.
+        self.abrufen()
+        echt, aufrufe = self.dienst.geheim, []
+
+        def geheim():
+            aufrufe.append(1)
+            if len(aufrufe) == 1:
+                raise dienst_modul.geheim_modul.GeheimFehler("Anmeldespeicher nicht erreichbar.")
+            return echt()
+
+        with patch.object(self.dienst, "geheim", side_effect=geheim):
+            status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3)], kennung="auftrag-lesen-spaet")
+            self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+            status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3)], kennung="auftrag-lesen-spaet")
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_wiederholte_kennung_sendet_nie_ein_zweites_mal(self):
         status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)], kennung="auftrag-lesen-fest")
         self.assertEqual(status, HTTPStatus.CREATED)
@@ -814,6 +832,55 @@ class Beides(DienstBasis):
         self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
+
+    def test_parallele_kopie_bei_belegtem_browser_bestellt_nie_nur_ab(self):
+        # Review PR #38 (Runde 5): Die erste Kopie wird abgelehnt (Browser belegt); während sie aufräumt, startet eine zweite Kopie und
+        # beginnt das Abbestellen. Ohne gemeinsame Gesamtkennung bestellte die zweite nur ab. Erwartet: keine Klicks.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-beides-1", "abbestellen": self.teil("abbestellen", ("anna", MONTAG)),
+                   "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
+        echt_bestellen, zweite, faeden = self.dienst.bestellen, [], []
+        klickt, weiter = threading.Event(), threading.Event()
+
+        def beim_klick(kind, tag):  # die zweite Kopie steht vor ihrem ersten Klick, bis die erste fertig aufgeräumt hat
+            klickt.set()
+            weiter.wait(5)
+
+        def bestellen(eingabe):  # die erste Kopie hat ihre Ablehnung, räumt aber noch nicht auf
+            ergebnis = echt_bestellen(eingabe)
+            if not faeden:
+                self.dienst.browser_sperre.release()  # der andere Abruf ist vorbei
+                faeden.append(threading.Thread(target=lambda: zweite.append(self.dienst.beides(anfrage))))
+                faeden[0].start()
+                klickt.wait(2)
+            return ergebnis
+
+        self.anbieter.beim_klick = beim_klick
+        self.assertTrue(self.dienst.browser_sperre.acquire(blocking=False))  # ein anderer Abruf läuft
+        with patch.object(self.dienst, "bestellen", side_effect=bestellen):
+            status, antwort = self.dienst.beides(anfrage)
+        weiter.set()
+        faeden[0].join(5)
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertIn(zweite[0][0], (HTTPStatus.ACCEPTED, HTTPStatus.CONFLICT), zweite)
+        status, antwort = self.dienst.beides(anfrage)  # später wiederholt
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG)})
+
+    def test_einzelauftrag_bei_belegtem_browser_bleibt_gesperrt(self):
+        # Review PR #38 (Runde 5), gleiche Regel ohne Doppelauftrag
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-einzeln-belegt", "aktion": "bestellen", **self.teil("bestellen", ("ben", DIENSTAG))}
+        self.assertTrue(self.dienst.browser_sperre.acquire(blocking=False))
+        try:
+            self.assertEqual(self.dienst.bestellen(anfrage)[0], HTTPStatus.CONFLICT)
+        finally:
+            self.dienst.browser_sperre.release()
+        status, antwort = self.dienst.bestellen(anfrage)
+        self.assertEqual(status, HTTPStatus.CONFLICT, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_zusammen_hoechstens_200_tage(self):
         def teil(aktion, kind, start, anzahl):
