@@ -945,6 +945,32 @@ class Beides(DienstBasis):
         self.assertIsNone(antwort.get("bestellen"), antwort)
         self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "abbestellen")])
 
+    def test_spaeter_abbruch_bei_wiederholung_liefert_den_gespeicherten_bestellteil(self):
+        # Review PR #38 (Runde 8): Beide Teile sind schon bestätigt; ein Abbruch während der Wiederholung darf den Bestellteil nicht als
+        # „nicht gesendet“ melden.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        anfrage = {"anfrage_id": "auftrag-beides-1", "abbestellen": self.teil("abbestellen", ("anna", MONTAG)),
+                   "bestellen": self.teil("bestellen", ("ben", DIENSTAG))}
+        status, erst = self.dienst.beides(anfrage)
+        self.assertEqual(status, HTTPStatus.CREATED, erst)
+        gesendet = list(self.anbieter.gesendet)
+        echt = self.dienst.bestellen
+
+        def bestellen(eingabe):  # gleich nach dem Lesen des gespeicherten Abbestellteils kommt der Abbruch
+            ergebnis = echt(eingabe)
+            if eingabe["anfrage_id"].endswith(ablauf.BEIDES_ENDUNG_AB):
+                self.dienst.bestellung_abbrechen("auftrag-beides-1")
+            return ergebnis
+
+        with patch.object(self.dienst, "bestellen", side_effect=bestellen):
+            status, antwort = self.dienst.beides(anfrage)
+        self.assertEqual(status, HTTPStatus.OK, antwort)
+        self.assertIsNotNone(antwort["bestellen"], antwort)
+        self.assertNotIn("stopp", antwort)
+        self.assertEqual({(g["kind"], g["datum"]) for g in antwort["bestellen"]["gebucht"]}, {("ben", DIENSTAG.isoformat())})
+        self.assertEqual(self.anbieter.gesendet, gesendet)
+
     def test_zusammen_hoechstens_200_tage(self):
         def teil(aktion, kind, start, anzahl):
             tage = [{"kind": kind, "datum": (start + timedelta(days=i)).isoformat()} for i in range(anzahl)]
