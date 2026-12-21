@@ -861,8 +861,9 @@ class Dienst:
                         ergebnis, senden = buchen_modul.planen(self.speicher, anfrage_id, "bestellen", plan, None, self.jetzt(), kennzeichen)
                         ergebnis["uebersprungen"] = automatik_modul.ergebnis_zusatz(plan, ergebnis)["uebersprungen"]
                         ergebnis["durchgang"] = True  # die Oberfläche nennt dann je Tag den Preis laut MensaMax, auch beim erneuten Öffnen
-                        if not senden:
-                            self.speicher.bestellanfrage_ersetzen(anfrage_id, ergebnis, self.jetzt())
+                        # Die Grundlage (ausgelassene Tage mit Grund, Kennzeichen des Durchgangs) gleich mit den geplanten Zeilen sichern:
+                        # Endet die App vor dem Abschluss des ersten Teils, baut die spätere Klärung den Bericht daraus (Review PR #39).
+                        self.speicher.bestellanfrage_ersetzen(anfrage_id, ergebnis, self.jetzt())
                 if senden:  # ohne Schreibsperre: der Browserlauf dauert
                     ergebnis = buchen_modul.ausfuehren(
                         self.speicher, geheim, anfrage_id, "bestellen", ergebnis, senden, self.jetzt, self.kanal,
