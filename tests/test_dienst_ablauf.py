@@ -398,6 +398,21 @@ class LesenDannBestellen(DienstBasis):
                 self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
                 self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_bekannter_tag_hinter_der_zwoelf_wochen_grenze_sendet_nichts(self):
+        # Review PR #39: Die Grenze gilt für alle Kind-Tage des Durchgangs, auch für einen als bekannt übermittelten Tag.
+        self.abrufen()
+        _, b = self.bestaetigung(("anna", MONTAG))
+        fern = "2027-03-15"
+        status, antwort = self.dienst.bestellen({
+            "anfrage_id": "auftrag-grenze-1", "aktion": "bestellen", "konten": self.konten(),
+            "tage": [{"kind": "anna", "datum": fern}],
+            "bestaetigt": {"aktion": "bestellen", "summe_cent": 380, "konto_stand": b["konto_stand"],
+                           "tage": [{"kind": "anna", "datum": fern}], "preise": [{"kind": "anna", "datum": fern, "preis_cent": 380}]},
+            "lesen": [{"kind": "ben", "datum": WOCHE3.isoformat()}]})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
+        self.assertIn("außerhalb der Wochen", antwort["fehler"])
+        self.assertEqual((self.anbieter.gesendet, self.anbieter.aufrufe), ([], []))
+
     def test_ungueltige_angaben(self):
         konten = self.konten()
         faelle = [

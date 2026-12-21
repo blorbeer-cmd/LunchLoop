@@ -3230,7 +3230,9 @@ class Oberflaeche(unittest.TestCase):
             seite.locator(f'[id="w-{schluessel}"]').check()
         seite.locator("#aktion").click()
         seite.locator("#lesen-hinweis").wait_for()
-        expect(seite.locator("#lesen-hinweis")).to_contain_text("1 Essen sicher: 3,80 €. 2 Tage werden beim Bestellen gelesen und gleich bestellt")
+        expect(seite.locator("#lesen-hinweis")).to_contain_text("1 Essen zuletzt gelesen zu 3,80 €. 2 Tage werden beim Bestellen gelesen und gleich bestellt")
+        # Review PR #39: Im gemischten Auftrag gilt auch für den bekannten Tag der Preis beim Klick; das steht vor dem Bestätigen da.
+        expect(seite.locator("#lesen-hinweis")).to_contain_text("Bei dieser Auswahl gilt für alle Tage der Preis, den MensaMax beim Klick zeigt, auch wenn er höher oder unbekannt ist.")
         expect(seite.locator("#vorschau-sicher")).to_have_text("Sicher (1 Tag)")
         expect(seite.locator("#vorschau-lesen")).to_have_text("Lesen und gleich bestellen (2 Tage)")
         expect(seite.locator("#lesen-tabelle")).to_contain_text("Preis laut MensaMax")
@@ -3554,6 +3556,8 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
+        expect(seite.locator("#lesen-hinweis")).to_contain_text("1 Essen zuletzt gelesen zu 3,80 €.")
+        expect(seite.locator("#lesen-hinweis")).to_contain_text("gilt für alle Tage der Preis, den MensaMax beim Klick zeigt, auch wenn er höher oder unbekannt ist")
         self.anbieter.preise[MONTAG + timedelta(days=1)] = 400  # nach der Vorschau ändert MensaMax den Preis des sicheren Tages
         seite.locator("#bestaetigen").click()
         seite.get_by_role("heading", name="Ergebnis").wait_for()

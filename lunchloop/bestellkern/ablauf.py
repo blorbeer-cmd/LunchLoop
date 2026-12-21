@@ -207,7 +207,7 @@ def lesen_wochen(lesen: list[tuple[str, date]], heute: date, max_voraus: int) ->
     erste = heute - timedelta(days=heute.weekday())
     montage = sorted({tag - timedelta(days=tag.weekday()) for _, tag in lesen})
     if any(not erste <= m <= erste + timedelta(weeks=max_voraus) for m in montage):
-        raise ValueError("Ein ungelesener Tag liegt außerhalb der Wochen, die MensaMax zeigt.")
+        raise ValueError("Ein gewählter Tag liegt außerhalb der Wochen, die MensaMax zeigt. Es wurde nichts gesendet.")
     return montage
 
 
