@@ -140,12 +140,22 @@ class LesenDannBestellen(DienstBasis):
         self.assertIn("nicht erkennbar", gebucht[("anna", "2026-12-14")]["grund"])
         self.assertEqual(antwort["ohne_preis"], 1)
 
-    def test_geaenderte_seite_bei_einem_kind_haelt_das_andere_nicht_auf(self):
+    def test_geaenderte_seite_stoppt_auch_das_andere_kind(self):
+        # Entwicklungsrichtlinien: Unbekannte Seitenstruktur stoppt alle Klicks (mensamax.buchen: seitenstopp für alle weiteren Kinder).
         self.anbieter.seitenfehler_kinder = {"anna"}
         status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3)])
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual((self.anbieter.gesendet, antwort["gebucht"]), ([], []))
+        offen = antwort["nicht_gebucht"] + antwort["unklar"]
+        self.assertEqual(sorted((z["kind"], z["datum"]) for z in offen), [("anna", "2026-12-14"), ("ben", "2026-12-14")])
+
+    def test_anmeldefehler_bei_einem_kind_haelt_das_andere_nicht_auf(self):
+        self.anbieter.anmeldefehler_kinder = {"anna"}
+        status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3)])
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
         self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("ben", WOCHE3)])
-        self.assertNotIn(("anna", "2026-12-14"), {(g["kind"], g["datum"]) for g in antwort["gebucht"]})
+        self.assertEqual([(g["kind"], g["datum"]) for g in antwort["gebucht"]], [("ben", "2026-12-14")])
+        self.assertIn(("anna", "2026-12-14"), {(z["kind"], z["datum"]) for z in antwort["nicht_gebucht"] + antwort["unklar"]})
 
     def test_ausfall_des_browsers_sendet_nichts_und_meldet_keinen_erfolg(self):
         self.dienst.buchen_fn = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("kaputt"))
@@ -280,6 +290,42 @@ class LesenDannBestellen(DienstBasis):
                       {"kind": "ben", "datum": WOCHE3.isoformat()}]})
         self.assertEqual(status, HTTPStatus.CREATED, antwort)
         self.assertEqual(self.anbieter.menue_gesendet, {("anna", WOCHE3): "Vegetarische Alternative", ("ben", WOCHE3): "Tagesessen Kita"})
+
+    def test_menue_eines_bekannten_tages_muss_zur_bestaetigung_passen(self):
+        # Review PR #39 (P1): Ein bekannter Tag wird nur mit dem bestätigten Menü gesendet. Fehlt das Menü in der Auswahl oder weicht
+        # es ab, wird nichts gesendet (auch kein ungelesener Tag).
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+        self.abrufen()
+        status, v = self.vorschau_mit_konten({"aktion": "bestellen", "tage": [{"kind": "anna", "datum": MONTAG.isoformat(),
+                                                                                "menue": "Vegetarische Alternative"}]})
+        self.assertEqual(status, HTTPStatus.OK, v)
+        tag = next(t for k in v["kinder"] for t in k["tage"] if t["art"] == "bestellen")
+        self.assertEqual(tag["menue"], "Vegetarische Alternative")
+        b = {"aktion": "bestellen", "summe_cent": v["summe_cent"], "konto_stand": v["konto_stand"],
+             "tage": [{"kind": "anna", "datum": tag["datum"], "menue": tag["menue"]}],
+             "preise": [{"kind": "anna", "datum": tag["datum"], "preis_cent": tag["preis_cent"]}]}
+        for nummer, auswahl in enumerate(({"kind": "anna", "datum": MONTAG.isoformat()},
+                                          {"kind": "anna", "datum": MONTAG.isoformat(), "menue": "Allergikeressen"})):
+            with self.subTest(auswahl=auswahl):
+                status, antwort = self.dienst.bestellen({"anfrage_id": f"auftrag-menue-{nummer}", "aktion": "bestellen", "tage": [auswahl],
+                                                         "bestaetigt": b, "lesen": [{"kind": "ben", "datum": WOCHE3.isoformat()}],
+                                                         "konten": self.konten()})
+                self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
+                self.assertIn("Bestätigung passt nicht", antwort["fehler"])
+                self.assertEqual(self.anbieter.gesendet, [])
+        # Ein bestätigtes Standardmenü ohne Angabe gegenüber einer gewählten anderen Zeile: ebenso abgelehnt.
+        tage, ohne = self.bestaetigung(("anna", DIENSTAG))
+        status, antwort = self.dienst.bestellen({"anfrage_id": "auftrag-menue-9", "aktion": "bestellen", "konten": self.konten(),
+                                                 "tage": [{"kind": "anna", "datum": DIENSTAG.isoformat(), "menue": "Allergikeressen"}],
+                                                 "bestaetigt": ohne, "lesen": [{"kind": "ben", "datum": WOCHE3.isoformat()}]})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        # Passend: das bestätigte Menü wird gesendet.
+        status, antwort = self.dienst.bestellen({"anfrage_id": "auftrag-menue-ok", "aktion": "bestellen", "konten": self.konten(),
+                                                 "tage": [{"kind": "anna", "datum": MONTAG.isoformat(), "menue": "Vegetarische Alternative"}],
+                                                 "bestaetigt": b, "lesen": [{"kind": "ben", "datum": WOCHE3.isoformat()}]})
+        self.assertEqual(status, HTTPStatus.CREATED, antwort)
+        self.assertEqual(self.anbieter.menue_gesendet[("anna", MONTAG)], "Vegetarische Alternative")
 
     def test_ungueltige_angaben(self):
         konten = self.konten()
