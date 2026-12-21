@@ -722,6 +722,8 @@ class Dienst:
                 return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist,
                                             menues, menues_bestaetigt)
         except AuftragVerworfen:
+            if self._gestoppt(anfrage_id):  # vor dem Start abgebrochen (bestellung_abbrechen hat den vorgemerkten Teil verworfen)
+                return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
             return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. Es wurde "
                           "nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
         except WirdBeendet:
@@ -935,8 +937,17 @@ class Dienst:
         kennungen = [anfrage_id] + ([anfrage_id + ablauf.BEIDES_ENDUNG_AB, anfrage_id + ablauf.BEIDES_ENDUNG_BE]
                                     if len(anfrage_id) <= 61 else [])
         with self._laufend_sperre:
-            if self._stoppen(kennungen):
-                return antwort(HTTPStatus.OK, {"abgebrochen": True})
+            getroffen = self._stoppen(kennungen)
+            # Ein nur vorgemerkter, noch nie gestarteter Teil der kombinierten Aktion (etwa der Bestellteil) wird vor der Bestätigung dauerhaft
+            # verworfen (Review PR #38, Runde 6): Eine Wiederholung nach einer Unterbrechung holt ihn so nie nach. Laufende Teile stoppen über _stopp.
+            vorgemerkt = [k for k in kennungen if k in self._vorgemerkt and k not in self._laufend and k not in self._lesen]
+        if getroffen:
+            if vorgemerkt:
+                with self.speicher.eine_transaktion():
+                    for k in vorgemerkt:
+                        if not self.speicher.buchungen(k) and self.speicher.bestellanfrage_laden(k) is None:
+                            self.speicher.anfrage_klaeren(k, self.jetzt())
+            return antwort(HTTPStatus.OK, {"abgebrochen": True})
         with self.schreib_sperre, self.speicher.eine_transaktion():
             with self._laufend_sperre:  # inzwischen eingetroffen? Dann gilt der Abbruch für den laufenden Auftrag
                 if self._stoppen(kennungen):

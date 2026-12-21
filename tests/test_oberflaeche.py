@@ -3478,6 +3478,26 @@ class Oberflaeche(unittest.TestCase):
         expect(neu.locator("#abschluss-text")).to_contain_text("Es wurde nichts gesendet.")
         self.assertEqual(self.dienst.abschluesse(), [])  # gezeigt: erscheint beim nächsten Öffnen nicht noch einmal
 
+    def test_ausgang_wird_erst_nach_dem_zeigen_quittiert(self):
+        # Review PR #38 (Runde 6): Die Antwort ist da, das Fenster lädt aber noch Status und Übersicht. Wird das App-Fenster jetzt
+        # geschlossen, muss die Meldung beim nächsten Öffnen erscheinen.
+        seite = self.ungelesene_woche()
+        self.anbieter.lesen_fehler = "MensaMax nicht eindeutig erreichbar."  # Lesen scheitert: nichts gesendet, Meldung im Fenster
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        gehalten = []
+        with seite.expect_response(lambda r: r.url.endswith("/api/bestellen")) as antwort:
+            seite.locator("#bestaetigen").click()
+            seite.route("**/api/status*", lambda route: gehalten.append(route))  # die Abrufe nach der Antwort hängen
+        self.assertEqual(antwort.value.status, 409)
+        seite.wait_for_function("() => zustand.abrufLokal === false")
+        self.assertEqual(len(self.dienst.abschluesse()), 1)
+        seite.close()  # App-Fenster zu, bevor die Meldung gezeigt wurde
+        self.assertEqual(len(self.dienst.abschluesse()), 1)
+        neu = self.seite("pc", woche=None)
+        expect(neu.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde nicht gesendet.")
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_bestellung_abbrechen_bei_beides_sendet_das_bestellen_nie(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
