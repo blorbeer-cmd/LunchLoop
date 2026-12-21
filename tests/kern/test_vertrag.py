@@ -28,15 +28,21 @@ class SpeicherVertrag(unittest.TestCase):
         self.assertIsNone(ablage.lesen("mensamax/" + "0" * 64))
 
     def test_eine_transaktion_ist_verschachtelt_nutzbar_und_rollt_gemeinsam_zurueck(self):
+        # Review PR #38: geprüft wird genau, was innen geschrieben wurde; ein vorzeitiges Speichern ließe den Test scheitern.
         speicher, _ = speicher_mit_zwei_kindern(self)
+        ergebnis = {"aktion": "bestellen", "gebucht": [], "nicht_gebucht": [], "unklar": [], "summe_cent": 0}
         with self.assertRaises(RuntimeError):
             with speicher.eine_transaktion():
+                speicher.bestellanfrage_speichern("auftrag-aussen", ergebnis, JETZT)
                 with speicher.eine_transaktion():
-                    speicher.protokollieren("test", "anna", True, "innen", JETZT)
+                    speicher.bestellanfrage_speichern("auftrag-innen", ergebnis, JETZT)
                 raise RuntimeError("Abbruch")
-        self.assertIsNone(speicher.bestellanfrage_laden("gibt-es-nicht"))
-        self.assertEqual(speicher.buchungen("gibt-es-nicht"), [])
-
+        self.assertIsNone(speicher.bestellanfrage_laden("auftrag-innen"))
+        self.assertIsNone(speicher.bestellanfrage_laden("auftrag-aussen"))
+        with speicher.eine_transaktion():  # Gegenprobe: ohne Fehler bleibt beides gespeichert
+            with speicher.eine_transaktion():
+                speicher.bestellanfrage_speichern("auftrag-innen", ergebnis, JETZT)
+        self.assertIsNotNone(speicher.bestellanfrage_laden("auftrag-innen"))
 
 if __name__ == "__main__":
     unittest.main()
