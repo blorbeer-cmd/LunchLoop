@@ -163,6 +163,17 @@ class AngabenDerApp(Bestellansicht):
         self.assertIn("unbekannte Angaben [farbe]", fehler)
 
 
+def hinweise_einsetzen(route, hinweise):
+    antwort = route.fetch()
+    daten = antwort.json()
+    for kind in daten.get("kinder", []):
+        for tag in kind["tage"]:
+            text = hinweise.get(f'{kind["id"]}|{tag["datum"]}')
+            if text:
+                tag["planhinweis"] = text
+    route.fulfill(response=antwort, json=daten)
+
+
 class Planhinweis(Bestellansicht):
     """Feld planhinweis je Tag: Der Dienst einer App liefert ihn mit der Übersicht (LunchLoop nicht, deshalb hier in die Antwort eingesetzt)."""
 
@@ -171,16 +182,7 @@ class Planhinweis(Bestellansicht):
         self.hinweise = {}
 
     def einsetzen(self, kontext):
-        def uebersicht(route):
-            antwort = route.fetch()
-            daten = antwort.json()
-            for kind in daten.get("kinder", []):
-                for tag in kind["tage"]:
-                    text = self.hinweise.get(f'{kind["id"]}|{tag["datum"]}')
-                    if text:
-                        tag["planhinweis"] = text
-            route.fulfill(response=antwort, json=daten)
-        kontext.route("**/api/uebersicht*", uebersicht)
+        kontext.route("**/api/uebersicht*", lambda route: hinweise_einsetzen(route, self.hinweise))
 
     def test_hinweis_steht_als_text_beim_kind_und_aendert_nichts_am_bestellen(self):
         self.kinder_anlegen()
@@ -223,6 +225,96 @@ class Planhinweis(Bestellansicht):
                 expect(hinweise).to_have_text([neu] if neu else [])
         self.hinweise["ben|2026-12-12"] = "Samstag"  # Tag ohne Zeile in der Tafel: kein Hinweis und kein ständiger Neuaufbau
         self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))
+
+
+class Einbindung(Bestellansicht):
+    """Aufrufe, wie eine andere App sie nach README.md macht: Start ohne Status, Abgleich ohne eigene Sperre."""
+
+    def setUp(self):
+        super().setUp()
+        self.angehalten = None  # Liste: Übersichtsabfragen warten, bis der Test sie freigibt
+        self.hinweise = {}
+
+    def einsetzen(self, kontext):
+        def uebersicht(route):
+            if self.angehalten is not None:
+                self.angehalten.append(route)
+                return
+            hinweise_einsetzen(route, self.hinweise)
+        kontext.route("**/api/uebersicht*", uebersicht)
+
+    def abgleichen(self, seite, ok=True):
+        seite.evaluate("async (ok) => (await import('/bestellung/index.js')).ansichtAbgleichen(ok)", ok)
+
+    def test_erste_ansicht_ohne_status_laedt_ihn_selbst_oder_meldet_den_fehler(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        erste_ansicht = """async () => {
+            const {ansicht, zustand} = await import("/bestellung/index.js");
+            zustand.status = null; zustand.von = null;  // wie vor der ersten Statusabfrage
+            document.querySelector("#inhalt").replaceChildren();
+            await ansicht(document.querySelector("#inhalt"));
+        }"""
+        seite.evaluate(erste_ansicht)
+        expect(seite.locator("#wochenkarte")).to_be_visible()
+        seite.route("**/api/status", lambda route: route.abort())
+        seite.evaluate(erste_ansicht)
+        expect(seite.locator("#inhalt [role=alert]")).to_contain_text("Der Stand von LunchLoop konnte nicht geladen werden")
+        expect(seite.locator("#wochenkarte")).to_have_count(0)
+        seite.unroute("**/api/status")
+        seite.evaluate("location.hash = '#/woche'")
+        seite.get_by_role("button", name="Erneut laden").click()
+        expect(seite.locator("#wochenkarte")).to_be_visible()
+
+    def test_abgleich_laesst_die_tafel_unter_der_vorschau_stehen_und_der_fokus_kehrt_zurueck(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.evaluate("window.ausloeser = document.querySelector('#aktion')")
+        seite.locator("#aktion").focus()
+        seite.keyboard.press("Enter")
+        expect(seite.locator("#bestaetigen")).to_be_visible()
+        self.hinweise = {"ben|2026-12-07": "Abholung klären"}
+        abfragen = []
+        seite.on("request", lambda anfrage: abfragen.append(anfrage.url) if "/api/uebersicht" in anfrage.url else None)
+        self.abgleichen(seite)
+        self.assertEqual(abfragen, [])  # weder ein Vergleich noch ein Neuaufbau
+        self.assertTrue(seite.evaluate("ausloeser.isConnected"))
+        expect(seite.locator("[data-planhinweis]")).to_have_count(0)
+        expect(seite.locator("#bestaetigen")).to_be_visible()
+        seite.keyboard.press("Escape")
+        expect(seite.locator("[data-planhinweis]")).to_have_text(["Abholung klären"])  # nach dem Schließen nachgeholt
+        expect(seite.locator("#aktion")).to_be_focused()
+        expect(seite.locator('[id="w-anna|2026-12-07"]')).to_be_checked()
+        seite.keyboard.press("Enter")
+        expect(seite.locator("#bestaetigen")).to_be_visible()
+        self.abgleichen(seite, ok=False)  # ein fehlgeschlagener Abruf wirkt auch unter der Vorschau
+        expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_contain_text("Stand unbekannt")
+        expect(seite.locator("dialog[open]")).to_contain_text("Die Vorschau ist nicht mehr aktuell")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_oeffnet_sich_ein_fenster_waehrend_der_abfrage_wird_der_neuaufbau_nachgeholt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        seite.locator('[data-wochentag="mo"]').uncheck()  # Cleo isst nur montags: Der Tafel fehlt keine Zeile, nur der Kopf des neuen Kindes
+        seite.evaluate("window.karte = document.querySelector('#wochenkarte')")
+        self.dienst.kind_speichern({"kind": "cleo", "name": "Cleo", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "cleo-test",
+                                    "kennwort": "kennwort-cleo", "wochentage": ["mo"]})
+        self.angehalten = []
+        with seite.expect_request("**/api/uebersicht*"):
+            seite.evaluate("import('/bestellung/index.js').then((m) => { window.fertig = m.ansichtAbgleichen(true).then(() => 'fertig'); })")
+        seite.evaluate("async () => (await import('/bestellung/index.js')).fensterOeffnen('Beispiel')")
+        wartend, self.angehalten = self.angehalten, None
+        abfragen = []
+        seite.on("request", lambda anfrage: abfragen.append(anfrage.url) if "/api/uebersicht" in anfrage.url else None)
+        for route in wartend:
+            route.continue_()
+        self.assertEqual(seite.evaluate("fertig"), "fertig")
+        seite.evaluate("fetch('/api/status').then((a) => a.json())")  # eine Runde zum Dienst: Ein Neuaufbau hätte jetzt begonnen
+        self.assertEqual(abfragen, [])
+        self.assertTrue(seite.evaluate("karte.isConnected"))
+        seite.keyboard.press("Escape")
+        expect(seite.locator('[data-guthaben="cleo"]')).to_be_visible()  # das neue Kind geht nicht verloren
 
 
 if __name__ == "__main__":

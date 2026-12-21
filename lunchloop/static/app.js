@@ -469,6 +469,6 @@ pruefzugang({statusLaden, neuLaden, kuerzelAus});
   setInterval(async () => {
     if (seite.beendet) return;
     const ok = await statusLaden();
-    if (essenSichtbar() && (!ok || !$("#fenster").open)) await ansichtAbgleichen(ok);  // unter einem offenen Fenster ändert sich nur „Stand unbekannt“
+    if (essenSichtbar()) await ansichtAbgleichen(ok);
   }, 30000);
 })();
