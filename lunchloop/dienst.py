@@ -519,6 +519,18 @@ class Dienst:
             self._abschluesse.pop(anfrage_id, None)
         return antwort(HTTPStatus.OK, {"quittiert": True})
 
+    def _nur_vorgemerkt(self, kennungen) -> list[str]:
+        """Unter _laufend_sperre: Teile der kombinierten Aktion, die nur vorgemerkt und noch nie gestartet sind."""
+        return [k for k in kennungen if k in self._vorgemerkt and k not in self._laufend and k not in self._lesen]
+
+    def _vorgemerkte_verwerfen(self, vorgemerkt: list[str]) -> None:
+        """In einer Transaktion, vor jeder Bestätigung eines Abbruchs (Review PR #38, Runden 6 und 7): Ein nur vorgemerkter, noch nie
+        gestarteter Teil (etwa der Bestellteil) wird dauerhaft verworfen; eine Wiederholung nach einer Unterbrechung holt ihn so nie nach.
+        Laufende Teile stoppen über _stopp."""
+        for k in vorgemerkt:
+            if not self.speicher.buchungen(k) and self.speicher.bestellanfrage_laden(k) is None:
+                self.speicher.anfrage_klaeren(k, self.jetzt())
+
     def _stopp_aufraeumen(self, anfrage_id: str) -> None:
         """Unter _laufend_sperre: Der Abbruchwunsch gilt, solange die Kennung läuft, vorgemerkt ist oder liest."""
         if anfrage_id not in self._laufend and anfrage_id not in self._vorgemerkt and anfrage_id not in self._lesen:
@@ -938,20 +950,18 @@ class Dienst:
                                     if len(anfrage_id) <= 61 else [])
         with self._laufend_sperre:
             getroffen = self._stoppen(kennungen)
-            # Ein nur vorgemerkter, noch nie gestarteter Teil der kombinierten Aktion (etwa der Bestellteil) wird vor der Bestätigung dauerhaft
-            # verworfen (Review PR #38, Runde 6): Eine Wiederholung nach einer Unterbrechung holt ihn so nie nach. Laufende Teile stoppen über _stopp.
-            vorgemerkt = [k for k in kennungen if k in self._vorgemerkt and k not in self._laufend and k not in self._lesen]
+            vorgemerkt = self._nur_vorgemerkt(kennungen)
         if getroffen:
-            if vorgemerkt:
-                with self.speicher.eine_transaktion():
-                    for k in vorgemerkt:
-                        if not self.speicher.buchungen(k) and self.speicher.bestellanfrage_laden(k) is None:
-                            self.speicher.anfrage_klaeren(k, self.jetzt())
+            with self.speicher.eine_transaktion():
+                self._vorgemerkte_verwerfen(vorgemerkt)
             return antwort(HTTPStatus.OK, {"abgebrochen": True})
         with self.schreib_sperre, self.speicher.eine_transaktion():
             with self._laufend_sperre:  # inzwischen eingetroffen? Dann gilt der Abbruch für den laufenden Auftrag
-                if self._stoppen(kennungen):
-                    return antwort(HTTPStatus.OK, {"abgebrochen": True})
+                getroffen = self._stoppen(kennungen)
+                vorgemerkt = self._nur_vorgemerkt(kennungen)
+            if getroffen:  # auch hier erst dauerhaft sperren, dann bestätigen (Review PR #38, Runde 7)
+                self._vorgemerkte_verwerfen(vorgemerkt)
+                return antwort(HTTPStatus.OK, {"abgebrochen": True})
             if any(self.speicher.buchungen(k) or self.speicher.bestellanfrage_laden(k) is not None for k in kennungen):
                 return antwort(HTTPStatus.OK, {"abgebrochen": False})
             for k in kennungen:
