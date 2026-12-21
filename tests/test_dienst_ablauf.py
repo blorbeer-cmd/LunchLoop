@@ -131,6 +131,37 @@ class LesenDannBestellen(DienstBasis):
         self.assertIn("nicht erkennbar", ben["gebucht"][0]["grund"])
         self.assertEqual(ben["ohne_preis"], 1)
 
+    def test_bericht_nach_app_abbruch_vor_dem_ersten_teilabschluss_ist_vollstaendig(self):
+        # Review PR #39: Die Grundlage mit den ausgelassenen Tagen und dem Kennzeichen des Durchgangs ist schon bei der Planung gespeichert.
+        # Anna hat am 14.12. noch eine andere offene Aktion (nichts gesendet); die App endet nach „gesendet“ bei Bens Klick.
+        speicher = self.dienst.speicher
+        self.assertIsNone(speicher.buchung_planen("andere-0001", "bestellen", [("anna", WOCHE3.isoformat(), 380)], JETZT,
+                                                  speicher.mensamax_kennzeichen()))
+
+        class AppBeendet(BaseException):
+            pass
+
+        def beenden(kind, tag):
+            raise AppBeendet()
+
+        self.anbieter.beim_klick = beenden
+        with self.assertRaises(AppBeendet):
+            self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3_DI)], kennung="auftrag-app-ende")
+        self.dienst._laufend.clear()  # die App ist beendet: kein Auftrag läuft mehr
+        self.anbieter.beim_klick = None
+        self.anbieter.bestellt.add(("ben", WOCHE3_DI))  # MensaMax hat Bens Klick ausgeführt
+        spaeter = JETZT + timedelta(minutes=5)
+        self.dienst.jetzt_fest = spaeter
+        abruf.mensamax_abrufen(speicher, self.dienst.geheim(), spaeter, None, [WOCHE3])
+        self.dienst.buchungen_klaeren()
+        bericht = self.dienst.buchung_ergebnis("auftrag-app-ende")
+        self.assertTrue(bericht["durchgang"])
+        self.assertEqual([(g["kind"], g["datum"], g["preis_cent"]) for g in bericht["gebucht"]], [("ben", "2026-12-15", 380)])
+        anna = [z for liste in ("nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen") for z in bericht.get(liste, [])
+                if (z["kind"], z["datum"]) == ("anna", "2026-12-14")]
+        self.assertEqual(len(anna), 1, bericht)
+        self.assertIn("offen", anna[0]["grund"])
+
     def test_unbekannter_preis_wird_bestellt_und_gemeldet(self):
         self.anbieter.preise[WOCHE3] = None
         status, antwort = self.lesen_bestellen(lesen=[("anna", WOCHE3), ("ben", WOCHE3_DI)])
