@@ -167,6 +167,15 @@ class LesenDannBestellen(DienstBasis):
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertEqual(len(self.anbieter.lesen_aufrufe), vorher)  # abgelehnt, bevor gelesen wird
 
+    def test_fremde_preise_eines_ungelesenen_tages_zaehlen_nie_zur_summe(self):
+        # Review PR #38 (Runde 2): ein zusätzlicher Preis für einen nicht bestätigten Tag gleicht keine falsche Summe aus.
+        self.abrufen()
+        tage, b = self.bestaetigung(("anna", MONTAG))
+        manipuliert = {**b, "summe_cent": 0, "preise": b["preise"] + [{"kind": "ben", "datum": WOCHE3.isoformat(), "preis_cent": -b["summe_cent"]}]}
+        status, antwort = self.lesen_bestellen(sicher=[("anna", MONTAG)], lesen=[("ben", WOCHE3)], bestaetigt=manipuliert)
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_abbruch_nach_dem_bestellen_aendert_nichts(self):
         status, _ = self.lesen_bestellen(lesen=[("anna", WOCHE3)])
         self.assertEqual(status, HTTPStatus.CREATED)
@@ -475,6 +484,21 @@ class Beides(DienstBasis):
             with self.subTest(bestellen=bestellen):
                 status, antwort = self.dienst.beides({"anfrage_id": "auftrag-beides-7", "abbestellen": ab, "bestellen": bestellen})
                 self.assertEqual(status, HTTPStatus.BAD_REQUEST, antwort)
+        self.assertEqual(self.anbieter.gesendet, [])
+        self.assertIn(("anna", MONTAG), self.anbieter.bestellt)
+
+    def test_widerspruechlicher_bestellteil_storniert_nie(self):
+        # Review PR #38 (Runde 2): formal gültig, aber nicht mehr die aktuelle Vorschau: vor dem ersten Klick abgelehnt.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        ab = self.teil("abbestellen", ("anna", MONTAG))
+        be = self.teil("bestellen", ("ben", DIENSTAG))
+        faelle = {"preise": {"preise": []}, "summe": {"summe_cent": 0}, "konto": {"konto_stand": "veraltet"}}
+        for name, aenderung in faelle.items():
+            with self.subTest(name):
+                status, antwort = self.dienst.beides({"anfrage_id": f"auftrag-beides-{name}", "abbestellen": ab,
+                                                      "bestellen": {**be, "bestaetigt": {**be["bestaetigt"], **aenderung}}})
+                self.assertIn(status, (HTTPStatus.CONFLICT, HTTPStatus.BAD_REQUEST), antwort)
         self.assertEqual(self.anbieter.gesendet, [])
         self.assertIn(("anna", MONTAG), self.anbieter.bestellt)
 
