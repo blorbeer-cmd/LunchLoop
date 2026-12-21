@@ -146,7 +146,7 @@ def handler_bauen(app: Anwendung):
                 return
             # 200 Tage mit bis zu 60 Menüzeichen, auch als JSON-Escapes und nochmals in der Bestätigung.
             grenze = MAX_KOERPER
-            if methode == "POST" and teile.path in ("/api/vorschau", "/api/bestellen"):
+            if methode == "POST" and teile.path in ("/api/vorschau", "/api/bestellen", "/api/bestellen/beides"):
                 grenze = 384 * 1024
             eingabe, problem = self._eingabe(grenze)
             if problem:

@@ -518,15 +518,12 @@ class Dienst:
             self._abschluesse.pop(anfrage_id, None)
         return antwort(HTTPStatus.OK, {"quittiert": True})
 
-    def _nur_vorgemerkt(self, kennungen) -> list[str]:
-        """Unter _laufend_sperre: Teile der kombinierten Aktion, die nur vorgemerkt und noch nie gestartet sind."""
-        return [k for k in kennungen if k in self._vorgemerkt and k not in self._laufend]
-
-    def _vorgemerkte_verwerfen(self, vorgemerkt: list[str]) -> None:
-        """In einer Transaktion, vor jeder Bestätigung eines Abbruchs (Review PR #38, Runden 6 und 7): Ein nur vorgemerkter, noch nie
-        gestarteter Teil (etwa der Bestellteil) wird dauerhaft verworfen; eine Wiederholung nach einer Unterbrechung holt ihn so nie nach.
-        Laufende Teile stoppen über _stopp."""
-        for k in vorgemerkt:
+    def _abbruch_sichern(self, kennungen) -> None:
+        """In einer Transaktion, vor jeder Bestätigung eines Abbruchs (Review PR #38, Runden 6 bis 9): Jede betroffene Kennung, die noch
+        nichts geplant oder gespeichert hat, wird dauerhaft verworfen, ob vorgemerkt oder schon als Versuch eingetragen. Eine Wiederholung
+        nach einer Unterbrechung holt sie so nie nach. Die Planung prüft in derselben Speichersperre, ob die Kennung verworfen ist; ein
+        Teil mit Buchungszeilen stoppt über _stopp vor dem nächsten Klick."""
+        for k in kennungen:
             if not self.speicher.buchungen(k) and self.speicher.bestellanfrage_laden(k) is None:
                 self.speicher.anfrage_klaeren(k, self.jetzt())
 
@@ -574,7 +571,7 @@ class Dienst:
         Automatik). Prüfen und Annehmen geschehen unter beiden Sperren in einem Schritt: Danach beginnt keine Bestellung und kein
         Automatik-Lauf mehr, bis der Prozess endet. Ein Abruf liest nur und darf abbrechen."""
         with self._laufend_sperre, self._auto_sperre:  # Reihenfolge laufend → auto; umgekehrt wird nirgends verschachtelt
-            if self._laufend:
+            if self._laufend or self._vorgemerkt or self._beides:  # auch zwischen den Teilen der kombinierten Aktion (Review PR #38)
                 return "Gerade läuft eine Bestellung. Bitte warten, bis das Ergebnis da ist, und dann beenden."
             if self._auto["laeuft"]:
                 return "Die Automatik bestellt gerade. Bitte in ein paar Minuten noch einmal beenden."
@@ -735,10 +732,17 @@ class Dienst:
         betroffen = [(kind, tag) for kind, tag in paare if (kind, tag.isoformat()) in bestaetigt[0]]
         try:
             with self.auftrag_laufend(anfrage_id, betroffen) as versuch:
-                return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist,
-                                            menues, menues_bestaetigt)
+                try:
+                    return self._bestellen_echt(anfrage_id, aktion, bestaetigt, paare, preise, konto, versuch, trotz_frist,
+                                                menues, menues_bestaetigt)
+                except AuftragVerworfen:
+                    # Noch im Versuch (der Abbruchwunsch gilt nur, solange die Kennung läuft): bestellung_abbrechen hat die Kennung vor dem
+                    # ersten Klick dauerhaft verworfen (Review PR #38, Runden 6 bis 9)
+                    if self._gestoppt(anfrage_id):
+                        return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
+                    raise
         except AuftragVerworfen:
-            if self._gestoppt(anfrage_id):  # vor dem Start abgebrochen (bestellung_abbrechen hat den vorgemerkten Teil verworfen)
+            if self._gestoppt(anfrage_id):  # vor dem Start abgebrochen (vorgemerkter Teil der kombinierten Aktion)
                 return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
             return fehler(HTTPStatus.CONFLICT, "Dieser Auftrag kam zu spät an und wurde bereits als nicht angekommen gemeldet. Es wurde "
                           "nichts gesendet. Bitte die Vorschau neu anzeigen und erneut bestätigen.")
@@ -844,8 +848,15 @@ class Dienst:
         alle = list(dict.fromkeys(sicher + lesen))
         try:
             with self.auftrag_laufend(anfrage_id, alle) as versuch:  # ab hier wirkt „Bestellung abbrechen“ (bestellung_abbrechen)
-                return self._durchgang_echt(anfrage_id, versuch, alle, sicher, kinder, konten, konto_bestaetigt, menues,
-                                            {schluessel: preis for schluessel, (preis, _) in bestaetigte_tage.items()})
+                try:
+                    return self._durchgang_echt(anfrage_id, versuch, alle, sicher, kinder, konten, konto_bestaetigt, menues,
+                                                {schluessel: preis for schluessel, (preis, _) in bestaetigte_tage.items()})
+                except AuftragVerworfen:
+                    # Noch im Versuch (der Abbruchwunsch gilt nur, solange die Kennung läuft): bestellung_abbrechen hat die Kennung vor dem
+                    # Planen dauerhaft verworfen (Review PR #38, Runde 9); der Durchgang sendet dann nie.
+                    if self._gestoppt(anfrage_id):
+                        return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
+                    raise
         except AuftragVerworfen:
             return fehler(HTTPStatus.CONFLICT, self.VERWORFEN_TEXT)
         except WirdBeendet:
@@ -938,17 +949,15 @@ class Dienst:
                                     if len(anfrage_id) <= 61 else [])
         with self._laufend_sperre:
             getroffen = self._stoppen(kennungen)
-            vorgemerkt = self._nur_vorgemerkt(kennungen)
         if getroffen:
             with self.speicher.eine_transaktion():
-                self._vorgemerkte_verwerfen(vorgemerkt)
+                self._abbruch_sichern(kennungen)
             return antwort(HTTPStatus.OK, {"abgebrochen": True})
         with self.schreib_sperre, self.speicher.eine_transaktion():
             with self._laufend_sperre:  # inzwischen eingetroffen? Dann gilt der Abbruch für den laufenden Auftrag
                 getroffen = self._stoppen(kennungen)
-                vorgemerkt = self._nur_vorgemerkt(kennungen)
             if getroffen:  # auch hier erst dauerhaft sperren, dann bestätigen (Review PR #38, Runde 7)
-                self._vorgemerkte_verwerfen(vorgemerkt)
+                self._abbruch_sichern(kennungen)
                 return antwort(HTTPStatus.OK, {"abgebrochen": True})
             if any(self.speicher.buchungen(k) or self.speicher.bestellanfrage_laden(k) is not None for k in kennungen):
                 return antwort(HTTPStatus.OK, {"abgebrochen": False})
