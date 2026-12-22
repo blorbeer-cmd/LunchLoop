@@ -19,6 +19,13 @@ Hier stehen die Werte und der Rahmen der App. Die Regeln der Bestellansicht und 
   daraus gerechnet `logo-32.png` und `logo-192.png` (Symbol des Edge-App-Fensters und damit der Taskleiste) und `lunchloop.ico` mit 16 bis 256 px
   (Startmenü, Desktop, Installer, „Apps & Features“). Ändert sich das SVG, alle drei Bilddateien neu rechnen.
 
+## Bewegungen
+
+Kurz (höchstens eine halbe Sekunde) und nur nach einer Bedienung: Markierungen laufen beim Wählen mehrerer Tage nacheinander durch, Anzahl und Betrag rollen
+zum neuen Wert, der Bestätigungsknopf füllt sich, das Aktionsmenü wächst aus dem Pfeil, die Zeitraum-Markierung gleitet, und Fenster kommen am Handy von
+unten (am Kopf nach unten wegziehen schließt sie). Am PC bleiben Fenster in der Mitte. Der Haken wird erst im Ergebnis neben bestätigten Tagen gezeichnet.
+Automatisches Aktualisieren bewegt nichts, „Bewegung reduzieren“ lässt nur Überblenden übrig, vibriert wird nie. Regeln: `lunchloop/static/bestellung/README.md`.
+
 ## Ansichten
 
 Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), am Handy als Leiste unten mit Symbol und Text:
@@ -56,7 +63,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        nächsten Öffnen („Eine Bestellung wurde nicht gesendet“, wenn nichts gesendet wurde; sonst unter „Meldungen“).
        Der Fokus bleibt beim Abwählen in der Liste, die Scrollposition bleibt nach Möglichkeit erhalten. Ohne verbleibende Aktion bleibt die Bestätigung gesperrt.
        Übersteigt die Auswahl 200 zu prüfende Tage, kann man die Liste über dieselben Kästchen verkleinern.
-       Bei mehr als 40 Essen pro Aktion zeigt der Bestätigungsknopf den Fortschritt. Eine Bestätigung reicht.
+       Ab zwei Essen zeigt der Bestätigungsknopf den Fortschritt als Text und füllt sich dabei. Eine Bestätigung reicht.
        Der Dienst verarbeitet die Auswahl chronologisch in Teilen von höchstens 40 Essen und speichert jeden Teil.
        Fehlt eine Bestätigung von MensaMax, bleiben spätere Teile ungesendet. Bereits bestätigte Essen bleiben gebucht.
        Das gilt auch für Zeitraumvorschläge ohne vorherige Häkchen. Bei gemischten Aktionen bleibt die jeweils andere Auswahl erhalten.
