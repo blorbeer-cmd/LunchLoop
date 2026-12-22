@@ -140,7 +140,7 @@
   /* Der Kopf wechselt zur Woche, die Quadrate wählen Tage an oder ab; beides sind echte Knöpfe (Tastatur, Vorleser). */
   .block-kopf { display: flex; flex-direction: column; gap: 0; white-space: nowrap; align-items: flex-start; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-s); }
   .block-kopf:hover strong { text-decoration: underline; }
-  .block-zeilen { display: grid; gap: var(--space-1); min-width: 0; }
+  .block-zeilen { display: grid; gap: var(--space-1); min-width: 0; align-content: start; }
   .quadrate { display: flex; gap: 3px; align-items: center; min-width: 0; }
   .kuerzel.klein { width: 18px; height: 18px; font-size: 0.6875rem; margin-right: 2px; }
   .block-kopfzeile { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 2px var(--space-1); }
@@ -148,6 +148,11 @@
   button.wochenwahl:hover { background: var(--lilac); }
   button.wochenwahl.starr { cursor: default; opacity: 0.45; }
   .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
+  /* Woche mit Betreuung am Samstag oder Sonntag: Passen die Tage nicht nebeneinander, rutscht das Wochenende rechts in eine zweite Reihe. */
+  .quadrate.mit-wochenende { flex-wrap: wrap; gap: 2px; }
+  .mit-wochenende .sq { min-width: 14px; }
+  .mit-wochenende .sq.wochenende { max-width: 22px; }
+  .mit-wochenende .sq:not(.wochenende) + .sq.wochenende { margin-left: auto; }
   button.sq { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
   button.sq:hover:not(.starr) { filter: brightness(0.94); }
   button.sq.starr { cursor: default; }
@@ -164,6 +169,8 @@
     .quadrate { gap: 3px; }
     .quadrate > button.wochenwahl .kuerzel.klein { width: 20px; height: 20px; font-size: 0.625rem; margin-right: 0; }
     .sq { flex: 1 0 44px; min-width: 44px; height: var(--touch); }
+    .mit-wochenende .sq { min-width: 44px; }
+    .mit-wochenende .sq.wochenende { max-width: 44px; }
   }
   @media (max-width: 22.5rem) {  /* bis 360 px: etwas weniger Rand, damit Buchstabe und fünf Quadrate à 44 px in einen Block passen */
     .wochenblock { padding: 4px 3px; }
