@@ -47,10 +47,12 @@ export async function spanneSetzen(wochen) {
   zustand.fensterVon = null;
   zustand.wochen = fensterWochen();
   await app.neuLaden();
-  gleitenFortsetzen(chip(wochen));
+  if (zustand.eigen) return;  // inzwischen im Kalender gewählt
+  // Bei schnellen Wechseln baut schon die ältere Antwort die Tafel mit der jüngsten Wahl auf: Markierung und Fokus gehören immer zu dieser.
+  gleitenFortsetzen(chip(zustand.spanne));
   // Die Tafel wird neu aufgebaut: Wer mit den Pfeiltasten in der Zeitraumwahl war, bleibt dort (sonst wäre der Fokus am Seitenkopf verloren).
   const fokus = document.activeElement;
-  if (imFeld && (!fokus || fokus === document.body)) document.querySelector(`#zeitraum-wahl input[value="${wochen}"]`)?.focus();
+  if (imFeld && (!fokus || fokus === document.body)) document.querySelector(`#zeitraum-wahl input[value="${zustand.spanne}"]`)?.focus();
 }
 
 /* „Eigener Zeitraum“: Kalender mit zwei Monaten. Der erste Klick wählt den Beginn, der zweite das Ende. Das Ende liegt nie vor dem Beginn (ein früherer Tag
