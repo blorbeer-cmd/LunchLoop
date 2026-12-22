@@ -1,0 +1,408 @@
+# Neu für Arbeitspaket 4: Regeln des gemeinsamen Ordners static/bestellung/, abschaltbare Menüwahl und Planhinweis. Erfundene Daten.
+"""Gemeinsame Bestelloberfläche: Grenzen des Ordners, Betrieb ohne Menüwahl (homebase) und Planhinweise der App."""
+
+import json
+import re
+import time
+import unittest
+from pathlib import Path
+
+from lunchloop import mensamax
+
+from . import test_oberflaeche as rahmen
+from .kern.hilfen import expect, sync_playwright
+from .kern.test_buchen import DIENSTAG, MONTAG
+
+STATISCH = Path(__file__).resolve().parent.parent / "lunchloop" / "static"
+ORDNER = STATISCH / "bestellung"
+
+
+def ohne_kommentare(text: str) -> str:
+    return re.sub(r"(^|\s)//[^\n]*", r"\1", re.sub(r"/\*.*?\*/", "", text, flags=re.S))
+
+
+class Ordnergrenzen(unittest.TestCase):
+    """Was homebase als byte-gleiche Kopie übernehmen soll, darf nichts von LunchLoop voraussetzen (README.md im Ordner)."""
+
+    def test_module_importieren_nur_aus_dem_eigenen_ordner(self):
+        module = sorted(ORDNER.glob("*.js"))
+        self.assertGreater(len(module), 10)
+        for datei in module:
+            text = ohne_kommentare(datei.read_text(encoding="utf-8"))
+            quellen = re.findall(r"""(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']""", text)
+            for quelle in quellen:
+                with self.subTest(datei=datei.name, quelle=quelle):
+                    self.assertRegex(quelle, r"^\./[a-z]+\.js$")
+                    self.assertTrue((ORDNER / quelle[2:]).is_file())
+
+    def test_keine_texte_und_wege_von_lunchloop(self):
+        for datei in sorted(ORDNER.glob("*.js")):
+            text = ohne_kommentare(datei.read_text(encoding="utf-8"))
+            for wort in ("LunchLoop", "homebase", "Kita-Tag", "Frist der Kita", "„Meldungen“", "„Kinder“", "#/", "fetch("):
+                with self.subTest(datei=datei.name, wort=wort):
+                    self.assertNotIn(wort, text)
+
+    def test_gestaltung_gilt_nur_im_bestellbereich_und_nutzt_die_farben_der_app(self):
+        text = re.sub(r"/\*.*?\*/", "", (ORDNER / "bestellung.css").read_text(encoding="utf-8"), flags=re.S).strip()
+        self.assertTrue(text.startswith(":where(.bestellung) {"))
+        tiefe = 0
+        for stelle, zeichen in enumerate(text):
+            tiefe += {"{": 1, "}": -1}.get(zeichen, 0)
+            if zeichen == "}" and tiefe == 0:
+                self.assertEqual(text[stelle + 1:].strip(), "", "Regel außerhalb des Bestellbereichs")
+        self.assertEqual(tiefe, 0)
+        self.assertNotIn(":root", text)
+        self.assertEqual(re.findall(r"^\s*--[\w-]+\s*:", text, flags=re.M), [])  # keine eigenen Gestaltungswerte
+        self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*[;}])|light-dark\(|\bhsl\(", text), [])
+        self.assertEqual(set(re.findall(r"rgb\([^)]*\)", text)), {"rgb(0 0 0 / 0.18)"})  # neutraler Schatten des Aktionsmenüs
+        liste = (ORDNER / "README.md").read_text(encoding="utf-8")
+        genannt = set(re.findall(r"--[a-z][\w-]*", liste)) | {f"--space-{n}" for n in range(1, 6)}
+        app = (STATISCH / "app.css").read_text(encoding="utf-8")
+        for variable in sorted(set(re.findall(r"var\((--[\w-]+)", text))):
+            with self.subTest(variable=variable):
+                self.assertIn(variable, genannt)  # die Liste für homebase bleibt vollständig
+                self.assertRegex(app, re.escape(variable) + r"\s*:")
+
+
+@unittest.skipIf(sync_playwright is None, "Playwright fehlt")
+class Bestellansicht(unittest.TestCase):
+    """Rahmen wie in test_oberflaeche (gleicher Simulator, gleiche Kinder). app_js: Ersetzungen (alt, neu) in app.js, also Angaben einer anderen App."""
+
+    setUpClass = classmethod(rahmen.Oberflaeche.setUpClass.__func__)
+    tearDownClass = classmethod(rahmen.Oberflaeche.tearDownClass.__func__)
+    kinder_anlegen = rahmen.Oberflaeche.kinder_anlegen
+    zur_woche = rahmen.Oberflaeche.zur_woche
+
+    def setUp(self):
+        rahmen.Oberflaeche.setUp(self)
+        self.fehler = []
+        self.addCleanup(lambda: self.assertEqual(self.fehler, []))  # kein Skriptfehler auf der Seite
+
+    def seite(self, breite, app_js=(), vorbereiten=None):
+        kontext = self.browser.new_context(viewport=rahmen.BREITEN[breite])
+        self.addCleanup(kontext.close)
+
+        def andere_app(route):
+            antwort = route.fetch()
+            text = antwort.text()
+            for alt, neu in app_js:
+                self.assertEqual(text.count(alt), 1, alt)
+                text = text.replace(alt, neu)
+            route.fulfill(response=antwort, body=text)
+        if app_js:
+            kontext.route("**/app.js", andere_app)
+        if vorbereiten:
+            vorbereiten(kontext)
+        seite = kontext.new_page()
+        seite.on("pageerror", lambda fehler: self.fehler.append(str(fehler)))
+        seite.set_default_timeout(8000)
+        seite.goto(self.app.startadresse())
+        self.zur_woche(seite)
+        return seite
+
+
+class OhneMenuewahl(Bestellansicht):
+    """Schalter menuewahl: false wie später in homebase; der Dienst lehnt ein Menü je Tag dann ebenfalls ab (MENUEWAHL = False)."""
+
+    ANGABEN = (("menuewahl: true", "menuewahl: false"),)
+
+    def setUp(self):
+        super().setUp()
+        self.dienst.MENUEWAHL = False
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360), "Allergikeressen": ("Seelachs", 420)}
+
+    def test_bestellt_das_standardmenue_und_zeigt_ein_anderes_nur_an(self):
+        self.anbieter.bestellt.add(("anna", DIENSTAG))
+        self.anbieter.bestellt_menue[("anna", DIENSTAG)] = "Allergikeressen"
+        self.kinder_anlegen()
+        for breite in rahmen.BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite, self.ANGABEN)
+                expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_be_visible()
+                expect(seite.locator("[data-menue-wahl]")).to_have_count(0)
+                expect(seite.locator('[data-zeile="anna|2026-12-08"]')).to_contain_text("Menü: Allergikeressen")
+                expect(seite.locator('[data-quadrat="anna|2026-12-08"]')).to_have_text("Al")
+        gesendet = []
+        seite.on("request", lambda anfrage: gesendet.append(anfrage.post_data) if anfrage.method == "POST" else None)
+        for kind in ("anna", "ben"):
+            seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
+        seite.locator("#aktion").click()
+        expect(seite.locator("#bestaetigen")).to_contain_text("2 Essen bestellen")
+        seite.locator("#bestaetigen").click()
+        seite.get_by_text("Von MensaMax bestätigt").wait_for()
+        self.assertEqual(self.anbieter.menue_gesendet, {("anna", MONTAG): mensamax.MENUE, ("ben", MONTAG): mensamax.MENUE})
+        bestellung = [json.loads(p) for p in gesendet if p and "bestaetigt" in p]
+        self.assertEqual(len(bestellung), 1)
+        self.assertEqual([t for t in bestellung[0]["tage"] + bestellung[0]["bestaetigt"]["tage"] if "menue" in t], [])
+
+    def test_ohne_standardmenue_bleibt_ein_tag_kein_angebot(self):
+        self.anbieter.ohne_standard = {DIENSTAG}
+        self.kinder_anlegen()
+        seite = self.seite("pc", self.ANGABEN)
+        for kind in ("anna", "ben"):
+            zelle = seite.locator(f'[data-zeile="{kind}|2026-12-08"]')
+            expect(zelle).to_contain_text("Kein Angebot")
+            expect(zelle.locator("input")).to_have_count(0)
+            expect(zelle.locator("[data-menue-wahl]")).to_have_count(0)
+
+
+class AngabenDerApp(Bestellansicht):
+    def test_eigene_woerter_und_unvollstaendige_angaben(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc", (('tag: "Kita-Tag"', 'tag: "Betreuungstag"'), ('name: "LunchLoop"', 'name: "Beispielapp"')))
+        expect(seite.locator('[data-quadrat="anna|2026-12-07"]')).to_be_visible()
+        self.assertNotIn("Kita-Tag", seite.locator("#inhalt").inner_html())
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator("#aktion").click()
+        expect(seite.locator("#bestaetigen")).to_have_attribute("title", "Beispielapp sendet nur die angehakten Aktionen und prüft das Ergebnis bei MensaMax.")
+        self.assertNotIn("LunchLoop", seite.locator("dialog[open]").inner_html())
+        fehler = seite.evaluate("""async () => {
+            const {einrichten} = await import("/bestellung/index.js");
+            try { einrichten({name: "Beispielapp", farbe: "rot"}); return ""; } catch (e) { return e.message; }
+        }""")
+        self.assertIn("fehlende Angaben [tag, ", fehler)
+        self.assertIn("unbekannte Angaben [farbe]", fehler)
+
+
+def hinweise_einsetzen(route, hinweise):
+    antwort = route.fetch()
+    daten = antwort.json()
+    for kind in daten.get("kinder", []):
+        for tag in kind["tage"]:
+            text = hinweise.get(f'{kind["id"]}|{tag["datum"]}')
+            if text:
+                tag["planhinweis"] = text
+    route.fulfill(response=antwort, json=daten)
+
+
+class Planhinweis(Bestellansicht):
+    """Feld planhinweis je Tag: Der Dienst einer App liefert ihn mit der Übersicht (LunchLoop nicht, deshalb hier in die Antwort eingesetzt)."""
+
+    def setUp(self):
+        super().setUp()
+        self.hinweise = {}
+
+    def einsetzen(self, kontext):
+        kontext.route("**/api/uebersicht*", lambda route: hinweise_einsetzen(route, self.hinweise))
+
+    def test_hinweis_steht_als_text_beim_kind_und_aendert_nichts_am_bestellen(self):
+        self.kinder_anlegen()
+        self.hinweise = {"anna|2026-12-07": "Betreuungszeit geändert <b>prüfen</b>"}
+        for breite in rahmen.BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite, vorbereiten=self.einsetzen)
+                hinweis = seite.locator('[data-planhinweis="anna|2026-12-07"]')
+                expect(hinweis).to_have_text("Betreuungszeit geändert <b>prüfen</b>")  # Text, nie HTML
+                expect(hinweis).to_be_visible()
+                expect(seite.locator("[data-planhinweis]")).to_have_count(1)  # nicht beim anderen Kind
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+        # Ein geänderter oder entfallener Hinweis erscheint beim nächsten Abgleich, die Auswahl bleibt.
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        self.hinweise = {"ben|2026-12-07": "Abholung klären"}
+        seite.evaluate("async () => { if (!await statusZeilenAktualisieren()) await neuLaden(); }")
+        expect(seite.locator("[data-planhinweis]")).to_have_text(["Abholung klären"])
+        expect(seite.locator('[id="w-anna|2026-12-07"]')).to_be_checked()
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))  # unverändert: kein weiterer Neuaufbau
+        seite.locator("#aktion").click()
+        expect(seite.locator("#bestaetigen")).to_contain_text("1 Essen bestellen")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_hinweis_in_einer_leeren_zelle_folgt_dem_abgleich(self):
+        self.kinder_anlegen()
+        zuordnung = next(k["zuordnung"] for k in self.dienst.kinder_json() if k["id"] == "ben")
+        self.dienst.kind_speichern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test",
+                                    "zuordnung": zuordnung, "wochentage_aus": ["mo"]})
+        self.hinweise = {"ben|2026-12-07": "Abholung klären"}
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        hinweise = seite.locator("[data-planhinweis]")
+        expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_be_visible()
+        expect(seite.locator('[data-zeile="ben|2026-12-07"]')).to_have_count(0)  # montags nur Anna: bei Ben eine leere Zelle
+        expect(hinweise).to_have_text(["Abholung klären"])
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))
+        for neu in ("Oma holt ab", None, "Abholung klären"):  # geändert, entfernt, neu
+            with self.subTest(neu=neu):
+                self.hinweise = {"ben|2026-12-07": neu} if neu else {}
+                seite.evaluate("async () => { if (!await statusZeilenAktualisieren()) await neuLaden(); }")
+                expect(hinweise).to_have_text([neu] if neu else [])
+
+    def test_gemeinsamer_schliesstag_zeigt_die_hinweise_und_bleibt_nicht_waehlbar(self):
+        self.kinder_anlegen()
+        for k in self.dienst.kinder_json():
+            self.dienst.kind_speichern({"kind": k["id"], "name": k["name"], "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": k["benutzer"],
+                                        "zuordnung": k["zuordnung"], "wochentage_aus": ["di"]})
+        hinweise = {"anna|2026-12-08": "Keine Betreuung (Schließtag)", "ben|2026-12-08": "Keine Betreuung (Schließtag)"}
+        for breite in rahmen.BREITEN:
+            with self.subTest(breite=breite):
+                self.hinweise = dict(hinweise)
+                seite = self.seite(breite, vorbereiten=self.einsetzen)
+                zeile = seite.locator("table.tafel tbody tr", has=seite.locator("[data-planhinweis]"))
+                expect(zeile).to_have_count(1)
+                for schluessel in hinweise:
+                    expect(seite.locator(f'[data-planhinweis="{schluessel}"]')).to_be_visible()
+                expect(zeile.locator("[data-zeile]")).to_have_count(0)
+                expect(zeile.locator("input:enabled")).to_have_count(0)
+                self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))  # kein ständiger Neuaufbau
+                self.assertEqual(seite.evaluate("wochenTage('nicht_bestellt').filter((t) => t.schluessel.endsWith('2026-12-08')).length"), 0)
+                self.hinweise = {}
+                seite.evaluate("async () => { if (!await statusZeilenAktualisieren()) await neuLaden(); }")
+                expect(seite.locator("[data-planhinweis]")).to_have_count(0)
+                expect(zeile).to_have_count(0)
+
+
+class Einbindung(Bestellansicht):
+    """Aufrufe, wie eine andere App sie nach README.md macht: Start ohne Status, Abgleich ohne eigene Sperre."""
+
+    def setUp(self):
+        super().setUp()
+        self.angehalten = None  # Liste: Übersichtsabfragen warten, bis der Test sie freigibt
+        self.hinweise = {}
+
+    def einsetzen(self, kontext):
+        def uebersicht(route):
+            if self.angehalten is not None:
+                self.angehalten.append(route)
+                return
+            hinweise_einsetzen(route, self.hinweise)
+        kontext.route("**/api/uebersicht*", uebersicht)
+
+    def angehaltene(self, seite):
+        """Die nächste angehaltene Übersichtsabfrage (jede Runde zum Browser stellt inzwischen eingetroffene Abfragen zu)."""
+        ende = time.monotonic() + 8
+        while not self.angehalten and time.monotonic() < ende:
+            seite.evaluate("new Promise(requestAnimationFrame)")
+        return self.angehalten.pop(0)
+
+    def abgleichen(self, seite, ok=True):
+        seite.evaluate("async (ok) => (await import('/bestellung/index.js')).ansichtAbgleichen(ok)", ok)
+
+    def test_erste_ansicht_ohne_status_laedt_ihn_selbst_oder_meldet_den_fehler(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        erste_ansicht = """async () => {
+            const {ansicht, zustand} = await import("/bestellung/index.js");
+            zustand.status = null; zustand.von = null;  // wie vor der ersten Statusabfrage
+            document.querySelector("#inhalt").replaceChildren();
+            await ansicht(document.querySelector("#inhalt"));
+        }"""
+        seite.evaluate(erste_ansicht)
+        expect(seite.locator("#wochenkarte")).to_be_visible()
+        seite.route("**/api/status", lambda route: route.abort())
+        seite.evaluate(erste_ansicht)
+        expect(seite.locator("#inhalt [role=alert]")).to_contain_text("Der Stand von LunchLoop konnte nicht geladen werden")
+        expect(seite.locator("#wochenkarte")).to_have_count(0)
+        seite.unroute("**/api/status")
+        seite.evaluate("history.replaceState(null, '', '#/woche')")  # ohne „hashchange“: Erst der Klick lädt neu
+        seite.get_by_role("button", name="Erneut laden").click()
+        expect(seite.locator("#wochenkarte")).to_be_visible()
+
+    def test_abgleich_laesst_die_tafel_unter_der_vorschau_stehen_und_der_fokus_kehrt_zurueck(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.evaluate("window.ausloeser = document.querySelector('#aktion')")
+        seite.locator("#aktion").focus()
+        seite.keyboard.press("Enter")
+        expect(seite.locator("#bestaetigen")).to_be_visible()
+        self.hinweise = {"ben|2026-12-07": "Abholung klären"}
+        abfragen = []
+        seite.on("request", lambda anfrage: abfragen.append(anfrage.url) if "/api/uebersicht" in anfrage.url else None)
+        self.abgleichen(seite)
+        self.assertEqual(abfragen, [])  # weder ein Vergleich noch ein Neuaufbau
+        self.assertTrue(seite.evaluate("ausloeser.isConnected"))
+        expect(seite.locator("[data-planhinweis]")).to_have_count(0)
+        expect(seite.locator("#bestaetigen")).to_be_visible()
+        seite.keyboard.press("Escape")
+        expect(seite.locator("[data-planhinweis]")).to_have_text(["Abholung klären"])  # nach dem Schließen nachgeholt
+        expect(seite.locator("#aktion")).to_be_focused()
+        expect(seite.locator('[id="w-anna|2026-12-07"]')).to_be_checked()
+        seite.keyboard.press("Enter")
+        expect(seite.locator("#bestaetigen")).to_be_visible()
+        self.abgleichen(seite, ok=False)  # ein fehlgeschlagener Abruf wirkt auch unter der Vorschau
+        expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_contain_text("Stand unbekannt")
+        expect(seite.locator("dialog[open]")).to_contain_text("Die Vorschau ist nicht mehr aktuell")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_oeffnet_sich_ein_fenster_waehrend_der_abfrage_wird_der_neuaufbau_nachgeholt(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        seite.locator('[data-wochentag="mo"]').uncheck()  # Cleo isst nur montags: Der Tafel fehlt keine Zeile, nur der Kopf des neuen Kindes
+        seite.evaluate("window.karte = document.querySelector('#wochenkarte')")
+        self.dienst.kind_speichern({"kind": "cleo", "name": "Cleo", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "cleo-test",
+                                    "kennwort": "kennwort-cleo", "wochentage": ["mo"]})
+        self.angehalten = []
+        seite.evaluate("import('/bestellung/index.js').then((m) => { window.fertig = m.ansichtAbgleichen(true).then(() => 'fertig'); })")
+        seite.evaluate("async () => (await import('/bestellung/index.js')).fensterOeffnen('Beispiel')")
+        abfrage, self.angehalten = self.angehaltene(seite), None
+        abfragen = []
+        seite.on("request", lambda anfrage: abfragen.append(anfrage.url) if "/api/uebersicht" in anfrage.url else None)
+        abfrage.continue_()
+        self.assertEqual(seite.evaluate("fertig"), "fertig")
+        seite.evaluate("fetch('/api/status').then((a) => a.json())")  # eine Runde zum Dienst: Ein Neuaufbau hätte jetzt begonnen
+        self.assertEqual(abfragen, [])
+        self.assertTrue(seite.evaluate("karte.isConnected"))
+        seite.keyboard.press("Escape")
+        expect(seite.locator('[data-guthaben="cleo"]')).to_be_visible()  # das neue Kind geht nicht verloren
+
+    def test_oeffnet_sich_ein_fenster_waehrend_des_neuaufbaus_bleibt_die_tafel_stehen(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}
+        self.kinder_anlegen()
+        for fenster, ausloeser in (("fenster", "#aktion"), ("fenster", '[data-menue-wahl="anna|2026-12-07"]'), ("kalender", "#eigener-zeitraum")):
+            with self.subTest(ausloeser=ausloeser):
+                self.hinweise = {}
+                seite = self.seite("pc", vorbereiten=self.einsetzen)
+                seite.locator('[id="w-anna|2026-12-07"]').check()
+                seite.evaluate("(auswahl) => { window.ausloeser = document.querySelector(auswahl); }", ausloeser)
+                self.hinweise = {"ben|2026-12-07": "Abholung klären"}
+                self.angehalten = []
+                seite.evaluate("import('/bestellung/index.js').then((m) => { window.fertig = m.ansichtAbgleichen(true).then(() => 'fertig'); })")
+                hinweise_einsetzen(self.angehaltene(seite), self.hinweise)  # der Vergleich findet eine Abweichung, der Neuaufbau fragt noch einmal
+                neuaufbau = self.angehaltene(seite)
+                self.angehalten = None
+                seite.locator(ausloeser).focus()
+                seite.keyboard.press("Enter")
+                expect(seite.locator(f"#{fenster}[open]")).to_be_visible()
+                hinweise_einsetzen(neuaufbau, self.hinweise)
+                self.assertEqual(seite.evaluate("fertig"), "fertig")
+                self.assertTrue(seite.evaluate("ausloeser.isConnected"))
+                seite.keyboard.press("Escape")
+                expect(seite.locator("[data-planhinweis]")).to_have_text(["Abholung klären"])
+                expect(seite.locator(ausloeser)).to_be_focused()
+
+    def test_jedes_bedienelement_behaelt_den_fokus_beim_neuaufbau(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('#zeitraum-wahl input[value="2"]').check()
+        seite.locator('[data-woche="2026-12-14"]').first.wait_for()
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        verwechselbar = seite.evaluate("""async () => {
+            const {fokusMerken} = await import("/bestellung/fenster.js");
+            return [...document.querySelectorAll("#inhalt :is(a, button, input, select, summary, [tabindex])")].filter((e) => !e.disabled && e.checkVisibility())
+              .filter((e) => { const gemerkt = fokusMerken(e); return !gemerkt || document.querySelectorAll(gemerkt).length !== 1; }).map((e) => e.outerHTML.slice(0, 200));
+        }""")
+        self.assertEqual(verwechselbar, [])  # jedes Element lässt sich nach dem Neuaufbau eindeutig wiederfinden
+        for auswahl in ('[data-menue-wahl="ben|2026-12-08"]', '[data-quadrat="ben|2026-12-08"]', '[data-montag="2026-12-07"]', '[data-kind-chip="ben"]',
+                        '[name="spanne"][value="2"]', '[aria-label="2 Wochen weiter"]', "#eigener-zeitraum"):
+            with self.subTest(auswahl=auswahl):
+                element = seite.locator(auswahl)
+                element.focus()
+                element.evaluate("(e) => { window.vorher = e; }")
+                seite.evaluate("neuLaden()")
+                self.assertFalse(seite.evaluate("vorher.isConnected"))
+                expect(element).to_be_focused()
+
+    def test_fokus_kehrt_zum_ausloeser_zurueck_auch_wenn_die_tafel_ersetzt_wurde(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        seite.locator("#aktion").focus()
+        seite.keyboard.press("Enter")
+        expect(seite.locator("#bestaetigen")).to_be_visible()
+        seite.evaluate("neuLaden()")  # von der App ausdrücklich angefordert, etwa nach einer Bestellung
+        seite.keyboard.press("Escape")
+        expect(seite.locator("dialog[open]")).to_have_count(0)
+        expect(seite.locator("#aktion")).to_be_focused()
+
+
+if __name__ == "__main__":
+    unittest.main()
