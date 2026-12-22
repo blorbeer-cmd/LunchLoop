@@ -138,7 +138,7 @@ export function uebersichtLeiste(u, aktiv) {
     // Der Kopf (KW und Datum) wechselt zur Woche, die Quadrate wählen Tage an oder ab, der Buchstabe vor den Quadraten die ganze Woche eines Kindes.
     bloecke.push(el("div", {klasse: "wochenblock" + (imZeitraum ? " zeigt" : ""), role: "group", "aria-label": `${wochenName(m)}, ${datumKnapp(m)} bis ${ende}`},
       el("div", {klasse: "block-kopfzeile"},
-        el("button", {klasse: "block-kopf" + (imZeitraum ? " zeigt" : ""), type: "button", "data-montag": m, "aria-current": imZeitraum ? "true" : null,
+        el("button", {klasse: "block-kopf" + (imZeitraum ? " zeigt" : ""), type: "button", "data-montag": m, "data-tage": tage.join("|"), "aria-current": imZeitraum ? "true" : null,
           "aria-label": wochenblockName(m, zustand.unbekannt ? null : u.kinder, tage), onclick: () => wocheSetzen(m)},
           el("strong", {}, "KW " + kalenderwoche(m)), el("span", {klasse: "muted small"}, `${datumKnapp(m)}–${ende}`))),
       el("div", {klasse: "block-zeilen"}, zeilen)));

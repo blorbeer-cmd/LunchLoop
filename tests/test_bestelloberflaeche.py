@@ -254,13 +254,17 @@ class Wochenende(Bestellansicht):
 
     SAMSTAG = "2026-12-12"
 
+    def setUp(self):
+        super().setUp()
+        self.samstage = {self.SAMSTAG}
+
     def einsetzen(self, kontext):
         def antworten(route):
             antwort = route.fetch()
             daten = antwort.json()
             for kind in daten["kinder"]:
                 for tag in kind["tage"]:
-                    if (kind["id"], tag["datum"]) == ("anna", self.SAMSTAG):
+                    if kind["id"] == "anna" and tag["datum"] in self.samstage:
                         tag.update(gewaehlt=True, status="nicht_bestellt", frist_bestellen_vorbei=False)
             route.fulfill(response=antwort, json=daten)
         kontext.route("**/api/uebersicht*", antworten)
@@ -287,6 +291,25 @@ class Wochenende(Bestellansicht):
                 self.assertEqual(seite.evaluate(gewaehlt), woche[:-1])
                 # Andere Wochen bleiben bei fünf Tagen, und der Sonntag erscheint nirgends.
                 expect(seite.locator('[data-quadrat="anna|2026-12-19"], [data-quadrat="anna|2026-12-13"]')).to_have_count(0)
+
+    def test_abgleich_zieht_wochenendtage_ausserhalb_der_offenen_woche_nach(self):
+        # Codex-Review PR #46: Der Samstag einer anderen Woche blieb bis zum Neuladen unsichtbar, die Wochenwahl wählte ihn aber schon mit.
+        self.kinder_anlegen()
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        abgleichen = "async () => (await import('/bestellung/index.js')).ansichtAbgleichen(true)"
+        samstag, kopf = seite.locator('[data-quadrat="anna|2026-12-19"]'), seite.locator('[data-montag="2026-12-14"]')
+        expect(kopf).to_contain_text("18.12.")
+        expect(samstag).to_have_count(0)
+        self.samstage.add("2026-12-19")
+        seite.evaluate(abgleichen)
+        expect(kopf).to_contain_text("19.12.")
+        samstag.click()
+        expect(samstag).to_have_attribute("aria-pressed", "true")
+        self.samstage.remove("2026-12-19")
+        seite.evaluate(abgleichen)
+        expect(samstag).to_have_count(0)
+        expect(kopf).to_contain_text("18.12.")
+        self.assertFalse(seite.evaluate("async () => (await import('/bestellung/index.js')).zustand.auswahl.has('anna|2026-12-19')"))  # der entfallene Tag bleibt nicht unsichtbar gewählt
 
     def test_sechs_tage_passen_in_den_block(self):
         self.kinder_anlegen()
