@@ -134,7 +134,7 @@
 
   /* Übersicht der nächsten zwölf Wochen: ein Block je Woche, ein Quadrat je Tag und Kind (bestellte Tage zeigen das Menükürzel). */
   .wochenbloecke { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.75rem, 1fr)); gap: var(--space-2); }
-  .wochenblock { display: grid; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); min-width: 0; }
+  .wochenblock { display: grid; align-content: start; gap: var(--space-1); text-align: left; padding: var(--space-2); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-s); min-width: 0; }
   .wochenblock:hover { border-color: var(--field-edge); }
   .wochenblock.zeigt { border-color: var(--plum); box-shadow: 0 0 0 2px var(--plum); background: var(--lilac); }
   /* Der Kopf wechselt zur Woche, die Quadrate wählen Tage an oder ab; beides sind echte Knöpfe (Tastatur, Vorleser). */
@@ -148,11 +148,12 @@
   button.wochenwahl:hover { background: var(--lilac); }
   button.wochenwahl.starr { cursor: default; opacity: 0.45; }
   .sq { flex: 1; min-width: 0; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--sheet); box-shadow: inset 0 0 0 1.5px var(--sq-rand); position: relative; }
-  /* Woche mit Betreuung am Samstag oder Sonntag: Passen die Tage nicht nebeneinander, rutscht das Wochenende rechts in eine zweite Reihe. */
+  /* Woche mit Betreuung am Samstag oder Sonntag: Passen die Tage nicht nebeneinander, rutscht das Wochenende gemeinsam rechts in eine zweite Reihe. */
   .quadrate.mit-wochenende { flex-wrap: wrap; gap: 2px; }
   .mit-wochenende .sq { min-width: 14px; }
   .mit-wochenende .sq.wochenende { max-width: 22px; }
-  .mit-wochenende .sq:not(.wochenende) + .sq.wochenende { margin-left: auto; }
+  .wochenend-tage { display: flex; gap: inherit; flex: 1 1 auto; max-width: 22px; margin-left: auto; }
+  .wochenend-tage:has(.sq + .sq) { flex-grow: 2; max-width: 46px; }
   button.sq { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
   button.sq:hover:not(.starr) { filter: brightness(0.94); }
   button.sq.starr { cursor: default; }
@@ -171,6 +172,7 @@
     .sq { flex: 1 0 44px; min-width: 44px; height: var(--touch); }
     .mit-wochenende .sq { min-width: 44px; }
     .mit-wochenende .sq.wochenende { max-width: 44px; }
+    .wochenend-tage, .wochenend-tage:has(.sq + .sq) { flex: none; max-width: none; }
   }
   @media (max-width: 22.5rem) {  /* bis 360 px: etwas weniger Rand, damit Buchstabe und fünf Quadrate à 44 px in einen Block passen */
     .wochenblock { padding: 4px 3px; }

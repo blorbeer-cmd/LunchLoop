@@ -65,7 +65,7 @@ function erneutLaden() { return el("button", {klasse: "knopf", type: "button", o
 export function zeilenUnbekannt() {
   zustand.zeilenNr += 1;  // ausstehende Übersichtsantworten sind überholt und dürfen „Stand unbekannt“ nie überschreiben
   zustand.unbekannt = true;  // auch die Aktionsleiste und die Namen der Wochenblöcke sagen dann „Stand unbekannt“, ohne Zahlen
-  for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, null));
+  for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, null, block.dataset.tage.split("|")));  // der angesagte Zeitraum bleibt der gezeigte
   if ($("#auswahlzahl")) auswahlAktualisieren();
   for (const zeile of document.querySelectorAll("[data-zeile]")) statusSetzen(zeile.querySelector(".status"), "unbekannt");
   for (const z of document.querySelectorAll("[data-zaehlung]")) z.textContent = "· Stand unbekannt";  // keine Zahlen ohne gültigen Stand

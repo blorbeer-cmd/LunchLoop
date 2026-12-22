@@ -86,3 +86,4 @@ Zwölf-Wochen-Übersicht mit Betreuungstagen am Wochenende (Review homebase PR #
   Name, Datum im Kopf und Legende zählen ihn mit. Alle anderen Wochen bleiben bei Montag bis Freitag.
 - Der Abgleich im Hintergrund baut die Übersicht neu auf, wenn ein solcher Tag in irgendeiner der zwölf Wochen dazukommt oder wegfällt. Ein
   gewählter Tag, der nicht mehr wählbar ist, fällt auch außerhalb des angezeigten Zeitraums aus der Auswahl.
+- Samstag und Sonntag bleiben beim Umbruch zusammen rechts. Ohne gültigen Stand nennt der zugängliche Name weiter den gezeigten Zeitraum.
