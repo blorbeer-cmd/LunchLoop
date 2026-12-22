@@ -15,9 +15,10 @@ on:
 
 permissions: {}
 
+# Jeder Lauf kennt nur die Version seines Merges: Folgen Merges dicht aufeinander, warten alle Läufe, statt sich zu ersetzen.
 concurrency:
   group: kern-tag
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   tag:
