@@ -344,20 +344,21 @@ class Einbindung(Bestellansicht):
         expect(seite.locator('[data-guthaben="cleo"]')).to_be_visible()  # das neue Kind geht nicht verloren
 
     def test_oeffnet_sich_ein_fenster_waehrend_des_neuaufbaus_bleibt_die_tafel_stehen(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}
         self.kinder_anlegen()
-        for fenster, ausloeser in (("fenster", "aktion"), ("kalender", "eigener-zeitraum")):
-            with self.subTest(fenster=fenster):
+        for fenster, ausloeser in (("fenster", "#aktion"), ("fenster", '[data-menue-wahl="anna|2026-12-07"]'), ("kalender", "#eigener-zeitraum")):
+            with self.subTest(ausloeser=ausloeser):
                 self.hinweise = {}
                 seite = self.seite("pc", vorbereiten=self.einsetzen)
                 seite.locator('[id="w-anna|2026-12-07"]').check()
-                seite.evaluate("(id) => { window.ausloeser = document.getElementById(id); }", ausloeser)
+                seite.evaluate("(auswahl) => { window.ausloeser = document.querySelector(auswahl); }", ausloeser)
                 self.hinweise = {"ben|2026-12-07": "Abholung klären"}
                 self.angehalten = []
                 seite.evaluate("import('/bestellung/index.js').then((m) => { window.fertig = m.ansichtAbgleichen(true).then(() => 'fertig'); })")
                 hinweise_einsetzen(self.angehaltene(seite), self.hinweise)  # der Vergleich findet eine Abweichung, der Neuaufbau fragt noch einmal
                 neuaufbau = self.angehaltene(seite)
                 self.angehalten = None
-                seite.locator("#" + ausloeser).focus()
+                seite.locator(ausloeser).focus()
                 seite.keyboard.press("Enter")
                 expect(seite.locator(f"#{fenster}[open]")).to_be_visible()
                 hinweise_einsetzen(neuaufbau, self.hinweise)
@@ -365,7 +366,30 @@ class Einbindung(Bestellansicht):
                 self.assertTrue(seite.evaluate("ausloeser.isConnected"))
                 seite.keyboard.press("Escape")
                 expect(seite.locator("[data-planhinweis]")).to_have_text(["Abholung klären"])
-                expect(seite.locator("#" + ausloeser)).to_be_focused()
+                expect(seite.locator(ausloeser)).to_be_focused()
+
+    def test_jedes_bedienelement_behaelt_den_fokus_beim_neuaufbau(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('#zeitraum-wahl input[value="2"]').check()
+        seite.locator('[data-woche="2026-12-14"]').first.wait_for()
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        verwechselbar = seite.evaluate("""async () => {
+            const {fokusMerken} = await import("/bestellung/fenster.js");
+            return [...document.querySelectorAll("#inhalt :is(a, button, input, select, summary, [tabindex])")].filter((e) => !e.disabled && e.checkVisibility())
+              .filter((e) => { const gemerkt = fokusMerken(e); return !gemerkt || document.querySelectorAll(gemerkt).length !== 1; }).map((e) => e.outerHTML.slice(0, 200));
+        }""")
+        self.assertEqual(verwechselbar, [])  # jedes Element lässt sich nach dem Neuaufbau eindeutig wiederfinden
+        for auswahl in ('[data-menue-wahl="ben|2026-12-08"]', '[data-quadrat="ben|2026-12-08"]', '[data-montag="2026-12-07"]', '[data-kind-chip="ben"]',
+                        '[name="spanne"][value="2"]', '[aria-label="2 Wochen weiter"]', "#eigener-zeitraum"):
+            with self.subTest(auswahl=auswahl):
+                element = seite.locator(auswahl)
+                element.focus()
+                element.evaluate("(e) => { window.vorher = e; }")
+                seite.evaluate("neuLaden()")
+                self.assertFalse(seite.evaluate("vorher.isConnected"))
+                expect(element).to_be_focused()
 
     def test_fokus_kehrt_zum_ausloeser_zurueck_auch_wenn_die_tafel_ersetzt_wurde(self):
         self.kinder_anlegen()
