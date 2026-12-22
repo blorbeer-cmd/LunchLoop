@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Bestelloberfläche herauslösen (Arbeitspaket 4)
+# Aktueller Auftrag: Tag für neue Kernversionen automatisch setzen
+
+**22.12.2026** · Der Nutzer ist selten am Rechner und soll Kern-Tags nicht mehr von Hand setzen. Ein Ablauf auf GitHub (`.github/workflows/kern-tag.yml`,
+`scripts/kern_tag.sh`) setzt den Tag `kern-vX.Y.Z`, sobald eine neue `lunchloop/bestellkern/VERSION` auf `main` gemergt ist, und holt `kern-v1.3.0` nach. Der Merge
+ist die Freigabe. Vorhandene Tags bleiben unverändert. Keine Änderung an App und Kern, kein Merge durch Claude.
+
+## Früherer Auftrag: Bestelloberfläche herauslösen (Arbeitspaket 4), erledigt (PR #42)
 
 **21.12.2026** · Viertes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md): Tafel, Auswahl,
 Vorschau, Ergebnis und Zwölf-Wochen-Übersicht kommen aus `lunchloop/static/app.js` und `app.css` in den Ordner `lunchloop/static/bestellung/`
