@@ -1,0 +1,35 @@
+name: Kern-Tag
+
+# Gibt eine neue Version des gemeinsamen Bestellkerns frei: Kommt mit einem Merge auf main eine neue lunchloop/bestellkern/VERSION, setzt
+# dieser Ablauf den Tag kern-vX.Y.Z auf diesen Merge (Entscheidung des Nutzers vom 22.12.2026: Der Merge ist die Freigabe). homebase meldet
+# neuere Tags wöchentlich und übernimmt sie per PR. Vorhandene Tags bleiben unverändert (scripts/kern_tag.sh).
+# Schreibrecht hat nur dieser Ablauf, und nur auf main; er führt keinen Code aus Pull Requests aus.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lunchloop/bestellkern/VERSION"
+      - "scripts/kern_tag.sh"
+      - ".github/workflows/kern-tag.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+# Jeder Lauf kennt nur die Version seines Merges: Folgen Merges dicht aufeinander, warten alle Läufe, statt sich zu ersetzen.
+concurrency:
+  group: kern-tag
+  queue: max
+
+jobs:
+  tag:
+    name: Tag für die Kernversion setzen
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 0
+      - run: bash scripts/kern_tag.sh
