@@ -2,7 +2,7 @@
 import {abrufen, abrufstandText, abrufstandZeigen} from "./abruf.js";
 import {auswahlPruefen} from "./auswahl.js";
 import {abschluesseZeigen} from "./ergebnis.js";
-import {fokusZurueck} from "./fenster.js";
+import {fokusMerken, fokusZurueck} from "./fenster.js";
 import {$, el, euro, montagVon, statusSetzen, symbol} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren} from "./leiste.js";
@@ -51,7 +51,7 @@ export async function ansicht(ziel) {
     ziel.replaceChildren(kopf, el("p", {klasse: "meldung", id: "wochenleer"}, app.leer));
     return;
   }
-  const fokus = ziel.contains(document.activeElement) ? document.activeElement.id : "";
+  const fokus = ziel.contains(document.activeElement) ? fokusMerken() : null;
   ziel.replaceChildren(kopf, aufgabenListe(u), wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von));
   auswahlAktualisieren();
   fokusZurueck(fokus);  // das fokussierte Element wurde ersetzt, z. B. der Auslöser eines eben geschlossenen Fensters
