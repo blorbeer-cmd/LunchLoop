@@ -91,6 +91,51 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         expect(seite.locator(".gleiter, .ankommend")).to_have_count(0)
         expect(seite.get_by_role("radio", name="4 Wochen", exact=True)).to_be_checked()
 
+    def test_schneller_zeitraumwechsel_markiert_nur_die_juengste_wahl(self):
+        # Die erste Antwort baut die Tafel schon mit der zweiten Wahl auf; der ältere Wechsel darf Markierung und Fokus nicht zurückholen (Review PR #45).
+        seite = self.oeffnen()
+        seite.evaluate("""() => { const jetzt = performance.now(); performance.now = () => jetzt; const alt = Element.prototype.animate;
+          Element.prototype.animate = function (...a) { const l = alt.apply(this, a); if (this.className === "gleiter") l.pause(); return l; }; }""")
+        gehalten = []
+        def antworten(route):
+            gehalten.append(route)
+            if len(gehalten) == 1:
+                route.continue_()
+        seite.route("**/api/uebersicht*", antworten)
+        seite.evaluate("""() => { for (const n of [2, 4]) { const w = document.querySelector(`#zeitraum-wahl input[value="${n}"]`); w.focus(); w.click(); } }""")
+        self.warten_auf(seite, gehalten, 2)
+        expect(seite.locator("tr.wochenzeile")).to_have_count(4)  # Antwort 1 ist da, Antwort 2 steht aus
+        lage = """() => { const x = (q) => document.querySelector(q)?.offsetLeft; return {marke: x("#zeitraum-wahl > .gleiter"),
+          gewaehlt: document.querySelector('#zeitraum-wahl input:checked').closest(".chip").offsetLeft, wert: document.querySelector('#zeitraum-wahl input:checked').value,
+          fokus: document.activeElement.value, ankommend: document.querySelectorAll(".ankommend").length}; }"""
+        for schritt in ("nach Antwort 1", "nach Antwort 2"):
+            with self.subTest(schritt):
+                seite.wait_for_function("() => document.querySelector('#zeitraum-wahl > .gleiter') && document.activeElement.closest('#zeitraum-wahl')")
+                stand = seite.evaluate(lage)
+                self.assertAlmostEqual(stand["marke"], stand["gewaehlt"], delta=1)
+                self.assertEqual((stand["wert"], stand["fokus"], stand["ankommend"]), ("4", "4", 1))
+            if len(gehalten) == 2 and schritt == "nach Antwort 1":
+                seite.evaluate("document.querySelector('#zeitraum-wahl').dataset.alt = '1'")
+                gehalten[1].continue_()
+                seite.wait_for_function("() => !document.querySelector('#zeitraum-wahl').dataset.alt")
+        seite.evaluate("() => document.getAnimations().forEach((a) => a.finish())")
+        self.fertig(seite)
+        expect(seite.locator(".gleiter, .ankommend")).to_have_count(0)
+
+    def test_welle_dauert_auch_ueber_viele_wochen_hoechstens_eine_halbe_sekunde(self):
+        seite = self.oeffnen()
+        for wochen in (1, 4, 12):
+            with self.subTest(wochen=wochen):
+                if wochen > 1:
+                    seite.get_by_role("radio", name=f"{wochen} Wochen", exact=True).check()
+                    expect(seite.locator("tr.wochenzeile")).to_have_count(wochen)
+                    self.fertig(seite)
+                enden = seite.evaluate("""() => { document.querySelector('[aria-label="Alle angezeigten Tage wählen"]').click();
+                  return document.getAnimations().filter((a) => !(a instanceof CSSTransition) && a.effect.target.dataset.quadrat).map((a) => a.effect.getComputedTiming().endTime); }""")
+                self.assertGreater(len(enden), 0)
+                self.assertLessEqual(max(enden), 500.5)
+                self.fertig(seite)
+
     def test_menue_ist_beim_schliessen_sofort_zu(self):
         seite = self.oeffnen()
         seite.locator("#aktion-menue").click()

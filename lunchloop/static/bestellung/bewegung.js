@@ -7,7 +7,7 @@ import {el} from "./grund.js";
 export function ruhig() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
 
 /* --- Häkchen-Welle ------------------------------------------------------------------------------------------------- */
-const WELLE_ABSTAND = 35, WELLE_GESAMT = 450;  // Millisekunden je Tag; viele Tage laufen schneller, damit die Welle kurz bleibt
+const WELLE_ABSTAND = 35, WELLE_TAG = 300, WELLE_GESAMT = 500;  // Millisekunden; viele Tage folgen dichter, damit die ganze Welle kurz bleibt
 
 /* Vor dem Umschalten aufrufen: merkt sich das bisherige Aussehen der Knoten. Die Rückgabe danach aufrufen, dann läuft die Welle nach Datum durch. */
 export function welleVorbereiten(knoten) {
@@ -15,9 +15,9 @@ export function welleVorbereiten(knoten) {
   const alt = knoten.map((k) => { const s = getComputedStyle(k); return {k, tag: (k.dataset.quadrat || k.dataset.zeile).split("|").reverse().join("|"), boxShadow: s.boxShadow, backgroundColor: s.backgroundColor}; });
   return () => {
     const tage = [...new Set(alt.map((a) => a.tag))].sort();
-    const abstand = Math.min(WELLE_ABSTAND, WELLE_GESAMT / Math.max(1, tage.length));
+    const abstand = Math.min(WELLE_ABSTAND, (WELLE_GESAMT - WELLE_TAG) / Math.max(1, tage.length - 1));
     for (const {k, tag, boxShadow, backgroundColor} of alt) {
-      const zeit = {duration: 300, delay: tage.indexOf(tag) * abstand, fill: "backwards", easing: "ease-out"};
+      const zeit = {duration: WELLE_TAG, delay: tage.indexOf(tag) * abstand, fill: "backwards", easing: "ease-out"};
       k.animate([{boxShadow, backgroundColor}, {}], {...zeit, duration: 160});
       if (k.dataset.quadrat) k.animate([{transform: "scale(0.72)"}, {transform: "scale(1.14)", offset: 0.55}, {transform: "none"}], zeit);
     }
@@ -79,18 +79,19 @@ function lage(gruppe, ziel) {
 /* Die Markierung gleitet in der Gruppe (CSS-Auswahl) vom alten zum neuen Eintrag. */
 export function gleiten(gruppe, alt, ziel) {
   const g = document.querySelector(gruppe);
+  gleitet?.fertig?.();
   gleitet = null;
   if (ruhig() || !g || !alt || !ziel || alt === ziel) return;
   gleitet = {gruppe, von: lage(g, alt), start: performance.now()};
   gleitenFortsetzen(ziel);
 }
 
-/* Nach dem Neuaufbau: dieselbe Bewegung an derselben Stelle weiterführen. */
+/* Nach dem Neuaufbau, mit dem jetzt gewählten Eintrag: dieselbe Bewegung an derselben Stelle weiterführen. */
 export function gleitenFortsetzen(ziel) {
   const g = gleitet && document.querySelector(gleitet.gruppe), vergangen = gleitet ? performance.now() - gleitet.start : 0;
   if (!g || !ziel || vergangen >= GLEITEN) { gleitet = null; return; }
   const nach = lage(g, ziel), von = gleitet.von;
-  g.querySelector(":scope > .gleiter")?.remove();
+  gleitet.fertig?.();
   const marke = el("span", {klasse: "gleiter", "aria-hidden": "true"});
   Object.assign(marke.style, {width: nach.b + "px", height: nach.h + "px", left: nach.x + "px", top: nach.y + "px"});
   g.append(marke);
@@ -98,7 +99,9 @@ export function gleitenFortsetzen(ziel) {
   const lauf = marke.animate([{transform: `translate(${von.x - nach.x}px, ${von.y - nach.y}px)`, width: von.b + "px"}, {transform: "none", width: nach.b + "px"}],
     {duration: GLEITEN, easing: "cubic-bezier(0.3, 1.4, 0.5, 1)"});
   lauf.currentTime = vergangen;
-  const fertig = () => { marke.remove(); ziel.classList.remove("ankommend"); };
+  let offen = true;  // nur einmal: Danach kann dasselbe Ziel schon zur nächsten Bewegung gehören
+  const fertig = () => { if (offen) { offen = false; marke.remove(); ziel.classList.remove("ankommend"); } };
+  gleitet.fertig = fertig;
   lauf.finished.then(fertig, fertig);
 }
 const GLEITEN = 380;
