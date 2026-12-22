@@ -28,7 +28,8 @@ export function welleVorbereiten(knoten) {
 const ZAHL = /\d[\d.,]*/g;
 
 /* Der Text steht schon neu im Knoten. Unterscheidet er sich vom alten nur in den Zahlen, rollen die geänderten Ziffern vom alten zum neuen Wert, Einer
-   auf Einer. Alte Ziffern stehen nur im Merkmal data-rolle (CSS-Inhalt): Text und Vorleser kennen immer nur den neuen Wert. */
+   auf Einer. Der neue Wert bleibt durchgehend als Text stehen (während der Bewegung durchsichtig). Die sichtbaren Ziffern liegen darüber, nur als
+   CSS-Inhalt und mit aria-hidden: Text und Vorleser kennen immer nur den neuen Wert. */
 export function zahlenRollen(knoten, alt) {
   const neu = knoten.textContent;
   if (ruhig() || alt === neu || alt.replace(ZAHL, "#") !== neu.replace(ZAHL, "#")) return;
@@ -38,18 +39,19 @@ export function zahlenRollen(knoten, alt) {
     const vorher = alteZahlen[i].replace(/\D/g, ""), stellen = fund[0].replace(/\D/g, "").length;
     let stelle = 0;
     const zeichen = [...fund[0]].map((z) => {
-      if (!/\d/.test(z)) return z;
+      const still = () => el("span", {"data-zeichen": z});
+      if (!/\d/.test(z)) return still();
       const a = vorher[vorher.length - stellen + stelle];
       stelle += 1;
-      if (a === z) return z;
+      if (a === z) return still();
       const von = a == null ? 0 : Number(a), nach = Number(z), schritt = von < nach ? 1 : -1, folge = [];
       for (let n = von; n !== nach; n += schritt) folge.push(n);
-      if (!folge.length) return z;
-      const innen = el("span", {klasse: schritt > 0 ? "rolle" : "rolle ab", "data-rolle": (schritt > 0 ? folge : folge.reverse()).join("\n")}, z);
+      if (!folge.length) return still();
+      const innen = el("span", {klasse: schritt > 0 ? "rolle" : "rolle ab", "data-zeichen": z, "data-rolle": (schritt > 0 ? folge : folge.reverse()).join("\n")});
       ziffern.push([innen, folge.length * schritt]);
       return el("span", {klasse: "ziffer"}, innen);
     });
-    teile.push(neu.slice(ende, fund.index), el("span", {klasse: "zahl"}, zeichen));
+    teile.push(neu.slice(ende, fund.index), el("span", {klasse: "zahl"}, el("span", {klasse: "wert"}, fund[0]), el("span", {klasse: "walze", "aria-hidden": "true"}, zeichen)));
     ende = fund.index + fund[0].length;
   });
   if (!ziffern.length) return;

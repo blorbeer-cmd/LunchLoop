@@ -1887,6 +1887,7 @@ class Oberflaeche(unittest.TestCase):
             with self.subTest(breite=breite):
                 seite = self.seite(breite)
                 seite.locator("#aktion-menue").click()
+                seite.wait_for_function("() => document.getAnimations().length === 0")  # das Menü wächst aus dem Pfeil, gemessen wird am Ende
                 kasten = seite.locator("#aktionsmenue").bounding_box()
                 fenster = seite.viewport_size
                 self.assertGreaterEqual(kasten["x"], 0, kasten)
