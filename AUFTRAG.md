@@ -1,4 +1,11 @@
-# Aktueller Auftrag: Tag für neue Kernversionen automatisch setzen
+# Aktueller Auftrag: Moderne Bewegungen in der Oberfläche
+
+**22.12.2026** · Der Nutzer hat sieben Effekte an einer Demo ausprobiert und alle beauftragt („Baue alle effekte ein“). In LunchLoop: Häkchen-Welle, rollende
+Zahlen, Fortschritt im Knopf, Menü aus dem Pfeil, gleitende Zeitraum-Markierung und Fenster von unten am Handy. Sie liegen in `lunchloop/static/bestellung/`
+(Kern 1.4.0), homebase übernimmt sie nach Paket 5 mit dem Kern. Am Bestellweg ändert sich nichts. Regeln in `DESIGN.md`, Abschnitt „Bewegungen“. Nur
+Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Tag für neue Kernversionen automatisch setzen, erledigt (PR #43)
 
 **22.12.2026** · Der Nutzer ist selten am Rechner und soll Kern-Tags nicht mehr von Hand setzen. Ein Ablauf auf GitHub (`.github/workflows/kern-tag.yml`,
 `scripts/kern_tag.sh`) setzt den Tag `kern-vX.Y.Z`, sobald eine neue `lunchloop/bestellkern/VERSION` auf `main` gemergt ist, und holt `kern-v1.3.0` nach. Der Merge
