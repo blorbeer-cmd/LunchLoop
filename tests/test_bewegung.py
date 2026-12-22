@@ -46,6 +46,22 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         self.assertEqual(seite.evaluate("document.querySelector('#auswahlzahl').children.length"), 0)  # danach wieder reiner Text
         expect(woche).to_have_attribute("aria-pressed", "mixed")
 
+    def test_vorleser_hoert_waehrend_des_rollens_nur_den_neuen_wert(self):
+        # Alte Ziffern dürfen auch nicht über CSS-Inhalt in die Vorleseansicht geraten (Review PR #45).
+        seite = self.oeffnen()
+        seite.evaluate("""() => { const alt = Element.prototype.animate; Element.prototype.animate = function (...a) { const l = alt.apply(this, a);
+          if (this.classList.contains("rolle")) { l.pause(); l.currentTime = 150; } return l; }; }""")
+        seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click()
+        zahl = seite.locator("#auswahlzahl")
+        expect(zahl).to_have_text("5 gewählt")
+        for anzahl, ziel in ((4, '[data-quadrat^="anna|2026-12-07"]'), (9, 'button.wochenwahl[data-kind="ben"][data-woche="2026-12-07"]')):
+            seite.locator(ziel).first.click()
+            expect(zahl).to_have_text(f"{anzahl} gewählt")
+            self.assertEqual(zahl.locator(".rolle").count(), 1)
+            self.assertEqual(zahl.aria_snapshot(), f"- status: {anzahl} gewählt")
+            self.assertGreater(seite.locator("#aktion .rolle").count(), 0)
+            self.assertRegex(seite.locator("#aktion").aria_snapshot(), rf'^- button "{anzahl} bestellen · {anzahl * 380 // 100},{anzahl * 380 % 100:02d} € …"')
+
     def test_abgleich_im_hintergrund_bewegt_nichts(self):
         seite = self.oeffnen()
         seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click()

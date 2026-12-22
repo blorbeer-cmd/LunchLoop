@@ -58,6 +58,15 @@ Paket 3: homebase übernimmt den Kern. Damit homebase die Steuerung nicht doppel
 Paket 4: Die Bestelloberfläche liegt als eigener Ordner vor und gehört ab jetzt zum Stand des Kerns, damit Server und Oberfläche immer
 zusammenpassen. Die Python-Module sind unverändert.
 
+- Neu `lunchloop/static/bestellung/` (bisher in `static/app.js` und `static/app.css`): Tafel, Auswahl, Vorschau, Ergebnis und
+  Zwölf-Wochen-Übersicht als Module mit eigenem Zustand. Einstieg `index.js`, Vertrag zur App in `README.md` dort. Die Bedienung von
+  LunchLoop bleibt gleich.
+- `menuewahl: false` (homebase) blendet die Menüwahl je Tag aus, passend zu `MENUEWAHL = False` im Server.
+- Neues, freiwilliges Feld `planhinweis` je Tag der Übersicht: Text der App in der Zelle, ohne Einfluss auf das Bestellen.
+- Für die Einbindung abgesichert: Die erste Ansicht lädt einen fehlenden Status selbst oder meldet den Fehler, und der Abgleich baut die
+  Tafel nie unter einem offenen Fenster neu auf, sondern holt das danach nach und erhält den Tastaturfokus. Tage, an denen kein Kind Betreuung hat, erscheinen mit Planhinweis als
+  eigene Zeile ohne Kästchen.
+
 ## 1.4.0
 
 Bewegungen in der Bestelloberfläche (Auftrag des Nutzers vom 22.12.2026). Die Python-Module sind unverändert.
@@ -68,12 +77,3 @@ Bewegungen in der Bestelloberfläche (Auftrag des Nutzers vom 22.12.2026). Die P
 - Im Ergebnis steht vor bestätigten Tagen ein Haken, vor unklaren ein Fragezeichen.
 - `index.js` lädt `vorschau.js` selbst. Bisher fehlte einer App, die nur `index.js` einbindet, die Vorschau hinter dem Bestellknopf.
 - Die Wochenwahl wächst mit, wenn ihr Datum umbricht (feste Höhe entfällt).
-
-- Neu `lunchloop/static/bestellung/` (bisher in `static/app.js` und `static/app.css`): Tafel, Auswahl, Vorschau, Ergebnis und
-  Zwölf-Wochen-Übersicht als Module mit eigenem Zustand. Einstieg `index.js`, Vertrag zur App in `README.md` dort. Die Bedienung von
-  LunchLoop bleibt gleich.
-- `menuewahl: false` (homebase) blendet die Menüwahl je Tag aus, passend zu `MENUEWAHL = False` im Server.
-- Neues, freiwilliges Feld `planhinweis` je Tag der Übersicht: Text der App in der Zelle, ohne Einfluss auf das Bestellen.
-- Für die Einbindung abgesichert: Die erste Ansicht lädt einen fehlenden Status selbst oder meldet den Fehler, und der Abgleich baut die
-  Tafel nie unter einem offenen Fenster neu auf, sondern holt das danach nach und erhält den Tastaturfokus. Tage, an denen kein Kind Betreuung hat, erscheinen mit Planhinweis als
-  eigene Zeile ohne Kästchen.

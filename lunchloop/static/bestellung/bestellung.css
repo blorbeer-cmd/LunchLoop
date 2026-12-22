@@ -193,9 +193,12 @@
   .auswahlleiste { min-height: calc(var(--knopf) + 2 * var(--space-2) + 2px); }
   .auswahl-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
   .auswahl-text strong { font-size: var(--text-l); }
-  /* Rollende Ziffern (bewegung.js): Der neue Wert steht im Text, die alten Ziffern nur als CSS-Inhalt darüber oder darunter. */
-  .zahl { white-space: nowrap; }
-  .ziffer { display: inline-block; overflow: hidden; vertical-align: bottom; }
+  /* Rollende Ziffern (bewegung.js): Der neue Wert (.wert) bleibt als Text stehen, die sichtbare Walze darüber besteht nur aus CSS-Inhalt. */
+  .zahl { position: relative; white-space: nowrap; }
+  .wert { opacity: 0; }
+  .walze { position: absolute; left: 0; top: 50%; display: flex; transform: translateY(-50%); }
+  .walze [data-zeichen]::after { content: attr(data-zeichen); }
+  .ziffer { display: block; overflow: hidden; }
   .rolle { position: relative; display: block; }
   .rolle::before { content: attr(data-rolle); position: absolute; inset: auto 0 100% 0; white-space: pre; text-align: center; }
   .rolle.ab::before { inset: 100% 0 auto 0; }
