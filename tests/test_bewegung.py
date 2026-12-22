@@ -1,0 +1,163 @@
+# Bewegungen der Bestelloberfläche (static/bestellung/bewegung.js): Handy- und PC-Breite gegen den simulierten Anbieter. Erfundene Daten.
+"""Bewegungen laufen nur nach einer Bedienhandlung, zeigen sofort den neuen Stand und entfallen bei „Bewegung reduzieren“."""
+
+import re
+import threading
+import unittest
+
+from .kern.hilfen import expect, sync_playwright
+from . import test_oberflaeche
+
+# Merkt sich jede Bewegung, die über Element.animate startet.
+ZAEHLER = """() => { window.bewegungen = []; const alt = Element.prototype.animate;
+  Element.prototype.animate = function (...a) { window.bewegungen.push(this.dataset.quadrat ? "quadrat" : this.className || this.localName); return alt.apply(this, a); }; }"""
+
+
+@unittest.skipIf(sync_playwright is None, "Playwright fehlt")
+class Bewegung(test_oberflaeche.Oberflaeche):
+    """Nutzt nur den Aufbau (Dienst, Simulator, Browser) der Oberflächentests, nicht deren Tests."""
+
+    def oeffnen(self, breite="pc", ruhig=False):
+        self.kinder_anlegen()
+        seite = self.seite(breite)
+        if ruhig:
+            seite.emulate_media(reduced_motion="reduce")
+        seite.evaluate(ZAEHLER)
+        return seite
+
+    def fertig(self, seite):
+        seite.wait_for_function("() => document.getAnimations().length === 0")
+
+    def test_welle_und_zahlen_zeigen_sofort_den_neuen_stand(self):
+        seite = self.oeffnen()
+        woche = seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]')
+        stand = seite.evaluate("""() => { document.querySelector('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click();
+          return [document.querySelector("#auswahlzahl").textContent, document.querySelectorAll('[data-quadrat^="anna|2026-12"].gewaehlt').length]; }""")
+        self.assertRegex(stand[0], r"^\d+ gewählt$")
+        anzahl = int(stand[0].split()[0])
+        self.assertGreater(anzahl, 1)
+        self.assertEqual(stand[1], anzahl)
+        self.assertGreaterEqual(seite.evaluate("window.bewegungen.filter((b) => b === 'quadrat').length"), anzahl)
+        # Ein Tag weniger: Die Zahl rollt, der Text nennt dabei nie einen Zwischenwert.
+        waehrend = seite.evaluate("""() => { document.querySelector('[data-quadrat^="anna|2026-12"].gewaehlt').click();
+          const z = document.querySelector("#auswahlzahl"); return [z.textContent, z.querySelectorAll(".rolle").length]; }""")
+        self.assertEqual(waehrend, [f"{anzahl - 1} gewählt", 1])
+        self.fertig(seite)
+        self.assertEqual(seite.evaluate("document.querySelector('#auswahlzahl').children.length"), 0)  # danach wieder reiner Text
+        expect(woche).to_have_attribute("aria-pressed", "mixed")
+
+    def test_abgleich_im_hintergrund_bewegt_nichts(self):
+        seite = self.oeffnen()
+        seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click()
+        self.fertig(seite)
+        seite.evaluate("window.bewegungen.length = 0")
+        seite.evaluate("async () => { const m = await import('/bestellung/index.js'); await m.ansichtAbgleichen(true); await window.route?.(); }")
+        seite.evaluate("async () => { await statusZeilenAktualisieren(); auswahlAktualisieren(); }")
+        self.assertEqual(seite.evaluate("window.bewegungen"), [])
+
+    def test_bewegung_reduzieren_schaltet_alles_ab(self):
+        seite = self.oeffnen("handy", ruhig=True)
+        seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click()
+        seite.locator('[data-quadrat^="anna|2026-12"].gewaehlt').first.click()
+        seite.get_by_role("radio", name="4 Wochen", exact=True).check()
+        expect(seite.locator("tr.wochenzeile")).to_have_count(4)
+        self.assertEqual(seite.evaluate("window.bewegungen"), [])
+        seite.locator("#aktion").click()
+        expect(seite.locator("#fenster")).to_be_visible()
+        self.assertEqual(seite.evaluate("getComputedStyle(document.querySelector('#fenster')).translate"), "none")
+
+    def test_zeitraum_markierung_gleitet_ueber_den_neuaufbau_und_raeumt_auf(self):
+        seite = self.oeffnen()
+        seite.get_by_role("radio", name="4 Wochen", exact=True).check()
+        expect(seite.locator("tr.wochenzeile")).to_have_count(4)
+        self.assertIn("gleiter", seite.evaluate("window.bewegungen"))
+        self.fertig(seite)
+        expect(seite.locator(".gleiter, .ankommend")).to_have_count(0)
+        expect(seite.get_by_role("radio", name="4 Wochen", exact=True)).to_be_checked()
+
+    def test_menue_ist_beim_schliessen_sofort_zu(self):
+        seite = self.oeffnen()
+        seite.locator("#aktion-menue").click()
+        expect(seite.locator("#modus-bestellen")).to_be_visible()
+        self.fertig(seite)
+        zu = seite.evaluate("""() => { document.querySelector("#aktion-menue").click(); const m = document.querySelector("#aktionsmenue");
+          return [m.hidden, getComputedStyle(m).pointerEvents]; }""")
+        self.assertEqual(zu, [True, "none"])
+        expect(seite.locator("#aktionsmenue")).to_be_hidden()
+
+    def test_fortschritt_fuellt_den_knopf_und_wird_ohne_bestaetigung_nie_voll(self):
+        weiter = threading.Event()
+        self.anbieter.beim_klick = lambda kind, tag: weiter.wait(25) if len(self.anbieter.gesendet) == 2 else None
+        seite = self.oeffnen()
+        seite.locator("#aktion").click()
+        knopf = seite.locator("#bestaetigen")
+        expect(knopf).to_contain_text("Essen bestellen")
+        knopf.click()
+        try:
+            laufend = seite.locator("#fenster .knopf.laeuft")
+            expect(laufend).to_have_text(re.compile(r"^\d+ von \d+ bearbeitet …$"), timeout=10000)
+            anteil = int(laufend.evaluate("(k) => k.style.backgroundSize").split("%")[0])
+            self.assertTrue(0 < anteil < 95, anteil)
+            expect(seite.locator(".mit-zeichen.haken")).to_have_count(0)
+        finally:
+            weiter.set()
+        expect(seite.get_by_role("heading", name="Ergebnis")).to_be_visible(timeout=30000)
+        expect(seite.locator(".meldung.gut .mit-zeichen.haken")).to_have_count(1)
+        expect(seite.locator(".mit-zeichen.frage")).to_have_count(0)
+
+    def ziehen(self, seite, weg):
+        """Zieht am Kopf des Fensters nach unten, langsam genug, dass nur die Strecke zählt."""
+        self.fertig(seite)
+        k = seite.locator("#fenster-titel").bounding_box()
+        seite.mouse.move(k["x"] + 20, k["y"] + 10)
+        seite.mouse.down()
+        seite.mouse.move(k["x"] + 20, k["y"] + 10 + weg, steps=4)
+        self.assertEqual(seite.evaluate("document.querySelector('#fenster').style.translate"), f"0px {weg}px")
+        seite.wait_for_timeout(120)  # Tempo unter der Schwelle
+        seite.mouse.up()
+
+    def test_fenster_liegt_am_handy_unten_und_laesst_sich_wegziehen(self):
+        seite = self.oeffnen("handy")
+        seite.locator("#aktion").click()
+        expect(seite.locator("#bestaetigen")).to_be_enabled()
+        self.fertig(seite)
+        kasten = seite.locator("#fenster").bounding_box()
+        self.assertEqual((kasten["x"], kasten["width"], round(kasten["y"] + kasten["height"])), (0, 375, 760))
+        self.ziehen(seite, 40)
+        self.assertTrue(seite.evaluate("document.querySelector('#fenster').open"))  # zu kurz: federt zurück
+        self.ziehen(seite, 200)
+        expect(seite.locator("#fenster")).to_be_hidden()
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_wegziehen_fragt_bei_geaenderter_vorschau_nach(self):
+        seite = self.oeffnen("handy")
+        seite.locator("#aktion").click()
+        seite.locator(".v-abwahl").first.uncheck()
+        self.ziehen(seite, 200)
+        expect(seite.locator("#abwahl-frage")).to_be_visible()
+        self.assertTrue(seite.evaluate("document.querySelector('#fenster').open"))
+        self.assertEqual(seite.evaluate("document.querySelector('#fenster').style.translate"), "")
+
+    def test_fenster_bleibt_am_pc_in_der_mitte_und_folgt_der_maus_nicht(self):
+        seite = self.oeffnen("pc")
+        seite.locator("#aktion").click()
+        expect(seite.locator("#bestaetigen")).to_be_enabled()
+        self.fertig(seite)
+        kasten = seite.locator("#fenster").bounding_box()
+        self.assertAlmostEqual(kasten["x"] + kasten["width"] / 2, 640, delta=10)
+        k = seite.locator("#fenster-titel").bounding_box()
+        seite.mouse.move(k["x"] + 20, k["y"] + 10)
+        seite.mouse.down()
+        seite.mouse.move(k["x"] + 20, k["y"] + 210)
+        seite.mouse.up()
+        self.assertTrue(seite.evaluate("document.querySelector('#fenster').open"))
+        self.assertEqual(seite.evaluate("document.querySelector('#fenster').style.translate"), "")
+
+
+# Die geerbten Tests laufen schon in test_oberflaeche.py.
+for _name in [n for n in dir(test_oberflaeche.Oberflaeche) if n.startswith("test_")]:
+    setattr(Bewegung, _name, None)
+
+
+if __name__ == "__main__":
+    unittest.main()
