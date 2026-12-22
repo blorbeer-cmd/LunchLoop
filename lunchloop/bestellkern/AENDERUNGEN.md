@@ -84,3 +84,5 @@ Zwölf-Wochen-Übersicht mit Betreuungstagen am Wochenende (Review homebase PR #
 
 - Hat ein Kind an einem Samstag oder Sonntag Betreuung oder ein bestelltes Essen, zeigt der Wochenblock diesen Tag. Wochenwahl, zugänglicher
   Name, Datum im Kopf und Legende zählen ihn mit. Alle anderen Wochen bleiben bei Montag bis Freitag.
+- Der Abgleich im Hintergrund baut die Übersicht neu auf, wenn ein solcher Tag in irgendeiner der zwölf Wochen dazukommt oder wegfällt. Ein
+  gewählter Tag, der nicht mehr wählbar ist, fällt auch außerhalb des angezeigten Zeitraums aus der Auswahl.
