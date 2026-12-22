@@ -1,4 +1,9 @@
-# Aktueller Auftrag: Betreuungstage am Wochenende in der Zwölf-Wochen-Übersicht
+# Aktueller Auftrag: Rückfrage am Handy wegziehen
+
+**22.12.2026** · Fund aus dem Review von homebase PR #67: Vorschau und Kalender lassen sich am Handy nach unten wegziehen, die Rückfrage „Tag wirklich
+abwählen?“ nicht. Kleiner eigener PR (Kern 1.4.2), homebase übernimmt ihn mit dem Kern. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Betreuungstage am Wochenende in der Zwölf-Wochen-Übersicht, erledigt (PR #46)
 
 **22.12.2026** · Fund aus dem Review von homebase PR #67: Die Übersicht zeigte und wählte nur Montag bis Freitag, auch wenn ein Kind samstags oder sonntags
 Betreuung hat. Der Nutzer hat entschieden, das in einem eigenen PR hier zu beheben (Kern 1.4.1). homebase übernimmt den Stand vor dem Einschalten der neuen
