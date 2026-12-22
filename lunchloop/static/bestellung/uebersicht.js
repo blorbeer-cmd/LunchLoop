@@ -50,7 +50,7 @@ export function quadratUmschalten(kindId, datum) {
   const schluessel = kindId + "|" + datum;
   if (zustand.auswahl.has(schluessel)) zustand.auswahl.delete(schluessel);
   else { zustand.auswahl.add(schluessel); auswahlMerken(kind); menueHinweisLoeschen(schluessel); }
-  auswahlAktualisieren();
+  auswahlAktualisieren({bewegt: true});
 }
 
 /* Klick auf den Buchstaben eines Kindes in einem Wochenblock: alle wählbaren Tage dieser Woche für das Kind; sind alle schon gewählt, werden sie abgewählt. */
@@ -66,7 +66,7 @@ export function kindWocheUmschalten(kindId, montag) {
     if (alle) { zustand.auswahl.delete(schluessel); continue; }
     zustand.auswahl.add(schluessel); auswahlMerken(kind); menueHinweisLoeschen(schluessel);
   }
-  auswahlAktualisieren();
+  auswahlAktualisieren({bewegt: true});
 }
 
 /* Zustand der Wochenwahl eines Kindes (Buchstabe im Kopf des Blocks): gedrückt, wenn alle wählbaren Tage gewählt sind, „mixed“ bei Teilauswahl,

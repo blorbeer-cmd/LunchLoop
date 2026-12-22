@@ -297,6 +297,7 @@ class Oberflaeche(unittest.TestCase):
                     seite.locator(einstieg).click()
                     liste = seite.locator("dialog[open] .v-liste")
                     expect(liste.locator("tr[data-tag]")).to_have_count(10)
+                    seite.wait_for_function("() => document.getAnimations().length === 0")  # das Fenster steht (am Handy gleitet es von unten herein)
                     self.assertTrue(liste.evaluate("l => l.scrollWidth <= l.clientWidth && l.scrollHeight > l.clientHeight"))
                     knoepfe = seite.locator(".v-aktionen")
                     leiste = knoepfe.bounding_box()
@@ -1631,7 +1632,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["abbestellen"])  # das Bestellen ging nie raus
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])  # Bens Tag bleibt gewählt, bestellt wurde nichts
 
-    def test_beides_zeigt_bei_mehr_als_40_essen_den_fortschritt(self):
+    def test_beides_zeigt_den_fortschritt(self):
         # Review PR #38 (Codex, Runde 2): auch die kombinierte Aktion zeigt den Fortschritt ihrer Teile auf dem Knopf.
         self.kinder_anlegen()
         seite = self.seite("pc")
@@ -1644,7 +1645,7 @@ class Oberflaeche(unittest.TestCase):
         stand["-be"] = {"bearbeitet": 1, "gesamt": 3}  # danach läuft der Bestellteil: sein Stand hat Vorrang
         expect(seite.locator("body > button").last).to_have_text("Bestellen: 1 von 3 bearbeitet …")
         seite.evaluate("testEnde()")
-        self.assertEqual(seite.evaluate("String(beidesFortschritt('auftrag-test-2', 40, 40, testKnopf))"), "() => {}")  # bis 40 Essen kein Fortschritt
+        self.assertEqual(seite.evaluate("String(beidesFortschritt('auftrag-test-2', 1, 0, testKnopf))"), "() => {}")  # bei einem einzelnen Essen kein Fortschritt
 
     def test_beides_ueberschreibt_kein_inzwischen_geoeffnetes_fenster(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
@@ -1886,6 +1887,7 @@ class Oberflaeche(unittest.TestCase):
             with self.subTest(breite=breite):
                 seite = self.seite(breite)
                 seite.locator("#aktion-menue").click()
+                seite.wait_for_function("() => document.getAnimations().length === 0")  # das Menü wächst aus dem Pfeil, gemessen wird am Ende
                 kasten = seite.locator("#aktionsmenue").bounding_box()
                 fenster = seite.viewport_size
                 self.assertGreaterEqual(kasten["x"], 0, kasten)

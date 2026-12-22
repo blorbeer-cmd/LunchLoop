@@ -66,3 +66,14 @@ zusammenpassen. Die Python-Module sind unverändert.
 - Für die Einbindung abgesichert: Die erste Ansicht lädt einen fehlenden Status selbst oder meldet den Fehler, und der Abgleich baut die
   Tafel nie unter einem offenen Fenster neu auf, sondern holt das danach nach und erhält den Tastaturfokus. Tage, an denen kein Kind Betreuung hat, erscheinen mit Planhinweis als
   eigene Zeile ohne Kästchen.
+
+## 1.4.0
+
+Bewegungen in der Bestelloberfläche (Auftrag des Nutzers vom 22.12.2026). Die Python-Module sind unverändert.
+
+- Neu `bewegung.js`: Häkchen-Welle, rollende Zahlen, Fortschritt im Knopf, gleitende Zeitraum-Markierung, Fenster am Handy als Blatt von unten zum
+  Wegziehen. Regeln im Abschnitt „Bewegungen“ der `README.md`.
+- Der Bestätigungsknopf zeigt den Fortschritt ab zwei Essen (bisher erst ab 41).
+- Im Ergebnis steht vor bestätigten Tagen ein Haken, vor unklaren ein Fragezeichen.
+- `index.js` lädt `vorschau.js` selbst. Bisher fehlte einer App, die nur `index.js` einbindet, die Vorschau hinter dem Bestellknopf.
+- Die Wochenwahl wächst mit, wenn ihr Datum umbricht (feste Höhe entfällt).
