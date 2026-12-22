@@ -249,6 +249,62 @@ class Planhinweis(Bestellansicht):
                 expect(zeile).to_have_count(0)
 
 
+class Wochenende(Bestellansicht):
+    """Betreuungstage am Samstag oder Sonntag gibt es in homebase (Review homebase PR #67); hier sind sie in die Antwort der Übersicht eingesetzt."""
+
+    SAMSTAG = "2026-12-12"
+
+    def einsetzen(self, kontext):
+        def antworten(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            for kind in daten["kinder"]:
+                for tag in kind["tage"]:
+                    if (kind["id"], tag["datum"]) == ("anna", self.SAMSTAG):
+                        tag.update(gewaehlt=True, status="nicht_bestellt", frist_bestellen_vorbei=False)
+            route.fulfill(response=antwort, json=daten)
+        kontext.route("**/api/uebersicht*", antworten)
+
+    def test_uebersicht_zeigt_und_waehlt_den_betreuungstag_am_samstag(self):
+        self.kinder_anlegen()
+        gewaehlt = "[...document.querySelectorAll('[data-quadrat].gewaehlt')].map((q) => q.dataset.quadrat)"
+        woche = [f"anna|2026-12-{tag:02d}" for tag in range(7, 13)]
+        for breite in rahmen.BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite, vorbereiten=self.einsetzen)
+                samstag = seite.locator(f'[data-quadrat="anna|{self.SAMSTAG}"]')
+                expect(samstag).to_have_attribute("aria-disabled", "false")
+                expect(seite.locator(f'[data-quadrat="ben|{self.SAMSTAG}"]')).to_have_attribute("aria-disabled", "true")  # Ben hat samstags keine Betreuung
+                kopf = seite.locator('[data-montag="2026-12-07"]')
+                expect(kopf).to_contain_text("12.12.")
+                self.assertRegex(kopf.get_attribute("aria-label"), r"bis 12\.12\..*Anna: Nicht bestellt 6; Ben: Nicht bestellt 5")
+                wahl = seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]')
+                wahl.click()
+                expect(wahl).to_have_attribute("aria-pressed", "true")
+                self.assertEqual(seite.evaluate(gewaehlt), woche)
+                samstag.click()
+                expect(wahl).to_have_attribute("aria-pressed", "mixed")
+                self.assertEqual(seite.evaluate(gewaehlt), woche[:-1])
+                # Andere Wochen bleiben bei fünf Tagen, und der Sonntag erscheint nirgends.
+                expect(seite.locator('[data-quadrat="anna|2026-12-19"], [data-quadrat="anna|2026-12-13"]')).to_have_count(0)
+
+    def test_sechs_tage_passen_in_den_block(self):
+        self.kinder_anlegen()
+        for breite in (320, 375, 768, 1280):
+            with self.subTest(breite=breite):
+                kontext = self.browser.new_context(viewport={"width": breite, "height": 900})
+                self.addCleanup(kontext.close)
+                self.einsetzen(kontext)
+                seite = kontext.new_page()
+                seite.goto(self.app.startadresse())
+                seite.locator(f'[data-quadrat="anna|{self.SAMSTAG}"]').wait_for()
+                groesse = seite.evaluate("""() => [...document.querySelectorAll(".wochenblock:has(.mit-wochenende) [data-quadrat]")]
+                    .map((q) => q.getBoundingClientRect()).reduce((k, r) => [Math.min(k[0], r.width), Math.min(k[1], r.height)], [999, 999])""")
+                self.assertGreaterEqual(min(groesse), 43.9 if breite <= 768 else 13.9, groesse)
+                self.assertEqual(seite.evaluate("[...document.querySelectorAll('.wochenblock')].filter((b) => b.scrollWidth > b.clientWidth + 1).length"), 0)
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+
+
 class Einbindung(Bestellansicht):
     """Aufrufe, wie eine andere App sie nach README.md macht: Start ohne Status, Abgleich ohne eigene Sperre."""
 
