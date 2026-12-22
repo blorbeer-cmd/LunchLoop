@@ -166,14 +166,14 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         expect(seite.locator(".meldung.gut .mit-zeichen.haken")).to_have_count(1)
         expect(seite.locator(".mit-zeichen.frage")).to_have_count(0)
 
-    def ziehen(self, seite, weg):
+    def ziehen(self, seite, weg, fenster="#fenster"):
         """Zieht am Kopf des Fensters nach unten, langsam genug, dass nur die Strecke zählt."""
         self.fertig(seite)
-        k = seite.locator("#fenster-titel").bounding_box()
+        k = seite.locator(f"{fenster} h2").first.bounding_box()
         seite.mouse.move(k["x"] + 20, k["y"] + 10)
         seite.mouse.down()
         seite.mouse.move(k["x"] + 20, k["y"] + 10 + weg, steps=4)
-        self.assertEqual(seite.evaluate("document.querySelector('#fenster').style.translate"), f"0px {weg}px")
+        self.assertEqual(seite.locator(fenster).evaluate("(f) => f.style.translate"), f"0px {weg}px")
         seite.wait_for_timeout(120)  # Tempo unter der Schwelle
         seite.mouse.up()
 
@@ -198,6 +198,15 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         expect(seite.locator("#abwahl-frage")).to_be_visible()
         self.assertTrue(seite.evaluate("document.querySelector('#fenster').open"))
         self.assertEqual(seite.evaluate("document.querySelector('#fenster').style.translate"), "")
+        # Auch die Rückfrage lässt sich wegziehen und führt wie Escape zur Vorschau zurück (Review homebase PR #67).
+        self.ziehen(seite, 40, "#abwahl-frage")
+        expect(seite.locator("#abwahl-frage")).to_be_visible()  # zu kurz: federt zurück
+        self.ziehen(seite, 200, "#abwahl-frage")
+        expect(seite.locator("#abwahl-frage")).to_have_count(0)
+        self.assertTrue(seite.evaluate("document.querySelector('#fenster').open"))
+        self.assertEqual(seite.evaluate("document.querySelector('#fenster').style.translate"), "")
+        expect(seite.locator(".v-abwahl").first).not_to_be_checked()
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_fenster_bleibt_am_pc_in_der_mitte_und_folgt_der_maus_nicht(self):
         seite = self.oeffnen("pc")
