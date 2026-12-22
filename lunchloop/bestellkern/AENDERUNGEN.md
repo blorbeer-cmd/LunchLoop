@@ -87,3 +87,10 @@ Zwölf-Wochen-Übersicht mit Betreuungstagen am Wochenende (Review homebase PR #
 - Der Abgleich im Hintergrund baut die Übersicht neu auf, wenn ein solcher Tag in irgendeiner der zwölf Wochen dazukommt oder wegfällt. Ein
   gewählter Tag, der nicht mehr wählbar ist, fällt auch außerhalb des angezeigten Zeitraums aus der Auswahl.
 - Samstag und Sonntag bleiben beim Umbruch zusammen rechts. Ohne gültigen Stand nennt der zugängliche Name weiter den gezeigten Zeitraum.
+
+## 1.4.2
+
+Rückfrage nach abgewählten Tagen am Handy (Review homebase PR #67). Die Python-Module sind unverändert.
+
+- Die Rückfrage „Tag wirklich abwählen?“ hat jetzt denselben Griff wie die anderen Fenster und lässt sich am Kopf nach unten wegziehen. Das führt
+  wie Escape zur Vorschau zurück, die Häkchen dort bleiben.
