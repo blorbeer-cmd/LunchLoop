@@ -208,6 +208,29 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         expect(seite.locator(".v-abwahl").first).not_to_be_checked()
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_schliessen_ohne_requestclose_im_browser(self):
+        # Review homebase PR #71: Ohne requestClose() blieb das Fenster nach dem Wegziehen offen und verschoben, Kreuz und „Abbrechen“ taten nichts.
+        seite = self.oeffnen("handy")
+        seite.evaluate("() => { delete HTMLDialogElement.prototype.requestClose; }")
+        seite.locator("#eigener-zeitraum").click()
+        self.ziehen(seite, 200, "#kalender")
+        expect(seite.locator("#kalender")).to_be_hidden()
+        self.assertEqual(seite.locator("#kalender").evaluate("(f) => [f.style.translate, f.classList.contains('gezogen')]"), ["", False])
+        for knopf in (seite.locator("#fenster").get_by_role("button", name="Fenster schließen"),
+                      seite.locator("#fenster").get_by_role("button", name="Abbrechen", exact=True)):
+            seite.locator("#aktion").click()
+            knopf.click()
+            expect(seite.locator("#fenster")).to_be_hidden()
+        # Mit abgewähltem Tag kommt weiter die Rückfrage, und die Vorschau bleibt offen.
+        seite.locator("#aktion").click()
+        seite.locator(".v-abwahl").first.uncheck()
+        self.ziehen(seite, 200)
+        expect(seite.locator("#abwahl-frage")).to_be_visible()
+        self.ziehen(seite, 200, "#abwahl-frage")
+        expect(seite.locator("#abwahl-frage")).to_have_count(0)
+        self.assertEqual(seite.locator("#fenster").evaluate("(f) => [f.open, f.style.translate]"), [True, ""])
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_fenster_bleibt_am_pc_in_der_mitte_und_folgt_der_maus_nicht(self):
         seite = self.oeffnen("pc")
         seite.locator("#aktion").click()

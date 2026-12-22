@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Rückfrage am Handy wegziehen
+# Aktueller Auftrag: Fenster in älteren Browsern schließen
+
+**22.12.2026** · Fund aus dem Review von homebase PR #71: In Browsern ohne `requestClose()` blieben Vorschau, Kalender und Rückfrage nach dem Wegziehen
+offen und verschoben stehen, und Kreuz und „Abbrechen“ der Vorschau taten nichts. Kleiner eigener PR (Kern 1.4.3), homebase übernimmt ihn in PR #71. Nur
+Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Rückfrage am Handy wegziehen, erledigt (PR #47)
 
 **22.12.2026** · Fund aus dem Review von homebase PR #67: Vorschau und Kalender lassen sich am Handy nach unten wegziehen, die Rückfrage „Tag wirklich
 abwählen?“ nicht. Kleiner eigener PR (Kern 1.4.2), homebase übernimmt ihn mit dem Kern. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
