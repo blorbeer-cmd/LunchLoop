@@ -131,8 +131,8 @@ export function uebersichtLeiste(u, aktiv) {
       const w = el("button", {klasse: "wochenwahl", type: "button", "data-kind": k.id, "data-woche": m, "aria-label": `${k.name}: Tage der KW ${kalenderwoche(m)} wählen oder abwählen`, title: `${k.name}: ganze Woche wählen`,
         onclick: () => kindWocheUmschalten(k.id, m)}, el("span", {klasse: "kuerzel klein farbe-" + (i % 4), "aria-hidden": "true"}, k.name.slice(0, 1).toUpperCase()));
       wochenwahl.push(w); return w; })(),
-      tage.map((datum) => { const q = el("button", {type: "button", "data-quadrat": k.id + "|" + datum, onclick: () => quadratUmschalten(k.id, datum)});
-        quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; })));
+      ...((quadrate) => [quadrate.slice(0, 5), tage.length > 5 ? el("div", {klasse: "wochenend-tage"}, quadrate.slice(5)) : null])(tage.map((datum) => { const q = el("button", {type: "button", "data-quadrat": k.id + "|" + datum, onclick: () => quadratUmschalten(k.id, datum)});
+        quadratSetzen(q, k, k.tage.find((t) => t.datum === datum), datum); return q; }))));
     for (const knopf of wochenwahl) wochenwahlSetzen(knopf, u.kinder);
     const imZeitraum = m >= aktiv && m <= bereichBis(aktiv);  // alle Wochen des angezeigten Zeitraums sind hervorgehoben
     // Der Kopf (KW und Datum) wechselt zur Woche, die Quadrate wählen Tage an oder ab, der Buchstabe vor den Quadraten die ganze Woche eines Kindes.
