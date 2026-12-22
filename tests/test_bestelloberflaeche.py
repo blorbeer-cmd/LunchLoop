@@ -249,6 +249,124 @@ class Planhinweis(Bestellansicht):
                 expect(zeile).to_have_count(0)
 
 
+class Wochenende(Bestellansicht):
+    """Betreuungstage am Samstag oder Sonntag gibt es in homebase (Review homebase PR #67); hier sind sie in die Antwort der Übersicht eingesetzt."""
+
+    SAMSTAG = "2026-12-12"
+
+    def setUp(self):
+        super().setUp()
+        self.wochenendtage = {self.SAMSTAG}
+
+    def einsetzen(self, kontext):
+        def antworten(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            for kind in daten["kinder"]:
+                for tag in kind["tage"]:
+                    if kind["id"] == "anna" and tag["datum"] in self.wochenendtage:
+                        tag.update(gewaehlt=True, status="nicht_bestellt", frist_bestellen_vorbei=False)
+            route.fulfill(response=antwort, json=daten)
+        kontext.route("**/api/uebersicht*", antworten)
+
+    def test_uebersicht_zeigt_und_waehlt_den_betreuungstag_am_samstag(self):
+        self.kinder_anlegen()
+        gewaehlt = "[...document.querySelectorAll('[data-quadrat].gewaehlt')].map((q) => q.dataset.quadrat)"
+        woche = [f"anna|2026-12-{tag:02d}" for tag in range(7, 13)]
+        for breite in rahmen.BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite, vorbereiten=self.einsetzen)
+                samstag = seite.locator(f'[data-quadrat="anna|{self.SAMSTAG}"]')
+                expect(samstag).to_have_attribute("aria-disabled", "false")
+                expect(seite.locator(f'[data-quadrat="ben|{self.SAMSTAG}"]')).to_have_attribute("aria-disabled", "true")  # Ben hat samstags keine Betreuung
+                kopf = seite.locator('[data-montag="2026-12-07"]')
+                expect(kopf).to_contain_text("12.12.")
+                self.assertRegex(kopf.get_attribute("aria-label"), r"bis 12\.12\..*Anna: Nicht bestellt 6; Ben: Nicht bestellt 5")
+                wahl = seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]')
+                wahl.click()
+                expect(wahl).to_have_attribute("aria-pressed", "true")
+                self.assertEqual(seite.evaluate(gewaehlt), woche)
+                samstag.click()
+                expect(wahl).to_have_attribute("aria-pressed", "mixed")
+                self.assertEqual(seite.evaluate(gewaehlt), woche[:-1])
+                # Andere Wochen bleiben bei fünf Tagen, und der Sonntag erscheint nirgends.
+                expect(seite.locator('[data-quadrat="anna|2026-12-19"], [data-quadrat="anna|2026-12-13"]')).to_have_count(0)
+
+    def test_abgleich_zieht_wochenendtage_ausserhalb_der_offenen_woche_nach(self):
+        # Codex-Review PR #46: Der Samstag einer anderen Woche blieb bis zum Neuladen unsichtbar, die Wochenwahl wählte ihn aber schon mit.
+        self.kinder_anlegen()
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        abgleichen = "async () => (await import('/bestellung/index.js')).ansichtAbgleichen(true)"
+        samstag, kopf = seite.locator('[data-quadrat="anna|2026-12-19"]'), seite.locator('[data-montag="2026-12-14"]')
+        expect(kopf).to_contain_text("18.12.")
+        expect(samstag).to_have_count(0)
+        self.wochenendtage.add("2026-12-19")
+        seite.evaluate(abgleichen)
+        expect(kopf).to_contain_text("19.12.")
+        samstag.click()
+        expect(samstag).to_have_attribute("aria-pressed", "true")
+        self.wochenendtage.remove("2026-12-19")
+        seite.evaluate(abgleichen)
+        expect(samstag).to_have_count(0)
+        expect(kopf).to_contain_text("18.12.")
+        self.assertFalse(seite.evaluate("async () => (await import('/bestellung/index.js')).zustand.auswahl.has('anna|2026-12-19')"))  # der entfallene Tag bleibt nicht unsichtbar gewählt
+
+    def test_samstag_und_sonntag_bleiben_beim_umbruch_rechts_zusammen(self):
+        # Review PR #46: Der Sonntag rutschte allein nach links unter den Montag.
+        self.kinder_anlegen()
+        self.wochenendtage.add("2026-12-13")
+        for breite in (320, 375, 768, 1280):
+            with self.subTest(breite=breite):
+                kontext = self.browser.new_context(viewport={"width": breite, "height": 900})
+                self.addCleanup(kontext.close)
+                self.einsetzen(kontext)
+                seite = kontext.new_page()
+                seite.goto(self.app.startadresse())
+                kasten = {}
+                for kind in ("anna", "ben"):
+                    for tag in (11, 12, 13):
+                        quadrat = seite.locator(f'[data-quadrat="{kind}|2026-12-{tag}"]')
+                        quadrat.wait_for()
+                        kasten[tag] = quadrat.bounding_box()
+                    freitag, samstag, sonntag = kasten[11], kasten[12], kasten[13]
+                    self.assertAlmostEqual(samstag["y"], sonntag["y"], delta=0.5)
+                    self.assertGreater(sonntag["x"], samstag["x"])
+                    self.assertLess(sonntag["x"] - samstag["x"] - samstag["width"], 5)
+                    if samstag["y"] > freitag["y"] + 1:  # zweite Reihe: bündig mit dem Freitag darüber
+                        self.assertAlmostEqual(sonntag["x"] + sonntag["width"], freitag["x"] + freitag["width"], delta=1.5)
+                    else:
+                        self.assertGreater(samstag["x"], freitag["x"])
+                    if breite <= 768:
+                        self.assertGreaterEqual(min(samstag["width"], sonntag["width"], samstag["height"]), 43.9)
+                self.assertEqual(seite.evaluate("[...document.querySelectorAll('.wochenblock')].filter((b) => b.scrollWidth > b.clientWidth + 1).length"), 0)
+
+    def test_ohne_gueltigen_stand_bleibt_der_vorgelesene_zeitraum(self):
+        # Review PR #46: Sichtbar blieb „07.12.–12.12.“, der Vorleser nannte nur noch den Freitag.
+        self.kinder_anlegen()
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        kopf = seite.locator('[data-montag="2026-12-07"]')
+        expect(kopf).to_contain_text("12.12.")
+        seite.evaluate("async () => (await import('/bestellung/index.js')).ansichtAbgleichen(false)")
+        self.assertRegex(kopf.get_attribute("aria-label"), r"07\.12\. bis 12\.12\.: Stand unbekannt")
+        self.assertRegex(seite.locator('[data-montag="2026-12-14"]').get_attribute("aria-label"), r"bis 18\.12\.: Stand unbekannt")
+
+    def test_sechs_tage_passen_in_den_block(self):
+        self.kinder_anlegen()
+        for breite in (320, 375, 768, 1280):
+            with self.subTest(breite=breite):
+                kontext = self.browser.new_context(viewport={"width": breite, "height": 900})
+                self.addCleanup(kontext.close)
+                self.einsetzen(kontext)
+                seite = kontext.new_page()
+                seite.goto(self.app.startadresse())
+                seite.locator(f'[data-quadrat="anna|{self.SAMSTAG}"]').wait_for()
+                groesse = seite.evaluate("""() => [...document.querySelectorAll(".wochenblock:has(.mit-wochenende) [data-quadrat]")]
+                    .map((q) => q.getBoundingClientRect()).reduce((k, r) => [Math.min(k[0], r.width), Math.min(k[1], r.height)], [999, 999])""")
+                self.assertGreaterEqual(min(groesse), 43.9 if breite <= 768 else 13.9, groesse)
+                self.assertEqual(seite.evaluate("[...document.querySelectorAll('.wochenblock')].filter((b) => b.scrollWidth > b.clientWidth + 1).length"), 0)
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+
+
 class Einbindung(Bestellansicht):
     """Aufrufe, wie eine andere App sie nach README.md macht: Start ohne Status, Abgleich ohne eigene Sperre."""
 

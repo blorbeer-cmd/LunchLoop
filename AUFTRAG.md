@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Moderne Bewegungen in der Oberfläche
+# Aktueller Auftrag: Betreuungstage am Wochenende in der Zwölf-Wochen-Übersicht
+
+**22.12.2026** · Fund aus dem Review von homebase PR #67: Die Übersicht zeigte und wählte nur Montag bis Freitag, auch wenn ein Kind samstags oder sonntags
+Betreuung hat. Der Nutzer hat entschieden, das in einem eigenen PR hier zu beheben (Kern 1.4.1). homebase übernimmt den Stand vor dem Einschalten der neuen
+Ansicht. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Moderne Bewegungen in der Oberfläche, erledigt (PR #45)
 
 **22.12.2026** · Der Nutzer hat sieben Effekte an einer Demo ausprobiert und alle beauftragt („Baue alle effekte ein“). In LunchLoop: Häkchen-Welle, rollende
 Zahlen, Fortschritt im Knopf, Menü aus dem Pfeil, gleitende Zeitraum-Markierung und Fenster von unten am Handy. Sie liegen in `lunchloop/static/bestellung/`
