@@ -78,7 +78,8 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Symbol, Menü-Schaltfläche, Gericht und Preis. Gewählt werden können nicht bestellte Tage (bestellen) und bestellte Tage (abbestellen, rosa).
        Ist die Frist der Kita vorbei, zeigt die Zelle ein Schloss mit „Frist vorbei“ statt des Kästchens. Das Guthaben steht im Spaltenkopf
        (Abrufzeit im Tooltip). Bei mehreren Wochen scrollt die Liste in einem Rahmen mit festem Kopf (nicht am Handy).
-  - **Nächste 12 Wochen** (unter der Woche, auch am Handy): je Woche ein Block mit je Kind einer Zeile aus fünf Quadraten (Bestellt, Nicht bestellt,
+  - **Nächste 12 Wochen** (unter der Woche, auch am Handy): je Woche ein Block mit je Kind einer Zeile aus fünf Quadraten (Samstag oder Sonntag kommen
+    nur in Wochen dazu, in denen ein Kind dann Betreuung oder ein bestelltes Essen hat; reicht der Platz nicht, stehen sie rechts in einer zweiten Reihe; Bestellt, Nicht bestellt,
     Stand unbekannt, Kein Kita-Tag; Tooltip nennt Kind, Tag, Status und Menü; gewählte Tage mit Rand). Bestellte Tage zeigen das Kürzel des Menüs
     (K Tagesessen Kita, Kr Krippe, V Vegetarische Alternative, Al Allergikeressen, G Glutenfreies Menü; ein anderes Menü zeigt seine ersten zwei Buchstaben),
     die Legende nennt je vorkommendem Menü Kürzel und Namen. Ein Klick auf den Kopf eines Blocks (KW und Datum) springt zu dieser Woche; alle Wochen des angezeigten Zeitraums sind
