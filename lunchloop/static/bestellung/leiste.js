@@ -119,7 +119,6 @@ export function auswahlAnpassen() {
     const abgeschnitten = zahl.scrollWidth > zahl.clientWidth || summe.scrollHeight > summe.clientHeight + 4
       || [...summe.querySelectorAll(".je-kind"), ...(hinweis ? [hinweis] : [])].some((k) => k.getBoundingClientRect().right > text.getBoundingClientRect().right + 1);
     leiste.classList.toggle("zweizeilig", abgeschnitten);
-    leiste.closest(".bestellung").style.setProperty("--auswahl-hoehe", `${leiste.offsetHeight}px`);  // so viel Platz bleibt am Ende der Seite frei
     return;
   }
   const knoepfe = leiste.querySelector(".auswahl-knoepfe");
