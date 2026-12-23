@@ -56,6 +56,7 @@ class Portal:
         self.rahmen_hinweise: dict[str, str] = {}  # Benutzer -> Hinweis in einem neuen eingebetteten Rahmen (iframe), keine Änderung
         self.vorfragen: dict[str, str] = {}  # Benutzer -> zusätzliche Frage vor der Bestätigungsfrage desselben Klicks (Antwort egal)
         self.ohne_knopf: dict[str, set[date]] = {}  # Benutzer -> Tage ohne „Bestellen“/„Stornieren“ (z. B. nach Fristende)
+        self.gesperrt: set[date] = set()  # Montage ganz gesperrter Wochen (z. B. Ferien): alle Zellen „tddisabled“, kein Knopf
         self.aenderung_je: dict[str, set[str]] = {}  # Benutzer -> Änderungen nur auf dessen Wochenseite
 
 
@@ -127,15 +128,16 @@ class Anfrage(BaseHTTPRequestHandler):
             hinweis = self.portal.hinweise.get(benutzer)
             rahmen_hinweis = self.portal.rahmen_hinweise.get(benutzer)
             ohne_knopf = set(self.portal.ohne_knopf.get(benutzer, ()))
+            gesperrt = start in self.portal.gesperrt
             aenderung = set(self.portal.aenderung) | self.portal.aenderung_je.get(benutzer, set())
         zellen = ""
         for i in range(0 if "ohne_zellen" in aenderung else 5):
             tag = start + timedelta(days=i)
             gewaehlt = tag in bestellt
-            zellen += (f'<td id="td{tag:%Y%m%d}_{i + 1}" class="speiseplan-menue{" tdSelected" if gewaehlt else ""}">'
+            zellen += (f'<td id="td{tag:%Y%m%d}_{i + 1}" class="speiseplan-menue{" tdSelected" if gewaehlt else ""}{" tddisabled" if gesperrt else ""}">'
                        f'<ul><li>Gemüsesuppe {i + 1}<sup class="zusatzstoffe">1</sup></li></ul>'
                        f'<span class="menue-preis">{PREIS // 100},{PREIS % 100:02d} €</span>'
-                       f'<table><tr><td title="{"Aktion" if "ohne_aktionen" in aenderung or tag in ohne_knopf else "Stornieren" if gewaehlt else "Bestellen"}" onclick="klick(this)">●</td></tr></table></td>')
+                       f'<table><tr><td title="{"Aktion" if "ohne_aktionen" in aenderung or gesperrt or tag in ohne_knopf else "Stornieren" if gewaehlt else "Bestellen"}" onclick="klick(this)">●</td></tr></table></td>')
         self._senden(200, f"""<!doctype html><html><body>
             <form method="get" action="/PlanForm.aspx">
               <button id="btnZurueck" name="woche" value="{start - timedelta(days=7)}">Zurück</button>
@@ -589,6 +591,27 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertIsInstance(ergebnis[MO]["woche"], dict)
         self.assertEqual(ergebnis[naechste]["tage"][spaeter]["ergebnis"], "bestaetigt")
         self.assertEqual(self.portal.bestellt["anna-test"], {spaeter})
+
+    def test_ferienwoche_dazwischen_sagt_nichts_aus_und_die_woche_danach_zaehlt(self):
+        # Weihnachten: Woche ohne Knöpfe, dann eine ganz gesperrte Woche, erst danach wieder eine normale (Review PR #52, Runde 3)
+        ferien, danach = MO + timedelta(days=7), MO + timedelta(days=14)
+        tag, spaeter = MO + timedelta(days=1), danach + timedelta(days=1)
+        woche = {MO + timedelta(days=i) for i in range(7)}
+        self.heute = MO
+        self.portal.gesperrt = {ferien}
+        self.portal.ohne_knopf["anna-test"] = set(woche)
+        for wochen in ([MO], [MO, ferien]):
+            for wert in self.lesen([ANNA], wochen)["anna"]["wochen"].values():
+                self.assertIsInstance(wert, dict, wert)
+        gesendet = []
+        ergebnis = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {tag: PREIS}, danach: {spaeter: PREIS}}}, "bestellen",
+                                   lambda kind, t: gesendet.append(t), browser_kanal(), start_url=self.start_url)["anna"]["wochen"]
+        self.assertEqual(gesendet, [spaeter])
+        self.assertEqual(ergebnis[MO]["tage"][tag]["grund"], mensamax.WOCHE_OHNE_AKTIONEN)
+        self.assertEqual(ergebnis[danach]["tage"][spaeter]["ergebnis"], "bestaetigt")
+        # Fehlen die Knöpfe auch nach den Ferien, bleibt es eine Seitenänderung.
+        self.portal.ohne_knopf["anna-test"] |= {t + timedelta(days=14) for t in woche}
+        self.assertTrue(seitencheck.ist_seitenfehler(self.lesen([ANNA], [MO])["anna"]["wochen"][MO]))
 
     def test_letzten_aenderbaren_tag_nach_fristende_abbestellen_ist_keine_seitenaenderung(self):
         freitag = MO + timedelta(days=4)
