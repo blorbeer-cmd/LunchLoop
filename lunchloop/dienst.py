@@ -20,7 +20,7 @@ from . import einstellungen, geheim as geheim_modul
 from . import speicher as speicher_modul
 from . import update as update_modul
 from .bestellkern import abruf as abruf_modul
-from .bestellkern import automatik as automatik_modul, buchungen as buchen_modul, mensamax, regeln
+from .bestellkern import automatik as automatik_modul, buchungen as buchen_modul, kinderzeichen, mensamax, regeln
 from .bestellkern import steuerung, vorschau as ansicht
 from .bestellkern.ablauf import (  # noqa: F401 - bisherige Namen des Dienstes
     ANBIETER_GEAENDERT, ERSTES_DATUM, FRIST_NEIN_ANFANG, LETZTES_DATUM, bestaetigte_menues, bestaetigte_preise, bestaetigung_eingabe,
@@ -194,7 +194,7 @@ class Dienst(steuerung.Bestellsteuerung):
     def kind_speichern(self, eingabe) -> tuple[HTTPStatus, dict]:
         """Legt ein Kind mit MensaMax-Konto an oder ändert es. Das Kennwort wird nur geschrieben (leer: unverändert)."""
         if not isinstance(eingabe, dict) or not {"kind", "name", "projekt", "einrichtung", "benutzer"} <= set(eingabe) \
-                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage", "wochentage_an", "wochentage_aus", "neu", "zuordnung", "menue"}:
+                or set(eingabe) - {"kind", "name", "projekt", "einrichtung", "benutzer", "kennwort", "wochentage", "wochentage_an", "wochentage_aus", "neu", "zuordnung", "menue", "farbe", "foto"}:
             return fehler(HTTPStatus.BAD_REQUEST, "Bitte Kürzel, Name, Projekt, Einrichtung und Benutzer angeben.")
         try:
             kind = eingabe["kind"]
@@ -234,6 +234,8 @@ class Dienst(steuerung.Bestellsteuerung):
                 menue = _BLEIBT
                 if "menue" in eingabe:  # None oder leer: das Menü aus den Einstellungen; sonst Name einer Menüzeile
                     menue = None if eingabe["menue"] in (None, "") else einstellungen.menue_pruefen(eingabe["menue"])
+                farbe = kinderzeichen.farbe_pruefen(eingabe["farbe"]) if "farbe" in eingabe else _BLEIBT
+                foto = kinderzeichen.foto_pruefen(eingabe["foto"]) if "foto" in eingabe else _BLEIBT
                 kennwort = eingabe.get("kennwort")
                 if kennwort is not None and (not isinstance(kennwort, str) or len(kennwort) > 200):
                     raise ValueError("Kennwort: höchstens 200 Zeichen.")
@@ -277,7 +279,7 @@ class Dienst(steuerung.Bestellsteuerung):
                         zuruecknehmen()
                         return fehler(HTTPStatus.CONFLICT, f"{problem} Das Konto wurde nicht geändert. Bitte später noch einmal versuchen.")
                 try:
-                    self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage, menue)
+                    self.speicher.kind_speichern(kind, eingabe["name"], konto, wochentage, menue, farbe, foto)
                 except Exception:  # noqa: BLE001 - die Datenbank lehnt ab: die bisherige Zuordnung muss mit ihrem Kennwort bestehen bleiben
                     zuruecknehmen()
                     raise
@@ -356,7 +358,7 @@ class Dienst(steuerung.Bestellsteuerung):
                                "frist_abbestellen_vorbei": self._frist_vorbei(tag, "abbestellen", jetzt, einst),
                                "abgerufen": (eintrag or {}).get("abgerufen").isoformat(timespec="minutes") if eintrag else None})
             guthaben = next((g for g in daten["essen"]["guthaben"] if g["kind"] == kind["id"]), None)
-            kinder.append({"id": kind["id"], "name": kind["name"], "menue": menues.get(kind["id"]), "tage": zeilen,
+            kinder.append({"id": kind["id"], "name": kind["name"], "farbe": kind["farbe"], "foto": kind["foto"], "menue": menues.get(kind["id"]), "tage": zeilen,
                            "konto": buchen_modul.konto_stand(konten, [kind["id"]]),  # Kennzeichen der Zuordnung, kein Zugangsdatum
                            "guthaben_cent": guthaben["betrag_cent"] if guthaben else None,
                            "guthaben_abgerufen": guthaben["abgerufen"].isoformat(timespec="minutes") if guthaben else None})
