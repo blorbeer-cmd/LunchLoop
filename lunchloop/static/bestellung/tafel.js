@@ -108,7 +108,8 @@ function filterKnopf(kinder, tage) {
 }
 
 /* Der Zeitraum: Tage als Zeilen, Kinder als Spalten, bei mehreren Wochen mit einer Zeile je Woche. Ein Tag erscheint, wenn er für mindestens
-   ein Kind sichtbar ist oder einen Planhinweis trägt. Oben im selben Rahmen: blättern, Kinder, Zeitraum, Wochentage, Auswahl und die Knöpfe zum Bestellen. */
+   ein Kind sichtbar ist oder einen Planhinweis trägt. Oben im selben Rahmen: blättern, Kinder, Zeitraum, Wochentage, Auswahl und die Knöpfe zum Bestellen.
+   Ohne Detailtafel (app.detailtafel) bleibt davon nur die Wahl des Zeitraums über der Wochenliste. */
 export function wochenKarte(kinder, montag) {
   zustand.kinder = kinder;
   for (const id of [...zustand.kinderAus]) if (!kinder.some((k) => k.id === id)) zustand.kinderAus.delete(id);  // entfernte Kinder fallen aus der Wahl
@@ -166,7 +167,7 @@ export function wochenKarte(kinder, montag) {
   };
   const koerper = [];
   let woche = null;
-  for (const datum of zeilen) {
+  for (const datum of app.detailtafel ? zeilen : []) {
     const m = montagVon(datum);
     if (mehrere && m !== woche) {
       woche = m;
@@ -191,6 +192,11 @@ export function wochenKarte(kinder, montag) {
   const tageWahl = el("div", {klasse: "chips filter", role: "group", "aria-label": "Wochentage"}, el("span", {klasse: "chips-titel", "aria-hidden": "true"}, "Wochentage"),
     tage.map(([kz, text]) => el("label", {klasse: "chip"}, el("input", {type: "checkbox", checked: !zustand.wochentageAus.has(kz), "data-wochentag": kz,
         onchange: (e) => { if (e.target.checked) zustand.wochentageAus.delete(kz); else zustand.wochentageAus.add(kz); wocheNeuZeichnen(); document.querySelector(`[data-wochentag="${kz}"]`)?.focus(); }}), text)));
+  const tafel = !app.detailtafel ? [] : [el("div", {klasse: "aktionen"}, auswahlLeiste(kinder)),
+    Object.entries(zustand.menueVerfallen).filter(([k]) => k.split("|")[1] >= montag && k.split("|")[1] <= bereichBis(montag))
+      .map(([k, text]) => el("p", {klasse: "meldung schlecht", role: "status", "data-menue-verfallen": k}, text)),
+    zeilen.length ? el("div", {klasse: "tafel-rahmen" + (mehrere ? " lang" : "")}, el("table", {klasse: "tafel"}, el("thead", {}, kopf), el("tbody", {}, koerper)))
+      : el("p", {klasse: "muted tafel-leer"}, zustand.spanne === 1 ? `Keine ${app.tag}e mehr in dieser Woche.` : `Keine ${app.tag}e im Zeitraum (mit diesen Einstellungen).`)];
   return el("section", {klasse: "woche karte" + (zustand.filterOffen ? " filter-offen" : ""), id: "wochenkarte", "aria-label": `${name}, ${datumKurz(montag)} bis ${datumKurz(bis)}`},
     el("div", {klasse: "woche-kopf"},
       el("div", {klasse: "wochenwahl", role: "group", "aria-label": "Angezeigter Zeitraum"},
@@ -200,11 +206,7 @@ export function wochenKarte(kinder, montag) {
       el("button", {klasse: "knopf leise heute-knopf", type: "button", title: "Zur aktuellen Woche", onclick: () => { zeitraumLaedt(); zustand.eigen = null; zustand.von = null; zustand.fensterVon = null; zustand.wochen = fensterWochen(); app.neuLaden(); }}, "Heute"),
       filterKnopf(kinder, tage), kinderWahl),
     el("div", {klasse: "filterzeile"}, spannenWahl, tageWahl),
-    el("div", {klasse: "aktionen"}, auswahlLeiste(kinder)),
-    Object.entries(zustand.menueVerfallen).filter(([k]) => k.split("|")[1] >= montag && k.split("|")[1] <= bereichBis(montag))
-      .map(([k, text]) => el("p", {klasse: "meldung schlecht", role: "status", "data-menue-verfallen": k}, text)),
-    zeilen.length ? el("div", {klasse: "tafel-rahmen" + (mehrere ? " lang" : "")}, el("table", {klasse: "tafel"}, el("thead", {}, kopf), el("tbody", {}, koerper)))
-      : el("p", {klasse: "muted tafel-leer"}, zustand.spanne === 1 ? `Keine ${app.tag}e mehr in dieser Woche.` : `Keine ${app.tag}e im Zeitraum (mit diesen Einstellungen).`));
+    ...tafel);
 }
 
 /* Die Woche aus dem gemerkten Stand neu aufbauen (nach einer Menüwahl): Häkchen, Gerichte, Status und Preise folgen so immer der Wahl. */

@@ -144,3 +144,15 @@ Farbe und Foto je Kind einstellbar (Entscheidung des Nutzers vom 23.12.2026). Am
   Vorgabe weicht Farben aus, die ein anderes Kind gewählt hat.
 - Die acht Farben stehen in `bestellung.css` und ersetzen die vier bisherigen aus den Farbvariablen der App; `--sky` und `--sky-ink` braucht
   die Oberfläche nicht mehr.
+
+## 1.8.0
+
+Rückmeldung des Nutzers vom 23.12.2026: In der Wochenliste fehlten die Wahl des Zeitraums, das Bestellen aller offenen Tage darin und „Heute“. Nur
+Oberfläche und nur mit `detailtafel: false`; die Python-Module und die Ansicht mit Tafel sind unverändert.
+
+- Die Wochenliste hat wieder denselben Kopf wie die Tafel: Pfeile, „Heute“, 1, 2, 4, 8 oder 12 Wochen, eigener Zeitraum, Kinder und Wochentage. Sie zeigt
+  nur die Wochen des Zeitraums, voreingestellt vier.
+- Ohne Haken meint die Leiste die offenen (oder bestellten) Tage des Zeitraums und schlägt sie in der Vorschau vor, mit Haken nur die gewählten Tage.
+- Im Kalender genügt in der Wochenliste ein Tag, um zu seiner Woche zu springen.
+- Tage ausgeblendeter Kinder und Wochentage und außerhalb eines eigenen Zeitraums sind blass und nicht wählbar.
+- Die App springt mit `zustand.von` und `zustand.spanne` zu einer Woche, nicht mehr mit `zustand.fensterVon`.
