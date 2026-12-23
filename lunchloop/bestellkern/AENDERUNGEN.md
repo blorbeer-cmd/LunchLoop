@@ -123,7 +123,8 @@ Ansicht am PC sind unverändert.
 Rückmeldungen des Nutzers vom 23.12.2026 und Fund aus dem Review von homebase PR #73. Nur Oberfläche; die Python-Module sind unverändert.
 
 - Zwölf-Wochen-Übersicht: Über den Quadraten stehen Wochentag und Datum, das heutige Datum ist hervorgehoben (kein zweiter Rahmen am Quadrat mehr).
-  Gewählte Tage haben einen Rahmen und in der Ecke einen Haken (bestellen) oder ein Kreuz (abbestellen), der Stand darunter bleibt sichtbar. Die
+  Gewählte Tage haben einen Rahmen und in der Ecke einen Haken (bestellen) oder ein Kreuz (abbestellen), der Stand darunter bleibt sichtbar; die Legende
+  erklärt beides. Die
   Kreise der Kinder sind kräftig gefüllt, damit sie sich von der angezeigten Woche und vom Stand der Tage abheben.
 - Neue Pflichtangabe `detailtafel` für `einrichten()`. `true` ist die bisherige Ansicht. Mit `false` (nur ohne Menüwahl) entfallen Tafel, Filter und
   Zeitraum: Es bleibt die Liste der nächsten zwölf Wochen mit Guthaben. Der Kopf einer Woche klappt Gerichte, Preise und Hinweise auf, die Leiste gilt
