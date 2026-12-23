@@ -336,8 +336,10 @@ class NurWochenliste(Bestellansicht):
                 seite.evaluate("spanneSetzen(12)")
                 expect(seite.locator("[data-montag]")).to_have_count(12)
                 expect(heute).to_be_hidden()
+                hoehe = seite.evaluate("document.documentElement.scrollHeight")
                 seite.evaluate("scrollTo(0, document.body.scrollHeight)")
                 expect(heute).to_be_visible()
+                self.assertEqual(seite.evaluate("document.documentElement.scrollHeight"), hoehe)  # sein Erscheinen verschiebt nichts
                 self.assertLessEqual(heute.bounding_box()["y"] + heute.bounding_box()["height"], seite.locator(".auswahlleiste").bounding_box()["y"])
                 seite.locator("#aktion-menue").click()
                 expect(heute).to_be_hidden()  # macht dem Menü der Leiste Platz
