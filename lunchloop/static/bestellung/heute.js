@@ -1,6 +1,6 @@
 /* „Heute“ in der Wochenliste (ohne Detailtafel): Der Knopf schwebt über der Leiste und erscheint nur, wenn die aktuelle Woche nicht zu sehen ist. */
 import {ruhig} from "./bewegung.js";
-import {$, el, montagVon, symbol} from "./grund.js";
+import {$, dargestellt, el, montagVon, symbol} from "./grund.js";
 import {aktuellerZeitraum} from "./zeitraum.js";
 import {heuteIso, zustand} from "./zustand.js";
 
@@ -15,7 +15,7 @@ export function heuteKnopf() {
 const FREI = 44;
 export function heutePruefen() {
   const knopf = $("#heute-sprung");
-  if (!knopf || !knopf.closest(".auswahlleiste").checkVisibility()) return;
+  if (!knopf || !dargestellt(knopf.closest(".auswahlleiste"))) return;
   const block = heuteBlock()?.getBoundingClientRect();  // ohne Block: geblättert oder gesprungen, die Woche steht nicht in der Liste
   const unten = Math.min(innerHeight, knopf.closest(".auswahlleiste").getBoundingClientRect().top);
   knopf.hidden = !!block && block.bottom >= FREI && block.top <= unten - FREI;

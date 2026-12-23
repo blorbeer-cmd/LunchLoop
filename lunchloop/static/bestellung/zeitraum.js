@@ -1,7 +1,7 @@
 /* Angezeigter Zeitraum: Woche, 1 bis 12 Wochen und der Kalender für einen eigenen Zeitraum. */
 import {abrufSperreAnwenden} from "./abruf.js";
 import {gleiten, gleitenFortsetzen} from "./bewegung.js";
-import {$, datumKurz, el, isoPlus, kalendertage, kalenderwoche, montagVon, symbol, WOCHENTAGE_ALLE} from "./grund.js";
+import {$, dargestellt, datumKurz, el, isoPlus, kalendertage, kalenderwoche, montagVon, symbol, WOCHENTAGE_ALLE} from "./grund.js";
 import {sammelnSperren} from "./leiste.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -144,7 +144,7 @@ export function kalenderOeffnen() {
     fenster.close();
     await app.neuLaden();
     const feld = document.getElementById("eigener-zeitraum");
-    (feld?.checkVisibility() ? feld : document.getElementById("filter-umschalten"))?.focus();
+    (dargestellt(feld) ? feld : document.getElementById("filter-umschalten"))?.focus();
   };
   fenster.onkeydown = (e) => {  // Pfeiltasten bewegen sich durch die Tage
     const tag = e.target.closest && e.target.closest("[data-kal]");

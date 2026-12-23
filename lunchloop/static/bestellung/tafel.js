@@ -3,7 +3,7 @@ import {zeilenUnbekannt} from "./ansicht.js";
 import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
 import {ruhig} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
-import {$, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
+import {$, dargestellt, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
 import {kinderzeichen} from "./kinderzeichen.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
@@ -99,7 +99,7 @@ export function filterSetzen(offen, fokus = false) {
   if (!knopf) return;
   knopf.setAttribute("aria-expanded", String(offen));
   $("#wochenkarte").classList.toggle("filter-offen", offen);
-  if (offen && !ruhig() && knopf.checkVisibility()) document.querySelector(".filterfeld").animate([{opacity: 0, translate: "0 -8px"}, {}], {duration: 160, easing: "ease-out"});
+  if (offen && !ruhig() && dargestellt(knopf)) document.querySelector(".filterfeld").animate([{opacity: 0, translate: "0 -8px"}, {}], {duration: 160, easing: "ease-out"});
   if (fokus) knopf.focus();
 }
 const imFilter = (ziel) => !!ziel?.closest?.(".filterfeld, #filter-umschalten, dialog");  // der Kalender gehört dazu

@@ -376,7 +376,7 @@
     /* aufgeklappt über dem Inhalt, auch über der Aktionsleiste */
     .filterfeld { position: absolute; z-index: 7; inset: calc(100% + var(--space-1)) 0 auto; display: grid; gap: var(--space-3); padding: var(--space-3); background: var(--sheet); border: 1px solid var(--field-edge); border-radius: var(--radius-m); box-shadow: 0 8px 28px var(--schatten); }
     .woche:not(.filter-offen) .filterfeld { display: none; }
-    .filter-offen ~ .ueberblick { min-height: 28rem; }  /* auch bei einer einzigen Woche lässt sich das ganze Filterfeld über die Leisten scrollen */
+    .filter-offen ~ .ueberblick { min-height: 28rem; align-content: start; }  /* auch bei einer einzigen Woche lässt sich das ganze Filterfeld über die Leisten scrollen */
     .filterzeile { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-2); }
     .filterfeld > .filter { margin: 0; }
     .chips.filter { gap: var(--space-1); }
