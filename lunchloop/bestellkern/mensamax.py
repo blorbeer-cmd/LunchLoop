@@ -699,11 +699,11 @@ class Portal:
         lesen() über alle Wochen des Kindes (_ohne_aktionen_melden)."""
         return self._schnappschuss(start)[1]
 
-    def _aktionen_in_nachbarwoche(self, start: date, gelesen: dict[date, bool | None] | None = None) -> bool:
-        """Bietet eine Woche danach oder davor (nie eine vergangene) „Bestellen“ oder „Stornieren“ an? Dann ist der Aufbau der Seite bekannt
-        und nur die Woche `start` nicht änderbar. Sagt eine Woche nichts aus (Ferien, ganz gesperrt), zählt die nächste in derselben
-        Richtung, höchstens NACHSEHEN_WOCHEN voraus; eine Woche ohne Knöpfe oder eine nicht lesbare beendet die Richtung. Liest nur.
-        gelesen: aktionen_sichtbar schon gelesener Wochen (Montag -> Wert, nicht lesbar: False); hier gelesene kommen hinzu."""
+    def _aktionen_in_nachbarwoche(self, start: date, gelesen: dict[date, bool | str | None] | None = None, abbruch=None) -> bool | None:
+        """Bietet eine Woche danach oder davor (nie eine vergangene) „Bestellen“ oder „Stornieren“ an? Dann ist der Aufbau der Seite bekannt,
+        und nur einzelne Wochen sind nicht änderbar. Gesucht wird in jeder Richtung Woche für Woche, höchstens NACHSEHEN_WOCHEN voraus; eine
+        nicht lesbare Woche beendet die Richtung. Liest nur. None: abgebrochen (abbruch() wird vor jeder Woche gefragt), nichts entschieden.
+        gelesen: aktionen_sichtbar schon gelesener Wochen (Montag -> Wert, nicht lesbar: Text); hier gelesene kommen hinzu."""
         gelesen = {} if gelesen is None else gelesen
         erste = montag(berliner_datum())
         letzte = erste + timedelta(weeks=NACHSEHEN_WOCHEN)
@@ -711,13 +711,15 @@ class Portal:
             woche = montag(start) + schritt
             while erste <= woche <= letzte:
                 if woche not in gelesen:
+                    if abbruch and abbruch():
+                        return None
                     try:
                         gelesen[woche] = self._schnappschuss(woche)[1]["aktionen_sichtbar"]
                     except Exception:  # noqa: BLE001 - z. B. Woche im Portal nicht verfügbar
-                        gelesen[woche] = False
-                if gelesen[woche]:
+                        gelesen[woche] = "nicht lesbar"
+                if gelesen[woche] is True:
                     return True
-                if gelesen[woche] is False:
+                if isinstance(gelesen[woche], str):
                     break
                 woche += schritt
         return False
@@ -1276,17 +1278,21 @@ def menue_von(menue: str | dict[str, str], kind: str) -> str:
 WOCHE_OHNE_AKTIONEN = "MensaMax bietet in dieser Woche keine Änderung an (weder „Bestellen“ noch „Stornieren“) – nichts gesendet."
 
 
-def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Portal) -> None:
+def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Portal, abbruch=None) -> None:
     """Wochen eines Kindes, in denen „Bestellen“ und „Stornieren“ fehlen, sind eine Seitenänderung (Pause der Automatik vor dem ersten
     Klick), außer eine andere Woche bietet sie an: Dann ist der Aufbau bekannt und nur diese Woche nicht änderbar. Belegt keine Woche des
-    Abrufs das (z. B. weil nur eine gelesen wird), wird in den Nachbarwochen nachgesehen.
+    Abrufs das (z. B. weil nur eine gelesen wird), wird in den Nachbarwochen nachgesehen. Wird dabei abgebrochen, bleibt es offen: keine
+    neue Pause, aber eine bestehende wegen fehlender Aktionen endet auch nicht (abruf.py). Vor einem Klick prüft buchen_woche ohnehin selbst.
     Belegt wird nur mit Wochen desselben Kindes, weil sich die Seite eines anderen Kontos unterscheiden kann."""
     if any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in wochen_ergebnis.values()):
         return
     ohne = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict) and wert.get("aktionen_sichtbar") is False]
-    gelesen = {montag(w): wert.get("aktionen_sichtbar") if isinstance(wert, dict) else False for w, wert in wochen_ergebnis.items()}
+    gelesen = {montag(w): wert.get("aktionen_sichtbar") if isinstance(wert, dict) else "nicht lesbar" for w, wert in wochen_ergebnis.items()}
     for start in ohne:
-        if sitzung._aktionen_in_nachbarwoche(start, gelesen):
+        belegt = sitzung._aktionen_in_nachbarwoche(start, gelesen, abbruch)
+        if belegt is None:
+            return
+        if belegt:
             wochen_ergebnis[start]["aktionen_sichtbar"] = True  # für dieses Konto belegt: hebt auch eine bestehende Pause auf (abruf.py)
             return
     for start in ohne:
@@ -1299,7 +1305,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
 
     Ein Fehler betrifft nur das Kind bzw. die Woche, in der er auftritt.
     fortschritt(kind_nr, kinder, woche_nr, wochen) wird vor jeder gelesenen Woche gerufen (Anzeige "Woche 3 von 6").
-    abbruch() -> bool wird vor jedem Kind und jeder Woche gefragt; bei True endet das Lesen. Nicht gelesene Wochen
+    abbruch() -> bool wird vor jedem Kind und jeder Woche gefragt, auch beim Nachsehen in Nachbarwochen; bei True endet das Lesen. Nicht gelesene Wochen
     fehlen dann im Ergebnis (sie gelten nicht als Fehler und überschreiben keinen früheren Stand).
     """
     from playwright.sync_api import Error as BrowserFehler, sync_playwright
@@ -1347,7 +1353,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                             wochen_ergebnis[w] = sitzung.woche_lesen(w)
                         except (MensaMaxFehler, BrowserFehler) as fehler:
                             wochen_ergebnis[w] = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
-                    _ohne_aktionen_melden(wochen_ergebnis, sitzung)
+                    _ohne_aktionen_melden(wochen_ergebnis, sitzung, abbruch)
                 finally:
                     _schliessen(kontext)
         finally:
