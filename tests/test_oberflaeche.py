@@ -1953,7 +1953,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("pc")
         self.assertEqual(seite.locator(".block-kopfzeile button.wochenwahl").count(), 0)  # kein zweites Symbol je Kind im Kopf
-        zeile = seite.locator('.wochenblock:has([data-montag="2026-12-07"]) .quadrate').first
+        zeile = seite.locator('.wochenblock:has([data-montag="2026-12-07"]) .quadrate:has(> button.wochenwahl)').first  # über den Kindern steht die Zeile mit dem Datum
         buchstabe = zeile.locator("> button.wochenwahl")
         self.assertEqual(buchstabe.get_attribute("data-kind"), "anna")
         self.assertEqual(seite.locator(".wochenblock").first.locator(".quadrate > button.wochenwahl").count(), 2)  # ein Buchstabe je Kind

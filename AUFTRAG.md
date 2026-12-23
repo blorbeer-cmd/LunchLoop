@@ -1,4 +1,12 @@
-# Aktueller Auftrag: Essen-Ansicht am Handy kompakter
+# Aktueller Auftrag: Datum in der Übersicht, Wochenliste mit Details für homebase
+
+**23.12.2026** · Rückmeldungen des Nutzers vom Handy: „Heute“, die Auswahl und die Farbe der Kinder sind in der Zwölf-Wochen-Übersicht schwer zu
+unterscheiden. Über den Quadraten stehen deshalb Wochentag und Datum mit hervorgehobenem Heute. homebase soll statt der Detailtafel nur noch die Wochenliste
+zeigen, mit Gerichten, Preisen und Hinweisen zum Aufklappen; LunchLoop behält die Tafel für die Menüwahl. Dazu ein Fund aus dem Review von homebase PR #73:
+Der Hinweis auf einen fertigen Auftrag bleibt beim Scrollen sichtbar. Kern 1.6.0, homebase übernimmt ihn danach. Nur Oberfläche, Simulator und erfundene
+Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Essen-Ansicht am Handy kompakter, erledigt (PR #49)
 
 **23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren der neuen Ansicht in homebase am Handy: Filter und Zeitraum zusammenklappen, die Aktionsleiste
 viel kleiner und schwebend, die Kästchen moderner, übersichtlicher und kompakter. Umsetzung in der gemeinsamen Bestelloberfläche (Kern 1.5.0), homebase
