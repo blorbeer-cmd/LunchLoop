@@ -84,7 +84,8 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     Stand bleibt auch dann sichtbar. Ist die Frist vorbei, stehen Schloss und „Frist vorbei“ im Feld. Gericht und Preis werden nie gekürzt, bei
     verschiedenen Gerichten steht je Kind eine Zeile. Jedes Feld
     trägt das Kürzel seines Kinds in der Ecke, weil der Kopf mit den Namen beim Scrollen verschwindet. Namen und die Wahl im zugeklappten Filter brechen um,
-    statt gekürzt zu werden. Ab vier Kindern (bis 360 px schon bei drei) steht das Datum über den Feldern. Die Aktionsleiste schwebt über der Navigation,
+    statt gekürzt zu werden. Ab vier Kindern (bis 360 px schon bei drei) steht das Datum über den Feldern. Der Menü-Knopf
+    unter dem Feld (44 px) nennt „Menü“ und das Kürzel. Die Aktionsleiste schwebt über der Navigation,
     normalerweise in einer Zeile. Passen die Zahlen aller Kinder nicht neben die Knöpfe, bekommen sie eine eigene Zeile darüber. Die Kinder stehen darin mit
     ihrem Anfangsbuchstaben, bei gleichem Anfang mit so vielen Buchstaben wie nötig („Ann“, „Ant“, bei Doppelnamen „AL“, „AM“). Das Aktionsmenü öffnet nach oben.
   - **Nächste 12 Wochen** (unter der Woche, auch am Handy): je Woche ein Block mit je Kind einer Zeile aus fünf Quadraten (Samstag oder Sonntag kommen

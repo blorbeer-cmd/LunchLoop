@@ -620,6 +620,7 @@ class HandyKompakt(Bestellansicht):
 
     def test_jede_beruehrungsflaeche_misst_mindestens_44_px(self):
         """Gemessen wird, was ein Finger trifft (auch vergrößerte Flächen und Beschriftungen). Der Wochenbuchstabe der Übersicht ist schmaler (DESIGN.md)."""
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}  # mit Menü-Knopf in jedem Feld
         self.kinder_anlegen()
         rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG + rahmen.timedelta(days=7)])
         zu_klein = """() => {
@@ -642,6 +643,8 @@ class HandyKompakt(Bestellansicht):
                 self.zur_woche(seite, "2026-12-14")
                 seite.locator("#auswahlliste").wait_for()
                 self.assertGreater(seite.locator("#inhalt .gruppenkasten").count(), 5)
+                self.assertGreater(seite.locator(".menue-chip").count(), 5)
+                self.assertIn("Menü", seite.locator(".menue-name").first.evaluate("(e) => getComputedStyle(e, '::before').content"))  # das Kürzel ist erklärt
                 self.assertEqual(seite.evaluate(zu_klein), [])
                 seite.locator("#filter-umschalten").click()
                 self.assertEqual(seite.evaluate(zu_klein), [])
