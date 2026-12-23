@@ -215,6 +215,7 @@ class Oberflaeche(unittest.TestCase):
                 self.assertEqual(probe.locator("img").evaluate(mitte)[2:], ["rot", "rot"])
                 self.kein_seitwaerts_scrollen(seite)
                 self.assertTrue(seite.locator("#fenster form").evaluate("(f) => [...f.children].every((e) => e.getBoundingClientRect().right <= f.getBoundingClientRect().right)"))
+                self.assertTrue(seite.locator("#fenster").evaluate("(f) => f.scrollWidth <= f.clientWidth"))  # das Fenster selbst lässt sich nicht verschieben
                 seite.get_by_role("button", name="Speichern").click()
                 expect(seite.locator("#fenster")).to_be_hidden()
                 kind = self.dienst.kinder_json()[1]
