@@ -30,6 +30,12 @@ def filter_aufklappen(seite):
         knopf.click()
 
 
+def browserlauf_abwarten(dienst):
+    """Ein Abruf oder Auftrag, den der Test zuletzt gestartet hat, schreibt sonst noch in den Ordner, während er gelöscht wird."""
+    if dienst.browser_sperre.acquire(timeout=10):
+        dienst.browser_sperre.release()
+
+
 @unittest.skipIf(sync_playwright is None, "Playwright fehlt")
 class Oberflaeche(unittest.TestCase):
     @classmethod
@@ -51,6 +57,7 @@ class Oberflaeche(unittest.TestCase):
         patcher = patch.object(mensamax, "lesen", self.anbieter.lesen)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.addCleanup(browserlauf_abwarten, self.dienst)  # nach dem Server, vor dem Simulator und dem Ordner
         self.http, self.app, _ = server.starten(self.dienst)
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)

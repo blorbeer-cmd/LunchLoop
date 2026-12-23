@@ -5,6 +5,13 @@ wie vorher mit Kalender, Wochenzahl, Pfeilen, „Heute“ und Filtern, nur ohne 
 Zeitraums. „Heute“ schwebt und erscheint nur, wenn die aktuelle Woche nicht zu sehen ist. Am Handy legt sich das Filterfeld über den Inhalt,
 auch in LunchLoop. homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
 
+## Früherer Auftrag: Kein Fehlalarm der Seitenprüfung in der Weihnachtswoche, erledigt (PR #52)
+
+**23.12.2026** · homebase meldete „MensaMax hat seine Seite geändert“ und sperrte Bestellen, Abbestellen und Automatik für alle Wochen, vermutlich nur weil
+die Weihnachtswoche keine Knöpfe mehr zeigt. Vergangene Tage zählen nicht mehr mit, eine einzelne Woche ohne Knöpfe sperrt nicht mehr alles, und die Meldung
+nennt die Woche. Bei einer echten Seitenänderung bleibt der Stopp. Gemeinsamer Kern (1.7.1), homebase übernimmt ihn danach. Nur Simulator und erfundene
+Daten, kein Merge durch Claude.
+
 ## Früherer Auftrag: Farbe und Foto je Kind einstellbar, erledigt (PR #51)
 
 **23.12.2026** · Der Nutzer möchte die Kinder leichter unterscheiden und je Kind eine Farbe und ein Foto einstellen, in LunchLoop und in homebase. In
