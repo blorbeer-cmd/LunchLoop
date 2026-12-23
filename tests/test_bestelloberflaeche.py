@@ -800,26 +800,31 @@ class HandyKompakt(Bestellansicht):
         expect(seite.locator('[data-gerichte="2026-12-08"]')).to_be_hidden()
 
     def test_heute_und_auswahl_bleiben_zusammen_erkennbar(self):
-        # Rückmeldung des Nutzers vom 23.12.2026: Beide waren Rahmen und lagen übereinander. Jetzt füllt die Auswahl das Quadrat, der Rahmen heißt nur „heute“.
+        # Rückmeldungen des Nutzers vom 23.12.2026: Beide waren Rahmen und lagen übereinander; eine Füllung verdeckte den Stand darunter.
         heute = rahmen.JETZT.date().isoformat()
         self.anbieter.bestellt.add(("anna", MONTAG))
         self.kinder_anlegen()
         seite = self.seite("handy")
-        aussehen = """(q) => [getComputedStyle(q).backgroundColor, getComputedStyle(q, '::after').borderTopWidth, q.querySelector('path')?.getAttribute('d') || '']"""
-        quadrat = lambda kind, datum: seite.locator(f'[data-quadrat="{kind}|{datum}"]')  # noqa: E731
-        quadrat("anna", heute).click()
-        quadrat("anna", "2026-12-04").click()
-        quadrat("anna", "2026-12-07").click()
-        expect(quadrat("anna", heute)).to_have_attribute("aria-current", "date")
-        expect(quadrat("anna", "2026-12-04")).not_to_have_attribute("aria-current", "date")
+        aussehen = """(q) => ({flaeche: getComputedStyle(q).backgroundColor, rahmen: getComputedStyle(q).boxShadow, strich: getComputedStyle(q, '::after').height,
+          marke: q.querySelector('.wahl-marke path')?.getAttribute('d') || '', inhalt: q.textContent + [...q.querySelectorAll(':scope > .symbol path')].map((p) => p.getAttribute('d'))})"""
+        quadrat = lambda datum: seite.locator(f'[data-quadrat="anna|{datum}"]')  # noqa: E731
+        tage = {"heute": heute, "offen": "2026-12-04", "bestellt": "2026-12-07", "unbekannt": "2026-12-15"}
+        vorher = {name: quadrat(datum).evaluate(aussehen) for name, datum in tage.items()}
+        for datum in tage.values():
+            quadrat(datum).click()
         seite.evaluate("Promise.all(document.getAnimations().map((a) => a.finished))")
-        heute_an, heute_aus = quadrat("anna", heute).evaluate(aussehen), quadrat("ben", heute).evaluate(aussehen)
-        gewaehlt, abbestellen = quadrat("anna", "2026-12-04").evaluate(aussehen), quadrat("anna", "2026-12-07").evaluate(aussehen)
-        self.assertEqual((heute_an[1], heute_aus[1]), ("2px", "2px"))
-        self.assertNotEqual(heute_an[0], heute_aus[0])
-        self.assertEqual((heute_an[0], heute_an[2]), (gewaehlt[0], gewaehlt[2]))
-        self.assertNotIn(gewaehlt[2], ("", abbestellen[2]))  # Haken zum Bestellen, Kreuz zum Abbestellen
-        self.assertNotEqual(gewaehlt[0], abbestellen[0])
+        nachher = {name: quadrat(datum).evaluate(aussehen) for name, datum in tage.items()}
+        for name in tage:
+            with self.subTest(tag=name):
+                for teil in ("flaeche", "strich", "inhalt"):  # der Stand darunter und „heute“ bleiben
+                    self.assertEqual(nachher[name][teil], vorher[name][teil], teil)
+                self.assertNotEqual(nachher[name]["rahmen"], vorher[name]["rahmen"])
+                self.assertEqual(vorher[name]["marke"], "")
+        self.assertEqual((nachher["heute"]["strich"], nachher["bestellt"]["inhalt"]), ("3px", "K"))
+        self.assertNotIn(nachher["offen"]["marke"], ("", nachher["bestellt"]["marke"]))  # Haken zum Bestellen, Kreuz zum Abbestellen
+        self.assertNotEqual(nachher["unbekannt"]["inhalt"], "")
+        expect(quadrat(heute)).to_have_attribute("aria-current", "date")
+        expect(quadrat("2026-12-04")).not_to_have_attribute("aria-current", "date")
         expect(seite.locator(".legende")).to_contain_text("Zum Bestellen gewählt")
         expect(seite.locator(".legende")).to_contain_text("Heute")
 

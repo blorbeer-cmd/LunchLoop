@@ -90,7 +90,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     ihrem Anfangsbuchstaben, bei gleichem Anfang mit so vielen Buchstaben wie nötig („Ann“, „Ant“, bei Doppelnamen „AL“, „AM“). Das Aktionsmenü öffnet nach oben.
   - **Nächste 12 Wochen** (unter der Woche, auch am Handy): je Woche ein Block mit je Kind einer Zeile aus fünf Quadraten (Samstag oder Sonntag kommen
     nur in Wochen dazu, in denen ein Kind dann Betreuung oder ein bestelltes Essen hat; reicht der Platz nicht, stehen sie rechts in einer zweiten Reihe; Bestellt, Nicht bestellt,
-    Stand unbekannt, Kein Kita-Tag; Tooltip nennt Kind, Tag, Status und Menü; gewählte Tage sind gefüllt, mit Haken zum Bestellen und Kreuz zum Abbestellen, einen Rahmen außen hat nur der heutige Tag). Bestellte Tage zeigen das Kürzel des Menüs
+    Stand unbekannt, Kein Kita-Tag; Tooltip nennt Kind, Tag, Status und Menü; gewählte Tage haben einen Rahmen und in der Ecke einen Haken zum Bestellen oder ein Kreuz zum Abbestellen, der Stand darunter bleibt sichtbar; der heutige Tag hat einen Strich unten). Bestellte Tage zeigen das Kürzel des Menüs
     (K Tagesessen Kita, Kr Krippe, V Vegetarische Alternative, Al Allergikeressen, G Glutenfreies Menü; ein anderes Menü zeigt seine ersten zwei Buchstaben),
     die Legende nennt je vorkommendem Menü Kürzel und Namen. Ein Klick auf den Kopf eines Blocks (KW und Datum) springt zu dieser Woche; alle Wochen des angezeigten Zeitraums sind
     hervorgehoben. Die Quadrate sind Knöpfe: Ein Klick wählt den Tag dieses Kindes an oder ab (nur wo es eine Aktion gibt, wie beim Kästchen in der Tafel; sonst
