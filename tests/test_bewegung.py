@@ -75,6 +75,7 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         seite = self.oeffnen("handy", ruhig=True)
         seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click()
         seite.locator('[data-quadrat^="anna|2026-12"].gewaehlt').first.click()
+        test_oberflaeche.filter_aufklappen(seite)
         seite.get_by_role("radio", name="4 Wochen", exact=True).check()
         expect(seite.locator("tr.wochenzeile")).to_have_count(4)
         self.assertEqual(seite.evaluate("window.bewegungen"), [])
@@ -134,6 +135,20 @@ class Bewegung(test_oberflaeche.Oberflaeche):
                   return document.getAnimations().filter((a) => !(a instanceof CSSTransition) && a.effect.target.dataset.quadrat).map((a) => a.effect.getComputedTiming().endTime); }""")
                 self.assertGreater(len(enden), 0)
                 self.assertLessEqual(max(enden), 500.5)
+                self.fertig(seite)
+
+    def test_welle_bewegt_am_handy_die_sichtbare_flaeche_der_felder(self):
+        for ansicht, klasse in (("handy", "status"), ("pc", "zelle")):
+            with self.subTest(ansicht=ansicht):
+                seite = self.oeffnen(ansicht)
+                felder = seite.evaluate("""() => { const vorher = getComputedStyle(document.querySelector('[data-zeile="anna|2026-12-11"] .status')).backgroundColor;
+                  document.querySelector('[aria-label="Alle angezeigten Tage wählen"]').click();
+                  return document.getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => a.effect.target).filter((e) => e.closest(".tafel")).map((e) => {
+                    return [e.classList[0], getComputedStyle(e).backgroundColor === vorher]; }); }""")
+                self.assertGreater(len(felder), 5)
+                self.assertEqual({k for k, _ in felder}, {klasse})
+                if ansicht == "handy":
+                    self.assertTrue(felder[-1][1])  # der letzte Tag ist noch ungefüllt, während die Welle läuft
                 self.fertig(seite)
 
     def test_menue_ist_beim_schliessen_sofort_zu(self):
@@ -212,6 +227,7 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         # Review homebase PR #71: Ohne requestClose() blieb das Fenster nach dem Wegziehen offen und verschoben, Kreuz und „Abbrechen“ taten nichts.
         seite = self.oeffnen("handy")
         seite.evaluate("() => { delete HTMLDialogElement.prototype.requestClose; }")
+        test_oberflaeche.filter_aufklappen(seite)
         seite.locator("#eigener-zeitraum").click()
         self.ziehen(seite, 200, "#kalender")
         expect(seite.locator("#kalender")).to_be_hidden()

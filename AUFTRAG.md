@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Fenster in älteren Browsern schließen
+# Aktueller Auftrag: Essen-Ansicht am Handy kompakter
+
+**23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren der neuen Ansicht in homebase am Handy: Filter und Zeitraum zusammenklappen, die Aktionsleiste
+viel kleiner und schwebend, die Kästchen moderner, übersichtlicher und kompakter. Umsetzung in der gemeinsamen Bestelloberfläche (Kern 1.5.0), homebase
+übernimmt sie danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Fenster in älteren Browsern schließen, erledigt (PR #48)
 
 **22.12.2026** · Fund aus dem Review von homebase PR #71: In Browsern ohne `requestClose()` blieben Vorschau, Kalender und Rückfrage nach dem Wegziehen
 offen und verschoben stehen, und Kreuz und „Abbrechen“ der Vorschau taten nichts. Kleiner eigener PR (Kern 1.4.3), homebase übernimmt ihn in PR #71. Nur
