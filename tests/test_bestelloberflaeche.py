@@ -798,3 +798,40 @@ class HandyKompakt(Bestellansicht):
         expect(seite.locator('[data-gerichte="2026-12-07"]')).to_be_visible()
         expect(seite.locator('[data-gerichte="2026-12-07"]')).to_have_text(re.compile(r"^A: Nudeln · 3,80 €\s+B: Reis · 3,80 €$"))
         expect(seite.locator('[data-gerichte="2026-12-08"]')).to_be_hidden()
+
+    def test_heute_und_auswahl_bleiben_zusammen_erkennbar(self):
+        # Rückmeldung des Nutzers vom 23.12.2026: Beide waren Rahmen und lagen übereinander. Jetzt füllt die Auswahl das Quadrat, der Rahmen heißt nur „heute“.
+        heute = rahmen.JETZT.date().isoformat()
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        aussehen = """(q) => [getComputedStyle(q).backgroundColor, getComputedStyle(q, '::after').borderTopWidth, q.querySelector('path')?.getAttribute('d') || '']"""
+        quadrat = lambda kind, datum: seite.locator(f'[data-quadrat="{kind}|{datum}"]')  # noqa: E731
+        quadrat("anna", heute).click()
+        quadrat("anna", "2026-12-04").click()
+        quadrat("anna", "2026-12-07").click()
+        expect(quadrat("anna", heute)).to_have_attribute("aria-current", "date")
+        expect(quadrat("anna", "2026-12-04")).not_to_have_attribute("aria-current", "date")
+        seite.evaluate("Promise.all(document.getAnimations().map((a) => a.finished))")
+        heute_an, heute_aus = quadrat("anna", heute).evaluate(aussehen), quadrat("ben", heute).evaluate(aussehen)
+        gewaehlt, abbestellen = quadrat("anna", "2026-12-04").evaluate(aussehen), quadrat("anna", "2026-12-07").evaluate(aussehen)
+        self.assertEqual((heute_an[1], heute_aus[1]), ("2px", "2px"))
+        self.assertNotEqual(heute_an[0], heute_aus[0])
+        self.assertEqual((heute_an[0], heute_an[2]), (gewaehlt[0], gewaehlt[2]))
+        self.assertNotIn(gewaehlt[2], ("", abbestellen[2]))  # Haken zum Bestellen, Kreuz zum Abbestellen
+        self.assertNotEqual(gewaehlt[0], abbestellen[0])
+        expect(seite.locator(".legende")).to_contain_text("Zum Bestellen gewählt")
+        expect(seite.locator(".legende")).to_contain_text("Heute")
+
+    def test_hinweis_auf_fertigen_auftrag_bleibt_beim_scrollen_sichtbar(self):
+        # Review homebase PR #73: Die Leiste bestellt von jeder Stelle der Seite, der Hinweis stand aber nur ganz oben.
+        self.kinder_anlegen()
+        for breite in ("handy", "pc"):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                seite.evaluate("""async () => { const m = await import('/bestellung/ergebnis.js'); scrollTo(0, 400); m.ergebnisAnzeigen({marke: -1, id: 'x'}, () => {}); }""")
+                hinweis = seite.locator("#ergebnis-hinweis")
+                expect(hinweis).to_be_visible()
+                self.assertGreater(seite.evaluate("scrollY"), 100)
+                self.assertTrue(hinweis.get_by_role("button", name="Ansehen").evaluate(
+                    "(e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }"))

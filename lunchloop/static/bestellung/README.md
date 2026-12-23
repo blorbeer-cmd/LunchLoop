@@ -79,5 +79,6 @@ Farben für hell und dunkel, Schriftgrößen, Abstände und Maße kommen aus der
 - Zustände: `--mint`, `--pine`, `--apricot`, `--alert`, `--rose`, `--berry`, `--stone`, `--stone-ink`, `--sky`, `--sky-ink`, `--sq-rand`
 - Schrift und Maße: `--text-s`, `--text-m`, `--text-l`, `--text-xl`, `--space-1` bis `--space-5`, `--radius-s`, `--radius-m`, `--touch`, `--knopf`
 - Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schwebt die Aktionsleiste
+- `#ergebnis-hinweis` (Hinweis auf einen fertigen Auftrag, direkt nach `#banner`): Die App gestaltet ihn und hält ihn beim Scrollen sichtbar (`position: sticky`).
 
 Die Schriftart erbt die Oberfläche von der App.

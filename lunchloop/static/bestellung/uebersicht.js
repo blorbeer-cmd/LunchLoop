@@ -99,9 +99,12 @@ export function quadratSetzen(knoten, kind, t, datum) {
     knoten.setAttribute("aria-disabled", waehlbarJetzt ? "false" : "true");
     knoten.tabIndex = waehlbarJetzt ? 0 : -1;  // nicht wählbare Quadrate verlängern die Tastaturnavigation nicht
     knoten.setAttribute("aria-pressed", zustand.auswahl.has(kind.id + "|" + datum) ? "true" : "false");
+    if (datum === heuteIso()) knoten.setAttribute("aria-current", "date"); else knoten.removeAttribute("aria-current");
     knoten.setAttribute("aria-label", knoten.title + (waehlbarJetzt ? "" : " (nicht wählbar)"));
   }
-  knoten.replaceChildren(...(status === "bestellt" ? [menue ? el("span", {klasse: "menue-kuerzel"}, menueKuerzel(menue)) : symbol("haken")] : status === "unbekannt" ? [symbol("frage")] : status === "nicht_bestellbar" ? [symbol("schloss")] : status === "kein" ? [symbol("strich")] : []));
+  // Gewählt: Das Quadrat ist gefüllt und zeigt, was damit geschieht (Haken = bestellen, Kreuz = abbestellen); der Rahmen gehört nur zu „heute“.
+  const gewaehlt = zustand.auswahl.has(kind.id + "|" + datum) && {nicht_bestellt: "haken", bestellt: "schliessen"}[status];
+  knoten.replaceChildren(...(gewaehlt ? [symbol(gewaehlt)] : status === "bestellt" ? [menue ? el("span", {klasse: "menue-kuerzel"}, menueKuerzel(menue)) : symbol("haken")] : status === "unbekannt" ? [symbol("frage")] : status === "nicht_bestellbar" ? [symbol("schloss")] : status === "kein" ? [symbol("strich")] : []));
 }
 
 /* Die Menüs, die in der Übersicht als bestellt vorkommen (für die Legende), in fester Reihenfolge: genau die Quadrate, die die Wochenblöcke zeichnen
@@ -149,7 +152,9 @@ export function uebersichtLeiste(u, aktiv) {
     ...menues.map((name) => el("span", {klasse: "legenden-punkt", "data-menue-legende": name}, legendenQuadrat({id: "", name: "", menue: name}, {status: "bestellt", gewaehlt: true, bestellt_menue: name}), "Bestellt: " + name)),
     ...(menues.length ? [] : [el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, {status: "bestellt", gewaehlt: true}), "Bestellt")]),
     ...[["nicht_bestellt", "Nicht bestellt"], ["unbekannt", "Stand unbekannt"], ...(u.kinder.some((k) => k.tage.some((t) => t.status === "nicht_bestellbar")) ? [["nicht_bestellbar", "Noch nicht bestellbar"]] : []), ["kein", `Kein ${app.tag}`]].map(([status, text]) =>
-      el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, status === "kein" ? null : {status, gewaehlt: true}), text))];
+      el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, status === "kein" ? null : {status, gewaehlt: true}), text)),
+    ...[["gewaehlt", "Zum Bestellen gewählt"], ["heute", "Heute"]].map(([klasse, text]) =>
+      el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq " + klasse, "aria-hidden": "true"}, klasse === "gewaehlt" ? symbol("haken") : null), text))];
   return el("section", {klasse: "ueberblick", "aria-labelledby": "ueberblick-titel"},
     el("div", {klasse: "ueberblick-kopf"}, el("h2", {id: "ueberblick-titel"}, `Nächste ${u.wochen} Wochen`),
       el("button", {klasse: "knopf", type: "button", id: "abrufen-alle", title: `MensaMax für alle ${u.wochen} Wochen abrufen (dauert länger)`, onclick: () => abrufen(true)}, `${u.wochen} Wochen abrufen`)),

@@ -56,6 +56,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 400 var(--t
 main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; gap: var(--space-4); }
 .banner { padding: var(--space-3) var(--space-6); background: var(--apricot); color: var(--alert); border-bottom: 1px solid var(--edge); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .banner.fehler { background: var(--rose); color: var(--berry); }
+#ergebnis-hinweis { position: sticky; top: 0; z-index: 2; }  /* bleibt beim Scrollen sichtbar: Bestellen geht am Handy von jeder Stelle der Seite */
 #update-hinweis { padding: var(--space-2) var(--space-6); }
 
 @media (max-width: 899px) {
@@ -73,6 +74,7 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
   .plakette { position: absolute; top: 0; left: calc(50% + 6px); margin: 0; }
   .bestellung { --leiste-unten: var(--tabbar); }  /* so viel verdeckt die Navigation unten (bestellung.css) */
   .spalte { margin-left: 0; padding-bottom: var(--tabbar); }
+  #ergebnis-hinweis { top: calc(var(--knopf) + 2 * var(--space-2) + 1px); }  /* unter der festen Kopfzeile */
   main { padding: var(--space-4); }
   .banner, #update-hinweis { padding-left: var(--space-4); padding-right: var(--space-4); }
 }
