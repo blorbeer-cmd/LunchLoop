@@ -180,11 +180,11 @@ def hinweise_einsetzen(route, hinweise):
 
 
 class NurWochenliste(Bestellansicht):
-    """Ohne Detailtafel (detailtafel: false, für homebase): nur die Zwölf-Wochen-Liste, Gerichte, Preise und Hinweise je Woche zum Aufklappen."""
+    """Ohne Detailtafel (detailtafel: false, für homebase): Zeitraum und Filter wie in der Tafel, darunter nur die Liste seiner Wochen zum Aufklappen."""
 
     ANGABEN = (("menuewahl: true, detailtafel: true", "menuewahl: false, detailtafel: false"),)
 
-    def zur_woche(self, seite, *_):  # keinen Zeitraum wählen: die Liste zeigt immer alle Wochen
+    def zur_woche(self, seite, *_):  # bei der Vorgabe von vier Wochen bleiben
         seite.locator(".wochenliste").wait_for()
 
     def liste(self, breite="handy", aendern=None):
@@ -207,7 +207,7 @@ class NurWochenliste(Bestellansicht):
                 tage["2026-12-11"].update(gewaehlt=False, planhinweis="Schließtag", gericht="", preis_cent=None)
             kinder["ben"]["2026-12-12"].update(gewaehlt=False, planhinweis="Sommerfest")
         seite = self.liste(aendern=aendern)
-        expect(seite.locator("#wochenkarte, #filter-umschalten, #abrufen-alle")).to_have_count(0)
+        expect(seite.locator("table.tafel, .gruppenkasten, #abrufen-alle")).to_have_count(0)
         kopf, tag = seite.locator('[data-montag="2026-12-07"]'), lambda d: seite.locator(f'[data-einzelheit="2026-12-{d}"]')
         expect(kopf).to_have_attribute("aria-expanded", "false")
         expect(seite.locator("[data-einzelheit]")).to_have_count(0)
@@ -235,25 +235,51 @@ class NurWochenliste(Bestellansicht):
         expect(kopf).to_have_attribute("aria-expanded", "false")
         expect(seite.locator("[data-einzelheit]")).to_have_count(0)
 
-    def test_leiste_gilt_nur_fuer_gewaehlte_tage(self):
+    MONTAGE = "[...document.querySelectorAll('[data-montag]')].map((b) => b.dataset.montag)"
+
+    def test_leiste_nimmt_ohne_haken_die_offenen_tage_des_zeitraums(self):
         self.anbieter.bestellt.add(("anna", MONTAG))
         self.kinder_anlegen()
         seite = self.liste()
-        haupt, pfeil = seite.locator("#aktion"), seite.locator("#aktion-menue")
-        expect(seite.locator("#auswahlzahl")).to_have_text("Nichts gewählt")
-        for knopf in (haupt, pfeil):
-            expect(knopf).to_be_disabled()
-        for aktion in ("bestellen", "abbestellen", "beides"):
-            seite.evaluate(f"aktionStarten('{aktion}')")
-        expect(seite.locator("#fenster")).to_be_hidden()  # offene Tage der Liste werden nie von selbst vorgeschlagen
-        seite.locator('button.wochenwahl[data-kind="ben"][data-woche="2026-12-07"]').click()
-        expect(seite.locator("#auswahlzahl")).to_have_text("5 gewählt")
-        expect(seite.locator("#auswahlliste")).to_have_count(0)  # alles Gewählte steht in der Liste
-        seite.locator('[data-quadrat="ben|2026-12-08"]').click()
-        haupt.click()
+        seite.locator("#filter-umschalten").click()
+        self.assertEqual(seite.evaluate(self.MONTAGE), ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"])
+        seite.locator('#zeitraum-wahl input[value="2"]').check()
+        expect(seite.locator("[data-montag]")).to_have_count(2)
+        seite.locator('[data-wochentag="fr"]').uncheck()
+        seite.locator('[data-kind-chip="ben"]').uncheck()
+        aus = "[...document.querySelectorAll('.sq.aus')].map((q) => q.dataset.quadrat)"
+        blass = seite.evaluate(aus)
+        self.assertEqual({s for s in blass if s.startswith("anna")}, {"anna|2026-12-04", "anna|2026-12-11"})
+        self.assertEqual(len([s for s in blass if s.startswith("ben")]), 10)
+        expect(seite.locator('[data-quadrat="anna|2026-12-11"]')).to_have_attribute("aria-disabled", "true")
+        # Ohne Haken: Anna Do 3.12. und Di bis Do der nächsten Woche; der bestellte Montag und alles Ausgeblendete nicht.
+        expect(seite.locator("#auswahlzahl")).to_contain_text("2 Wochen, KW 49–50")
+        expect(seite.locator("#aktion .kurz")).to_contain_text("4 bestellen")
+        expect(seite.locator("[data-quadrat].gewaehlt")).to_have_count(0)
+        seite.locator("#aktion").click()
         seite.locator("#bestaetigen").click()
         expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
-        self.assertEqual({(k, d.isoformat()) for k, d, *_ in self.anbieter.bestellt}, {("anna", "2026-12-07")} | {("ben", f"2026-12-{t}") for t in ("07", "09", "10", "11")})
+        self.assertEqual({(k, d.isoformat()) for k, d, *_ in self.anbieter.bestellt}, {("anna", f"2026-12-{t}") for t in ("03", "07", "08", "09", "10")})
+
+    def test_angehakte_tage_gehen_vor(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        seite.locator('button.wochenwahl[data-kind="ben"][data-woche="2026-12-07"]').click()
+        expect(seite.locator("#auswahlzahl")).to_have_text("5 gewählt")
+        expect(seite.locator("#auswahlliste")).to_have_count(0)
+        seite.locator('[data-quadrat="ben|2026-12-08"]').click()
+        seite.locator("#filter-umschalten").click()
+        seite.locator('[data-wochentag="mo"]').uncheck()
+        montag = seite.locator('[data-quadrat="ben|2026-12-07"]')
+        expect(montag).to_have_attribute("aria-disabled", "false")  # ein gewählter Tag bleibt abwählbar
+        expect(montag).to_have_attribute("aria-pressed", "true")
+        seite.locator('#zeitraum-wahl input[value="1"]').check()
+        expect(seite.locator("[data-montag]")).to_have_count(1)
+        expect(seite.locator("#auswahlliste")).to_contain_text("4 außerhalb")  # die Auswahl bleibt und wird genannt
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
+        self.assertEqual({(k, d.isoformat()) for k, d, *_ in self.anbieter.bestellt}, {("ben", f"2026-12-{t}") for t in ("07", "09", "10", "11")})
 
     def test_abruf_liest_die_gezeigten_wochen(self):
         self.kinder_anlegen()
@@ -262,24 +288,166 @@ class NurWochenliste(Bestellansicht):
                                                                     if r.request.method == "POST" else r.fallback()))
         seite.locator("#abrufen").click()
         expect(seite.locator("#abrufstand")).to_have_text("Gerade nicht.")
-        self.assertEqual(gesendet, [{"datum": "2026-11-30", "wochen": 12}])
+        self.assertEqual(gesendet, [{"datum": "2026-11-30", "wochen": 4}])
 
-    def test_spaetere_wochen_und_wochenwechsel(self):
+    def test_kalender_springt_zu_einer_woche_und_heute_zurueck(self):
+        self.kinder_anlegen()
+        for breite in rahmen.BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.liste(breite)
+                offen = seite.locator("#filter-umschalten")
+                if offen.is_visible():
+                    offen.click()
+                seite.locator("#eigener-zeitraum").click()
+                seite.locator('[data-kal="2027-01-13"]').click()  # ein Tag genügt für seine Woche
+                expect(seite.locator("#kal-uebernehmen")).to_have_text("KW 2 zeigen")
+                seite.locator("#kal-uebernehmen").click()
+                expect(seite.locator("[data-montag]")).to_have_count(1)
+                self.assertEqual(seite.evaluate(self.MONTAGE), ["2027-01-11"])
+                expect(seite.locator("#filter-umschalten" if offen.is_visible() else "#eigener-zeitraum")).to_be_focused()
+                seite.get_by_role("button", name="Eine Woche weiter").click()
+                expect(seite.locator('[data-montag="2027-01-18"]')).to_be_visible()
+                if offen.is_visible():
+                    expect(offen).to_have_attribute("aria-expanded", "false")  # der Sprung gibt den Blick auf die Woche frei
+                    offen.click()
+                seite.locator("#eigener-zeitraum").click()  # Beginn und Ende: Tage davor und danach sind blass
+                for tag in ("2027-01-06", "2027-01-12"):
+                    seite.locator(f'[data-kal="{tag}"]').click()
+                seite.locator("#kal-uebernehmen").click()
+                expect(seite.locator("[data-montag]")).to_have_count(2)
+                expect(seite.locator('[data-quadrat="anna|2027-01-05"]')).to_have_class(re.compile(r"\baus\b"))
+                expect(seite.locator('[data-quadrat="anna|2027-01-06"]')).not_to_have_class(re.compile(r"\baus\b"))
+                expect(seite.locator(".heute-knopf")).to_have_count(0)
+                heute = seite.locator("#heute-sprung")  # die aktuelle Woche steht nicht in der Liste
+                expect(heute).to_have_class(re.compile("nach-oben"))
+                heute.click()
+                expect(seite.locator('[data-montag="2026-11-30"]')).to_be_focused()
+                expect(heute).to_be_hidden()
+
+    def test_heute_erscheint_nur_ohne_sicht_auf_die_aktuelle_woche(self):
+        self.kinder_anlegen()
+        for breite in rahmen.BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.liste(breite)
+                seite.emulate_media(reduced_motion="reduce")
+                # Am Handy so hoch, dass die erste Woche auch mit breiter Schrift (höhere Leiste) über der Leiste beginnt.
+                seite.set_viewport_size({"width": rahmen.BREITEN[breite]["width"], "height": 640 if breite == "handy" else 500})
+                heute, erste = seite.locator("#heute-sprung"), seite.locator("[data-montag]").first
+                seite.evaluate("spanneSetzen(12)")
+                expect(seite.locator("[data-montag]")).to_have_count(12)
+                expect(heute).to_be_hidden()
+                hoehe = seite.evaluate("document.documentElement.scrollHeight")
+                seite.evaluate("scrollTo(0, document.body.scrollHeight)")
+                expect(heute).to_be_visible()
+                self.assertEqual(seite.evaluate("document.documentElement.scrollHeight"), hoehe)  # sein Erscheinen verschiebt nichts
+                self.assertLessEqual(heute.bounding_box()["y"] + heute.bounding_box()["height"], seite.locator(".auswahlleiste").bounding_box()["y"])
+                seite.locator("#aktion-menue").click()
+                expect(heute).to_be_hidden()  # macht dem Menü der Leiste Platz
+                seite.locator("#aktion-menue").click()
+                heute.click()
+                expect(heute).to_be_hidden()
+                expect(erste).to_be_in_viewport()
+                expect(erste).to_be_focused()
+                expect(seite.locator("[data-montag]")).to_have_count(12)  # nur gescrollt, der Zeitraum bleibt
+
+    def test_heute_erscheint_wenn_die_leiste_die_woche_verdeckt(self):
         self.kinder_anlegen()
         seite = self.liste()
-        erste = seite.locator("[data-montag]").first
-        seite.evaluate("zustand.fensterVon = '2027-03-01'; neuLaden()")
-        expect(erste).to_have_attribute("data-montag", "2027-03-01")
-        expect(seite.locator("#ueberblick-titel")).to_have_text("12 Wochen ab KW 9")
-        seite.locator("#ab-heute").click()
-        expect(erste).to_have_attribute("data-montag", "2026-11-30")
-        expect(seite.locator("#ueberblick-titel")).to_have_text("Nächste 12 Wochen")
-        # Am Montag darauf beginnt die offen gebliebene Liste mit der neuen Woche, das hervorgehobene Datum wandert mit.
-        self.dienst._jetzt_fn = lambda: rahmen.JETZT + rahmen.timedelta(days=4)
+        seite.emulate_media(reduced_motion="reduce")
+        seite.evaluate("zustand.von = '2026-11-02'; spanneSetzen(8)")
+        woche, heute, leiste = seite.locator('[data-montag="2026-11-30"]'), seite.locator("#heute-sprung"), seite.locator(".auswahlleiste")
+        expect(seite.locator("[data-montag]")).to_have_count(8)
+        unter_der_leiste = "(b) => { const l = document.querySelector('.auswahlleiste').getBoundingClientRect().top; scrollBy(0, b.closest('.wochenblock').getBoundingClientRect().top - l - 2); }"
+        woche.evaluate(unter_der_leiste)
+        self.assertGreater(woche.bounding_box()["y"], leiste.bounding_box()["y"])  # im Fenster, aber hinter der Leiste
+        self.assertLess(woche.bounding_box()["y"], seite.viewport_size["height"])
+        expect(heute).to_be_visible()
+        expect(heute).not_to_have_class(re.compile("nach-oben"))
+        seite.evaluate("scrollTo(0, document.body.scrollHeight)")  # in einem Schritt daran vorbei
+        expect(heute).to_have_class(re.compile("nach-oben"))
+        heute.click()
+        expect(woche).to_be_focused()
+        expect(heute).to_be_hidden()
+
+    def test_heute_verdeckt_das_ende_der_legende_nicht(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        seite.evaluate("zustand.von = '2027-01-11'; spanneSetzen(1)")
+        expect(seite.locator("#heute-sprung")).to_be_visible()
+        for breite, hoehe in ((320, 568), (390, 800), (820, 900), (1280, 800)):
+            with self.subTest(breite=breite):
+                seite.set_viewport_size({"width": breite, "height": hoehe})
+                seite.evaluate("scrollTo(0, document.body.scrollHeight)")
+                letzter = seite.locator(".legenden-punkt").last.bounding_box()
+                self.assertLessEqual(letzter["y"] + letzter["height"], seite.locator("#heute-sprung").bounding_box()["y"])
+
+    def test_aeltere_browser_ohne_check_visibility(self):
+        """iOS vor 17.4 kennt Element.checkVisibility() nicht: „Heute“, Filterfeld und Kalendersprung gehen trotzdem."""
+        self.kinder_anlegen()
+        seite = self.seite("handy", self.ANGABEN, lambda k: k.add_init_script("delete Element.prototype.checkVisibility"))
+        seite.locator("#filter-umschalten").click()
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator('[data-kal="2027-01-13"]').click()
+        seite.locator("#kal-uebernehmen").click()
+        expect(seite.locator('[data-montag="2027-01-11"]')).to_be_visible()
+        seite.locator("#heute-sprung").click()
+        expect(seite.locator('[data-montag="2026-11-30"]')).to_be_focused()
+
+    def test_filterfeld_liegt_ueber_dem_inhalt(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        for breite, hoehe in ((320, 568), (390, 800)):
+            with self.subTest(breite=breite):
+                seite.set_viewport_size({"width": breite, "height": hoehe})
+                seite.evaluate("scrollTo(0, 0)")
+                knopf, feld, woche = seite.locator("#filter-umschalten"), seite.locator("#filterfeld"), seite.locator("[data-montag]").first
+                vorher = woche.bounding_box()
+                knopf.click()
+                expect(feld).to_be_visible()
+                self.assertEqual(woche.bounding_box(), vorher)  # nichts verschiebt sich
+                seite.locator('#zeitraum-wahl input[value="1"]').check()
+                expect(seite.locator("[data-montag]")).to_have_count(1)
+                expect(feld).to_be_visible()  # mehrere Angaben nacheinander wählbar
+                lage = "['.wochenblock', '.legende'].map((x) => document.querySelector(x).getBoundingClientRect().top + scrollY)"
+                offen = seite.evaluate(lage)
+                knopf.click()
+                expect(feld).to_be_hidden()
+                self.assertEqual(seite.evaluate(lage), offen)  # auch bei einer einzigen Woche nicht
+                knopf.click()
+                seite.evaluate("scrollTo(0, document.body.scrollHeight)")
+                unten = feld.bounding_box()
+                self.assertLessEqual(unten["y"] + unten["height"], seite.locator(".auswahlleiste").bounding_box()["y"])  # auch bei einer Woche ganz erreichbar
+                seite.locator('#zeitraum-wahl input[value="4"]').check()
+                expect(seite.locator("[data-montag]")).to_have_count(4)
+                seite.locator("#eigener-zeitraum").click()
+                seite.keyboard.press("Escape")  # schließt nur den Kalender
+                expect(seite.locator("#kalender")).to_be_hidden()
+                expect(feld).to_be_visible()
+                seite.locator("#eigener-zeitraum").press("Escape")
+                expect(feld).to_be_hidden()
+                expect(knopf).to_be_focused()
+                knopf.click()
+                seite.locator("h1").click()  # daneben tippen
+                expect(feld).to_be_hidden()
+                knopf.click()
+                seite.locator('[data-wochentag="fr"]').focus()
+                seite.keyboard.press("Tab")
+                expect(feld).to_be_hidden()  # der Fokus liegt nie verdeckt unter dem Feld
+                expect(knopf).to_have_attribute("aria-expanded", "false")
+
+    def test_liste_geht_mit_der_neuen_woche_mit(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        self.dienst._jetzt_fn = lambda: rahmen.JETZT + rahmen.timedelta(days=4)  # der Montag darauf, die Seite blieb offen (Küchentablet)
         self.assertFalse(seite.evaluate("statusLaden().then(statusZeilenAktualisieren)"))  # passt nicht mehr: die Ansicht wird neu aufgebaut
         seite.evaluate("neuLaden()")
+        erste = seite.locator("[data-montag]").first
         expect(erste).to_have_attribute("data-montag", "2026-12-07")
         expect(seite.locator(".sq-tag.heute")).to_have_text("Mo7")
+        seite.get_by_role("button", name="4 Wochen zurück").click()  # selbst zurückgeblättert: bleibt dort
+        expect(erste).to_have_attribute("data-montag", "2026-11-09")
+        seite.evaluate("neuLaden()")
+        expect(erste).to_have_attribute("data-montag", "2026-11-09")
 
     def test_bedienbar_auf_jeder_breite(self):
         self.anbieter.bestellt.add(("anna", MONTAG))
@@ -787,12 +955,12 @@ class HandyKompakt(Bestellansicht):
         self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}  # mit Menü-Knopf in jedem Feld
         self.kinder_anlegen()
         rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG + rahmen.timedelta(days=7)])
-        zu_klein = """() => {
+        zu_klein = """(bereich) => {
             const trifft = (e, x, y) => { const t = document.elementFromPoint(x, y); return !!t && (e.contains(t) || (!!t.closest("label") && t.closest("label") === e.closest("label"))); };
             const weit = (e, x, y, dx, dy) => { let n = 0; while (n < 44 && trifft(e, x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
             const klein = [];
             for (const e of document.querySelectorAll(".bestellung :is(button, input, a)")) {
-                if (e.disabled || !e.closest("#inhalt") || e.matches("button.wochenwahl, .sq") || !e.checkVisibility({visibilityProperty: true})) continue;
+                if (e.disabled || !e.closest(bereich) || e.matches("button.wochenwahl, .sq") || !e.checkVisibility({visibilityProperty: true})) continue;
                 e.scrollIntoView({block: "center"});
                 const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
                 const breite = weit(e, x, y, -1, 0) + weit(e, x, y, 1, 0) + 1, hoehe = weit(e, x, y, 0, -1) + weit(e, x, y, 0, 1) + 1;
@@ -809,9 +977,9 @@ class HandyKompakt(Bestellansicht):
                 self.assertGreater(seite.locator("#inhalt .gruppenkasten").count(), 5)
                 self.assertGreater(seite.locator(".menue-chip").count(), 5)
                 self.assertIn("Menü", seite.locator(".menue-name").first.evaluate("(e) => getComputedStyle(e, '::before').content"))  # das Kürzel ist erklärt
-                self.assertEqual(seite.evaluate(zu_klein), [])
+                self.assertEqual(seite.evaluate(zu_klein, "#inhalt"), [])
                 seite.locator("#filter-umschalten").click()
-                self.assertEqual(seite.evaluate(zu_klein), [])
+                self.assertEqual(seite.evaluate(zu_klein, "#filterfeld"), [])  # es liegt über dem übrigen Inhalt
 
     GEKUERZT = """() => [...document.querySelectorAll(".auswahl-text, .auswahl-text *, .gericht-zeile, .gericht-je-kind")]
         .filter((e) => e.checkVisibility() && !e.closest(".nur-vorleser") && ((e.id !== "auswahlsumme" && e.scrollWidth > e.clientWidth + 1) || e.scrollHeight > e.clientHeight + 4) && getComputedStyle(e).overflow !== "visible")
