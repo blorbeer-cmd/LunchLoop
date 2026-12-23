@@ -558,9 +558,24 @@ class LesedienstGegenTestportal(unittest.TestCase):
             self.assertEqual(woche["tage"][1]["status"], regeln.NICHT_BESTELLT)  # der Stand bleibt lesbar
         abruf.seite_pruefen(speicher, gelesen, JETZT)
         self.assertIsNone(automatik.pause_grund(speicher))
-        eine_woche = self.lesen([ANNA, BEN], [MO])  # ohne Beleg aus einer anderen Woche bleibt es bei der Pause, mit Woche
-        abruf.seite_pruefen(speicher, eine_woche, JETZT)
+
+    def test_einzelne_woche_ohne_aktionen_sieht_in_der_nachbarwoche_nach(self):
+        # Automatik und Abrufknopf lesen oft nur eine Woche (Review PR #52, Runde 1)
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        self.heute = MO  # Montag: Die Woche davor ist vergangen und wird nicht gelesen
+        woche = {MO + timedelta(days=i) for i in range(7)}
+        self.portal.ohne_knopf["anna-test"] = woche | {t + timedelta(days=7) for t in woche}
+        gelesen = self.lesen([ANNA], [MO])  # auch die nächste Woche bietet nichts an (die davor ist vergangen): Seitenänderung
+        abruf.seite_pruefen(speicher, gelesen, JETZT)
         self.assertIn("Woche ab 07.12.2026", automatik.pause_grund(speicher))
+        self.portal.ohne_knopf["anna-test"] = woche
+        gelesen = self.lesen([ANNA], [MO])
+        self.assertIsInstance(gelesen["anna"]["wochen"][MO], dict)
+        self.assertEqual(list(gelesen["anna"]["wochen"]), [MO])  # die Nachbarwoche gehört nicht zum Ergebnis
+        abruf.seite_pruefen(speicher, gelesen, JETZT)
+        self.assertIsNone(automatik.pause_grund(speicher))
+        self.assertEqual(self.portal.klicks, [])
 
     def test_bestellen_in_einer_woche_ohne_aktionen_sendet_nichts_und_stoppt_andere_wochen_nicht(self):
         naechste = MO + timedelta(days=7)

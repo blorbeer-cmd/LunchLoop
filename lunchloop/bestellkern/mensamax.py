@@ -697,11 +697,12 @@ class Portal:
         lesen() über alle Wochen des Kindes (_ohne_aktionen_melden)."""
         return self._schnappschuss(start)[1]
 
-    def _aktionen_in_nachbarwoche(self, start: date) -> bool:
+    def _aktionen_in_nachbarwoche(self, start: date, gelesen: frozenset[date] = frozenset()) -> bool:
         """Bietet die Woche danach oder davor (nie eine vergangene) „Bestellen“ oder „Stornieren“ an? Dann ist der Aufbau der Seite bekannt
-        und nur die Woche `start` nicht änderbar. Liest nur; eine nicht lesbare Woche belegt nichts."""
+        und nur die Woche `start` nicht änderbar. Liest nur; eine nicht lesbare Woche belegt nichts.
+        gelesen: Wochen (Montage), die schon gelesen sind und nichts belegt haben."""
         for woche in (montag(start) + timedelta(weeks=1), montag(start) - timedelta(weeks=1)):
-            if woche < montag(berliner_datum()):
+            if woche < montag(berliner_datum()) or woche in gelesen:
                 continue
             try:
                 if self._schnappschuss(woche)[1]["aktionen_sichtbar"]:
@@ -1263,15 +1264,21 @@ def menue_von(menue: str | dict[str, str], kind: str) -> str:
 WOCHE_OHNE_AKTIONEN = "MensaMax bietet in dieser Woche keine Änderung an (weder „Bestellen“ noch „Stornieren“) – nichts gesendet."
 
 
-def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str]) -> None:
+def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Portal) -> None:
     """Wochen eines Kindes, in denen „Bestellen“ und „Stornieren“ fehlen, sind eine Seitenänderung (Pause der Automatik vor dem ersten
-    Klick), außer eine andere Woche desselben Abrufs bietet sie an: Dann ist der Aufbau bekannt und nur diese Woche nicht änderbar.
+    Klick), außer eine andere Woche bietet sie an: Dann ist der Aufbau bekannt und nur diese Woche nicht änderbar. Belegt keine Woche des
+    Abrufs das (z. B. weil nur eine gelesen wird), wird in den Nachbarwochen nachgesehen.
     Belegt wird nur mit Wochen desselben Kindes, weil sich die Seite eines anderen Kontos unterscheiden kann."""
     if any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in wochen_ergebnis.values()):
         return
-    for start, wert in wochen_ergebnis.items():
-        if isinstance(wert, dict) and wert.get("aktionen_sichtbar") is False:
-            wochen_ergebnis[start] = str(SeitenFehler([seitencheck.AKTIONEN], woche=montag(start)))
+    ohne = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict) and wert.get("aktionen_sichtbar") is False]
+    gelesen = frozenset(montag(w) for w in wochen_ergebnis)
+    for start in ohne:
+        if sitzung._aktionen_in_nachbarwoche(start, gelesen):
+            wochen_ergebnis[start]["aktionen_sichtbar"] = True  # für dieses Konto belegt: hebt auch eine bestehende Pause auf (abruf.py)
+            return
+    for start in ohne:
+        wochen_ergebnis[start] = str(SeitenFehler([seitencheck.AKTIONEN], woche=montag(start)))
 
 
 def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", start_url: str = START_URL,
@@ -1328,7 +1335,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                             wochen_ergebnis[w] = sitzung.woche_lesen(w)
                         except (MensaMaxFehler, BrowserFehler) as fehler:
                             wochen_ergebnis[w] = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
-                    _ohne_aktionen_melden(wochen_ergebnis)
+                    _ohne_aktionen_melden(wochen_ergebnis, sitzung)
                 finally:
                     _schliessen(kontext)
         finally:
