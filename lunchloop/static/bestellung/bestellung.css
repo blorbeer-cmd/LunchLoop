@@ -277,7 +277,7 @@
   .heute-sprung { position: absolute; right: 0; bottom: calc(100% + var(--space-2)); min-height: var(--touch); border-radius: 999px; box-shadow: 0 4px 18px var(--schatten); }
   .heute-sprung.nach-oben .symbol { transform: rotate(180deg); }
   .auswahlleiste:has(.aktionsmenue:not([hidden])) .heute-sprung { display: none; }
-  .wochenansicht:has(.heute-sprung:not([hidden])) .legende { padding-bottom: calc(var(--touch) + var(--space-2)); }  /* ihr Ende bleibt über dem Knopf lesbar */
+  .wochenansicht .legende { padding-bottom: calc(var(--touch) + var(--space-2)); }  /* ihr Ende bleibt über dem Knopf lesbar; immer frei, damit sein Erscheinen nichts verschiebt */
   .aktionen.unten .aktionsmenue { top: auto; bottom: calc(100% + var(--space-3)); transform-origin: calc(100% - var(--knopf) / 2) calc(100% + var(--space-2)); }
   .wochenliste :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch)); }
 
