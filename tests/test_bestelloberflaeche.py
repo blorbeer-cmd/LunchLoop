@@ -524,3 +524,84 @@ class Einbindung(Bestellansicht):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HandyKompakt(Bestellansicht):
+    """Rückmeldung des Nutzers vom 23.12.2026: Filter zusammengeklappt, schwebende Aktionsleiste, Felder zum Antippen statt Kästchen."""
+
+    def schmal(self, breite=320):
+        seite = self.seite("handy")
+        seite.set_viewport_size({"width": breite, "height": 640})
+        return seite
+
+    def test_filter_nennt_die_wahl_und_bleibt_beim_neuaufbau_offen(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        knopf, zwei_wochen = seite.locator("#filter-umschalten"), seite.get_by_role("radio", name="2 Wochen", exact=True)
+        expect(knopf).to_have_text("1 Woche · Anna, Ben · Mo–Fr")
+        expect(zwei_wochen).to_be_hidden()
+        knopf.click()
+        expect(knopf).to_have_attribute("aria-expanded", "true")
+        zwei_wochen.check()
+        expect(knopf).to_have_text("2 Wochen · Anna, Ben · Mo–Fr")
+        expect(zwei_wochen).to_be_visible()  # die Tafel wurde neu aufgebaut, die Wahl bleibt offen
+        seite.get_by_role("checkbox", name="Ben", exact=True).uncheck()
+        seite.get_by_role("checkbox", name="Mi", exact=True).uncheck()
+        expect(knopf).to_have_text("2 Wochen · Anna · Mo, Di, Do, Fr")
+        knopf.click()
+        expect(zwei_wochen).to_be_hidden()
+        expect(seite.locator('[data-zeile="anna|2026-12-09"]')).to_have_count(0)  # zugeklappt gilt die Wahl weiter
+        expect(self.seite("pc").locator("#filter-umschalten")).to_be_hidden()
+
+    def test_aktionsleiste_schwebt_niedrig_ueber_der_navigation_und_verdeckt_das_ende_nicht(self):
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        self.kinder_anlegen()
+        for breite in (320, 375):
+            with self.subTest(breite=breite):
+                seite = self.schmal(breite)
+                for tag in ("anna|2026-12-07", "ben|2026-12-07"):
+                    seite.locator(f'[id="w-{tag}"]').check()
+                for ziel in ("0", "document.body.scrollHeight"):
+                    seite.evaluate(f"scrollTo(0, {ziel})")
+                    leiste, navigation = seite.locator(".auswahlleiste").bounding_box(), seite.locator(".navigation").bounding_box()
+                    self.assertLessEqual(leiste["height"], 76)
+                    self.assertGreater(leiste["y"], 0)
+                    self.assertLessEqual(leiste["y"] + leiste["height"], navigation["y"])
+                ende = seite.locator(".ueberblick").bounding_box()
+                self.assertLessEqual(ende["y"] + ende["height"], leiste["y"])
+                seite.locator("#aktion-menue").click()
+                seite.wait_for_function("() => document.getAnimations().length === 0")
+                menue = seite.locator("#aktionsmenue").bounding_box()
+                self.assertGreaterEqual(menue["y"], 0)
+                self.assertLessEqual(menue["y"] + menue["height"], leiste["y"])
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_felder_sind_kompakt_und_nennen_stand_und_vorhaben(self):
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        self.kinder_anlegen()
+        seite = self.schmal()
+        text = lambda tag: seite.locator(f'[data-zeile="{tag}"] .status').evaluate("(s) => getComputedStyle(s, '::after').content.replace(/[\"\u00ad]/g, '').replace(/^attr.*/, s.dataset.kurz)")
+        self.assertEqual([text("anna|2026-12-07"), text("ben|2026-12-07")], ["bestellt", "offen"])
+        for tag in ("anna|2026-12-07", "ben|2026-12-07"):
+            feld = seite.locator(f'[data-zeile="{tag}"] .tag-wahl')
+            box = feld.bounding_box()
+            self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+            feld.click()
+            expect(seite.locator(f'[id="w-{tag}"]')).to_be_checked()
+        self.assertEqual([text("anna|2026-12-07"), text("ben|2026-12-07")], ["abbestellen", "bestellen"])
+        seite.evaluate("zeilenUnbekannt()")
+        expect(seite.locator('[data-zeile="ben|2026-12-08"] .status')).to_have_attribute("data-kurz", "unbekannt")
+        expect(seite.locator('[data-zeile="ben|2026-12-08"] .status-text')).to_have_text("Stand unbekannt")
+
+    def test_verschiedene_gerichte_stehen_unter_dem_datum(self):
+        self.kinder_anlegen()
+
+        def anderes(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            next(t for t in daten["kinder"][1]["tage"] if t["datum"] == "2026-12-07")["gericht"] = "Reis"
+            route.fulfill(response=antwort, body=json.dumps(daten))
+        seite = self.seite("handy", vorbereiten=lambda kontext: kontext.route("**/api/uebersicht*", anderes))
+        expect(seite.locator('[data-gerichte="2026-12-07"]')).to_be_visible()
+        expect(seite.locator('[data-gerichte="2026-12-07"]')).to_have_text("A Nudeln · 3,80 €, B Reis · 3,80 €")
+        expect(seite.locator('[data-gerichte="2026-12-08"]')).to_be_hidden()

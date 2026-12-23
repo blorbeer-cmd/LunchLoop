@@ -172,7 +172,7 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
     const name = namen[id] || id;
     const text = `${name}: ${b} zu bestellen, ${a} abzubestellen` + (lesen.length ? `, ${l} nach dem Lesen zu bestellen` : "");
     return [i ? " · " : "", el("span", {klasse: "je-kind", title: text},
-      el("span", {"aria-hidden": "true"}, `${name} `, el("span", {klasse: "zahl-bestellen"}, String(b)), " / ", el("span", {klasse: "zahl-abbestellen"}, String(a)),
+      el("span", {"aria-hidden": "true"}, el("span", {klasse: "name-lang"}, `${name} `), el("span", {klasse: "name-kurz"}, `${name.slice(0, 1).toUpperCase()} `), el("span", {klasse: "zahl-bestellen"}, String(b)), " / ", el("span", {klasse: "zahl-abbestellen"}, String(a)),
         lesen.length ? [" / ", el("span", {klasse: "zahl-lesen"}, `${l} ?`)] : null),
       el("span", {klasse: "nur-vorleser"}, text))];
   });

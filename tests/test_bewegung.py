@@ -75,6 +75,7 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         seite = self.oeffnen("handy", ruhig=True)
         seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click()
         seite.locator('[data-quadrat^="anna|2026-12"].gewaehlt').first.click()
+        test_oberflaeche.filter_aufklappen(seite)
         seite.get_by_role("radio", name="4 Wochen", exact=True).check()
         expect(seite.locator("tr.wochenzeile")).to_have_count(4)
         self.assertEqual(seite.evaluate("window.bewegungen"), [])
@@ -212,6 +213,7 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         # Review homebase PR #71: Ohne requestClose() blieb das Fenster nach dem Wegziehen offen und verschoben, Kreuz und „Abbrechen“ taten nichts.
         seite = self.oeffnen("handy")
         seite.evaluate("() => { delete HTMLDialogElement.prototype.requestClose; }")
+        test_oberflaeche.filter_aufklappen(seite)
         seite.locator("#eigener-zeitraum").click()
         self.ziehen(seite, 200, "#kalender")
         expect(seite.locator("#kalender")).to_be_hidden()

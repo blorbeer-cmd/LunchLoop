@@ -20,6 +20,14 @@ from .kern.test_buchen import Anbieter, DIENSTAG, MONTAG
 BREITEN = {"handy": {"width": 375, "height": 760}, "pc": {"width": 1280, "height": 800}}
 
 
+def filter_aufklappen(seite):
+    """Am Handy liegen Kinder, Zeitraum und Wochentage zugeklappt hinter einem Knopf; am PC sind sie immer offen."""
+    knopf = seite.locator("#filter-umschalten")
+    knopf.wait_for(state="attached")
+    if knopf.is_visible() and knopf.get_attribute("aria-expanded") == "false":
+        knopf.click()
+
+
 @unittest.skipIf(sync_playwright is None, "Playwright fehlt")
 class Oberflaeche(unittest.TestCase):
     @classmethod
@@ -311,6 +319,7 @@ class Oberflaeche(unittest.TestCase):
                         expect(knopf).to_be_in_viewport(ratio=1)
                     seite.mouse.click(2, 2)
                     expect(seite.locator("dialog[open]")).to_have_count(0)
+                filter_aufklappen(seite)
                 seite.locator("#eigener-zeitraum").click()
                 expect(seite.locator("#kalender")).to_be_visible()
                 seite.mouse.click(2, 2)
@@ -341,6 +350,7 @@ class Oberflaeche(unittest.TestCase):
     def test_abwahl_ungelesener_tage_und_letzter_tag_schliesst_ohne_bestellung(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
+        filter_aufklappen(seite)
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
@@ -721,6 +731,7 @@ class Oberflaeche(unittest.TestCase):
     @staticmethod
     def eigener_zeitraum(seite, von, bis):
         """Kalender „Eigener Zeitraum“: Beginn und Ende anklicken (blättert bei Bedarf zum Monat) und übernehmen."""
+        filter_aufklappen(seite)
         seite.locator("#eigener-zeitraum").click()
         for tag in (von, bis):
             ziel = seite.locator(f'[data-kal="{tag}"]')
@@ -1283,7 +1294,10 @@ class Oberflaeche(unittest.TestCase):
                 seite.locator("#auswahlliste").wait_for()
                 hoehen.append(hoehe())
                 self.assertRegex(seite.locator("#auswahlliste").inner_text(), r"^\d+ außerhalb$")  # kurz, ohne „Ansehen“
-                self.assertLessEqual(max(hoehen) - min(hoehen), 1, hoehen)  # nichts springt, wenn der Hinweis erscheint oder verschwindet
+                if breite == "pc":
+                    self.assertLessEqual(max(hoehen) - min(hoehen), 1, hoehen)  # nichts springt, wenn der Hinweis erscheint oder verschwindet
+                else:
+                    self.assertLessEqual(max(hoehen), 76, hoehen)  # am Handy schwebt die Leiste: Sie bleibt niedrig und verschiebt nichts
         kontext = self.browser.new_context(viewport={"width": 1800, "height": 900})  # breites Fenster: alles in einer Zeile
         self.addCleanup(kontext.close)
         breit = kontext.new_page(); breit.set_default_timeout(8000)
@@ -2035,6 +2049,7 @@ class Oberflaeche(unittest.TestCase):
     def test_kalender_sperrt_tage_hinter_zwoelf_wochen_und_vor_heute_und_nimmt_ein_frueheres_ende_als_beginn(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
+        filter_aufklappen(seite)
         seite.locator("#eigener-zeitraum").click()
         self.assertTrue(seite.locator('[data-kal="2026-12-02"]').is_disabled())  # vergangene Tage sind gesperrt (heute ist der 03.12.)
         self.assertTrue(seite.locator("#kal-uebernehmen").is_disabled())  # ohne Beginn und Ende nichts zu übernehmen
@@ -2199,7 +2214,8 @@ class Oberflaeche(unittest.TestCase):
 
         seite.route("**/api/uebersicht*", anderer_preis)
         seite.evaluate("statusZeilenAktualisieren()")
-        seite.get_by_text("4,60 €").first.wait_for()
+        zeile.get_by_text("4,60 €").wait_for()
+        self.assertEqual(seite.locator('[data-gerichte="2026-12-07"]').text_content(), "Neues Gericht · 4,60 €")  # Fassung fürs Handy
         self.assertEqual(zeile.locator(".gericht").text_content(), "Neues Gericht")
         self.assertEqual(zeile.locator(".preis").text_content(), " · 4,60 €")
 
@@ -2438,7 +2454,7 @@ class Oberflaeche(unittest.TestCase):
         seite = self.seite("handy")
         box = seite.locator('[data-zeile="anna|2026-12-07"] .tag-wahl').bounding_box()
         self.assertGreaterEqual(box["height"], 44)
-        seite.locator('[data-zeile="anna|2026-12-07"] .status').click()  # ein Tipp auf den Status in der Zelle wählt den Tag
+        seite.locator('[data-zeile="anna|2026-12-07"] .tag-wahl').click()  # ein Tipp irgendwo auf das Feld wählt den Tag
         self.assertTrue(seite.locator('[id="w-anna|2026-12-07"]').is_checked())
 
     def test_wochenwechsel_rechnet_mit_kalenderdaten_in_jeder_zeitzone(self):
@@ -3715,6 +3731,7 @@ class Oberflaeche(unittest.TestCase):
         for breite in BREITEN:
             with self.subTest(breite=breite):
                 seite = self.seite(breite)
+                filter_aufklappen(seite)
                 seite.locator("#eigener-zeitraum").click()
                 kleine = seite.evaluate("""() => [...document.querySelectorAll('#kalender [data-kal]:not(:disabled), #kalender .kal-leiste button, #kalender .kal-fuss button')]
                     .map((e) => { const r = e.getBoundingClientRect(), touch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--touch')); return e.classList.contains('knopf') ? [r.width, Math.max(r.height, touch)] : [r.width, r.height]; })
@@ -3730,6 +3747,7 @@ class Oberflaeche(unittest.TestCase):
         seite = kontext.new_page()
         seite.set_default_timeout(8000)
         seite.goto(self.app.startadresse())
+        filter_aufklappen(seite)
         seite.locator("#eigener-zeitraum").click()
         seite.locator("#kalender [data-kal]").first.wait_for()
         mass = seite.evaluate("""() => { const d = document.querySelector('#kalender'), r = d.getBoundingClientRect();
@@ -3881,6 +3899,7 @@ class Oberflaeche(unittest.TestCase):
     def test_gruppenkaesten_haben_eine_beruehrungsflaeche_von_44_pixeln(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
+        filter_aufklappen(seite)
         seite.get_by_role("radio", name="2 Wochen", exact=True).check()
         seite.locator("tr.wochenzeile").first.wait_for()
         for name in ("Alle angezeigten Tage wählen", "Ben: alle Tage wählen", "KW 50: alle Tage wählen", "Mo., 07.12.: alle Kinder wählen"):
@@ -3896,6 +3915,7 @@ class Oberflaeche(unittest.TestCase):
         for breite in ("handy", "pc"):
             with self.subTest(breite=breite):
                 seite = self.seite(breite)
+                filter_aufklappen(seite)
                 seite.get_by_role("radio", name="2 Wochen", exact=True).check()
                 seite.locator("tr.wochenzeile").first.wait_for()
                 labels = seite.locator("#wochenkarte label.gruppenwahl:not(.leer)")
