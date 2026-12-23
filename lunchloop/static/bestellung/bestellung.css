@@ -94,7 +94,7 @@
   .tafel-rahmen.lang thead th { position: sticky; top: 0; z-index: 3; }  /* über allen Kästchen der Zeilen, die darunter wegscrollen */
   .tafel-rahmen.lang .tafel td, .tafel-rahmen.lang .tafel th { padding-block: var(--space-1); }
   .zelle.aus, .tafel th.aus { opacity: 0.6; }
-  .tafel-rahmen { overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
+  .tafel-rahmen { isolation: isolate; /* der stehende Kopf liegt nur über der Tafel, nie über Hinweisen der App */ overflow-x: auto; background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-m); }
   .tafel-leer { padding: var(--space-3) 0; }
   table { border-collapse: collapse; width: 100%; }
   td, th { text-align: left; padding: var(--space-2); border-top: 1px solid var(--edge); }
@@ -202,12 +202,13 @@
   /* Gewählt ist ein Rahmen mit Marke in der Ecke, der Stand darunter bleibt erkennbar. „Heute“ steht im Datum über den Quadraten. */
   .sq.gewaehlt { box-shadow: inset 0 0 0 2.5px var(--plum); }
   .sq.bestellt.gewaehlt { box-shadow: inset 0 0 0 2.5px var(--berry); }
-  .wahl-marke { position: absolute; top: -3px; right: -3px; z-index: 1; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--plum); color: var(--on-plum); }
+  /* Die Marke steht über dem Kürzel, auch in den schmalen Quadraten am PC (ab 14 px): klein und zur Hälfte außerhalb. */
+  .wahl-marke { position: absolute; top: -5px; right: -4px; z-index: 1; display: grid; place-items: center; width: 11px; height: 11px; border-radius: 50%; background: var(--plum); color: var(--on-plum); }
   .sq.bestellt > .wahl-marke { background: var(--berry); color: var(--sheet); }
-  .sq .wahl-marke .symbol { width: 10px; height: 10px; stroke-width: 3.5; }
+  .sq .wahl-marke .symbol { width: 8px; height: 8px; stroke-width: 4.5; }
   @media (max-width: 52rem), (pointer: coarse) {
-    .wahl-marke { width: 18px; height: 18px; }
-    .sq .wahl-marke .symbol { width: 12px; height: 12px; }
+    .wahl-marke { top: -3px; right: -3px; width: 18px; height: 18px; }
+    .sq .wahl-marke .symbol { width: 12px; height: 12px; stroke-width: 3.5; }
   }
   .legende { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
   .legenden-punkt { display: inline-flex; align-items: center; gap: var(--space-2); }
@@ -219,7 +220,11 @@
   .ueberblick.wochenliste > .karte { padding: 0; border: 0; background: none; }
   .wochenliste .block-kopfzeile { display: block; }
   .wochenliste .block-kopf { width: 100%; min-height: var(--touch); flex-direction: row; align-items: center; gap: var(--space-2); }
-  @media (min-width: 52.01rem) and (pointer: fine) { .wochenliste .sq { height: 32px; } }
+  @media (min-width: 52.01rem) and (pointer: fine) {
+    .wochenliste .sq { height: 32px; }
+    .wochenliste .quadrate .wahl-marke { width: 14px; height: 14px; }
+    .wochenliste .quadrate .wahl-marke .symbol { width: 10px; height: 10px; stroke-width: 3.5; }
+  }
   .block-mehr { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
   .block-mehr .symbol { transition: transform 0.15s; }
   .block-kopf[aria-expanded="true"] .block-mehr .symbol { transform: rotate(180deg); }

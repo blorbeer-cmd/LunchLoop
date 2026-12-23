@@ -5,6 +5,7 @@ import json
 import re
 import time
 import unittest
+from datetime import timedelta
 from pathlib import Path
 
 from lunchloop import mensamax
@@ -968,6 +969,9 @@ class HandyKompakt(Bestellansicht):
         expect(quadrat(heute)).to_have_attribute("aria-current", "date")
         expect(quadrat("2026-12-04")).not_to_have_attribute("aria-current", "date")
         expect(seite.locator(".legende")).to_contain_text("Zum Bestellen gewählt")
+        expect(seite.locator(".legende")).to_contain_text("Zum Abbestellen gewählt")
+        self.assertRegex(quadrat(tage["offen"]).get_attribute("title"), r"\(zum Bestellen gewählt\)$")
+        self.assertRegex(quadrat(tage["bestellt"]).get_attribute("title"), r"\(zum Abbestellen gewählt\)$")
         # „Heute“ steht im Datum über den Quadraten: genau eines ist hervorgehoben, in derselben Spalte wie das Quadrat.
         datum = seite.locator(".sq-tag.heute")
         expect(datum).to_have_text("Do3")
@@ -978,6 +982,19 @@ class HandyKompakt(Bestellansicht):
             self.assertAlmostEqual(oben["x"], unten["x"], delta=1)
             self.assertAlmostEqual(oben["width"], unten["width"], delta=1)
             self.assertLessEqual(oben["y"] + oben["height"], unten["y"])
+
+    def test_marke_der_auswahl_verdeckt_nie_das_kuerzel(self):
+        # Review PR #50: In den schmalen Quadraten am PC lag die Marke über dem zweiten Buchstaben des Menükürzels.
+        self.anbieter.bestellt |= {("anna", MONTAG), ("anna", MONTAG + timedelta(days=5))}  # auch eine Woche mit Wochenende
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[data-quadrat="anna|2026-12-07"]').click()
+        for breite in (320, 375, 820, 850, 1000, 1280, 1600):
+            seite.set_viewport_size({"width": breite, "height": 800})
+            abstand = seite.locator('[data-quadrat="anna|2026-12-07"]').evaluate("""(q) => { q.querySelector('.menue-kuerzel').textContent = 'Al';
+                const text = q.querySelector('.menue-kuerzel').getBoundingClientRect(), marke = q.querySelector('.wahl-marke').getBoundingClientRect();
+                return Math.max(text.top - marke.bottom, marke.left - text.right); }""")
+            self.assertGreaterEqual(abstand, 0, breite)
 
     def test_markierte_woche_laesst_die_farben_der_kinder_erkennbar(self):
         # Rückmeldung des Nutzers vom 23.12.2026: Die Füllung der Woche hatte dieselbe Farbe wie der Kreis des ersten Kindes.
@@ -992,6 +1009,20 @@ class HandyKompakt(Bestellansicht):
             stand = farbe(".legende .sq")
             self.assertEqual(len({*kreise, *woche}), 3)
             self.assertFalse({*kreise} & {*stand}, schema)  # auch nicht die Farben für „bestellt“ und „unbekannt“
+
+    def test_hinweis_auf_fertigen_auftrag_liegt_ueber_dem_kopf_der_langen_tafel(self):
+        # Review PR #50: Bei mehreren Wochen am PC überdeckte der stehende Tabellenkopf den Hinweis samt „Ansehen“.
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.get_by_role("radio", name="4 Wochen", exact=True).check()
+        seite.locator(".tafel-rahmen.lang").wait_for()
+        seite.evaluate("async () => { const m = await import('/bestellung/ergebnis.js'); m.ergebnisAnzeigen({marke: -1, id: 'x'}, () => {}); }")
+        expect(seite.locator("#ergebnis-hinweis")).to_be_visible()
+        verdeckt = seite.evaluate("""() => { const e = [...document.querySelectorAll('#ergebnis-hinweis button')].find((b) => b.textContent === 'Ansehen'), stellen = [];
+            for (let y = 0; y <= 900; y += 10) { scrollTo(0, y); const r = e.getBoundingClientRect(); if (!e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) stellen.push(y); }
+            return [scrollY, stellen]; }""")
+        self.assertGreater(verdeckt[0], 500)
+        self.assertEqual(verdeckt[1], [])
 
     def test_hinweis_auf_fertigen_auftrag_bleibt_beim_scrollen_sichtbar(self):
         # Review homebase PR #73: Die Leiste bestellt von jeder Stelle der Seite, der Hinweis stand aber nur ganz oben.
