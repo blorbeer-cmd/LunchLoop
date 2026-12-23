@@ -6,7 +6,7 @@ Stellt bereit: die Module des Kerns, die Speicherklasse der App, eine Ablage fü
 
 from lunchloop import bestellkern as kern  # noqa: F401
 from lunchloop.bestellkern import (  # noqa: F401
-    ablauf, abruf, anbieter, app, automatik, bestandsvergleich, buchungen, konto, mensamax, regeln, schnittstellen, seitencheck, sim,
+    ablauf, abruf, anbieter, app, automatik, bestandsvergleich, buchungen, kinderzeichen, konto, mensamax, regeln, schnittstellen, seitencheck, sim,
     vorschau)
 from lunchloop.geheim import Speicherintern as Ablage  # noqa: F401 - Kennwörter nur im Speicher des Tests
 from lunchloop.speicher import Speicher  # noqa: F401

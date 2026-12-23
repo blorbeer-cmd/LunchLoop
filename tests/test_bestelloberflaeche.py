@@ -52,6 +52,10 @@ class Ordnergrenzen(unittest.TestCase):
                 self.assertEqual(text[stelle + 1:].strip(), "", "Regel außerhalb des Bestellbereichs")
         self.assertEqual(tiefe, 0)
         self.assertNotIn(":root", text)
+        # Einzige eigene Farben: die wählbaren der Kinder (Kern 1.7.0). Gespeichert wird ihr Name, deshalb sehen sie in beiden Apps gleich aus.
+        text, farben = re.subn(r"\.farbe-\w+ \{ --kind: #[0-9a-f]{6}; \}|(?<=\{ background: var\(--kind\); )color: #fff;", "", text)
+        self.assertEqual(farben, 9)
+        text = text.replace("var(--kind)", "")
         self.assertEqual(re.findall(r"^\s*--[\w-]+\s*:", text, flags=re.M), [])  # keine eigenen Gestaltungswerte
         self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*[;}])|light-dark\(|\bhsl\(", text), [])
         self.assertEqual(set(re.findall(r"rgb\([^)]*\)", text)), {"rgb(0 0 0 / 0.18)"})  # neutraler Schatten des Aktionsmenüs
