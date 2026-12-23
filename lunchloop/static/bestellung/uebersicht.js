@@ -176,6 +176,7 @@ function wocheAufklappen(knopf) {
   const montag = knopf.dataset.montag, offen = !zustand.offeneWochen.has(montag);
   if (offen) zustand.offeneWochen.add(montag); else zustand.offeneWochen.delete(montag);
   knopf.setAttribute("aria-expanded", String(offen));
+  document.getElementById("einzelheiten-" + montag).classList.add("aufgeklappt");  // nur das Antippen blendet ein, ein neuer Aufbau nicht
   einzelheitenZeigen();
 }
 
