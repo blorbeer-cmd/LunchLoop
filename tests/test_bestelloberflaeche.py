@@ -614,6 +614,34 @@ class HandyKompakt(Bestellansicht):
                     tag.check()
                     expect(tag).to_be_checked()
 
+    def test_jede_beruehrungsflaeche_misst_mindestens_44_px(self):
+        """Gemessen wird, was ein Finger trifft (auch vergrößerte Flächen und Beschriftungen). Der Wochenbuchstabe der Übersicht ist schmaler (DESIGN.md)."""
+        self.kinder_anlegen()
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG + rahmen.timedelta(days=7)])
+        zu_klein = """() => {
+            const trifft = (e, x, y) => { const t = document.elementFromPoint(x, y); return !!t && (e.contains(t) || (!!t.closest("label") && t.closest("label") === e.closest("label"))); };
+            const weit = (e, x, y, dx, dy) => { let n = 0; while (n < 44 && trifft(e, x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
+            const klein = [];
+            for (const e of document.querySelectorAll(".bestellung :is(button, input, a)")) {
+                if (e.disabled || !e.closest("#inhalt") || e.matches("button.wochenwahl, .sq") || !e.checkVisibility({visibilityProperty: true})) continue;
+                e.scrollIntoView({block: "center"});
+                const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+                const breite = weit(e, x, y, -1, 0) + weit(e, x, y, 1, 0) + 1, hoehe = weit(e, x, y, 0, -1) + weit(e, x, y, 0, 1) + 1;
+                if (Math.min(breite, hoehe) < 43) klein.push(`${e.getAttribute("aria-label") || e.id || e.textContent}: ${breite} × ${hoehe}`);  // 43: gezählt wird in ganzen Pixeln ab der Mitte
+            }
+            return klein;
+        }"""
+        for breite in (320, 390):
+            with self.subTest(breite=breite):
+                seite = self.schmal(breite)
+                seite.locator('[id="w-anna|2026-12-07"]').check()
+                self.zur_woche(seite, "2026-12-14")
+                seite.locator("#auswahlliste").wait_for()
+                self.assertGreater(seite.locator("#inhalt .gruppenkasten").count(), 5)
+                self.assertEqual(seite.evaluate(zu_klein), [])
+                seite.locator("#filter-umschalten").click()
+                self.assertEqual(seite.evaluate(zu_klein), [])
+
     def test_verschiedene_gerichte_stehen_unter_dem_datum(self):
         self.kinder_anlegen()
 
