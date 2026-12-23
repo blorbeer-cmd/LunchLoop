@@ -137,6 +137,20 @@ class Bewegung(test_oberflaeche.Oberflaeche):
                 self.assertLessEqual(max(enden), 500.5)
                 self.fertig(seite)
 
+    def test_welle_bewegt_am_handy_die_sichtbare_flaeche_der_felder(self):
+        for ansicht, klasse in (("handy", "status"), ("pc", "zelle")):
+            with self.subTest(ansicht=ansicht):
+                seite = self.oeffnen(ansicht)
+                felder = seite.evaluate("""() => { const vorher = getComputedStyle(document.querySelector('[data-zeile="anna|2026-12-11"] .status')).backgroundColor;
+                  document.querySelector('[aria-label="Alle angezeigten Tage wählen"]').click();
+                  return document.getAnimations().filter((a) => !(a instanceof CSSTransition)).map((a) => a.effect.target).filter((e) => e.closest(".tafel")).map((e) => {
+                    return [e.classList[0], getComputedStyle(e).backgroundColor === vorher]; }); }""")
+                self.assertGreater(len(felder), 5)
+                self.assertEqual({k for k, _ in felder}, {klasse})
+                if ansicht == "handy":
+                    self.assertTrue(felder[-1][1])  # der letzte Tag ist noch ungefüllt, während die Welle läuft
+                self.fertig(seite)
+
     def test_menue_ist_beim_schliessen_sofort_zu(self):
         seite = self.oeffnen()
         seite.locator("#aktion-menue").click()
