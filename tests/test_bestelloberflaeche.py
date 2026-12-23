@@ -379,6 +379,18 @@ class NurWochenliste(Bestellansicht):
                 letzter = seite.locator(".legenden-punkt").last.bounding_box()
                 self.assertLessEqual(letzter["y"] + letzter["height"], seite.locator("#heute-sprung").bounding_box()["y"])
 
+    def test_aeltere_browser_ohne_check_visibility(self):
+        """iOS vor 17.4 kennt Element.checkVisibility() nicht: „Heute“, Filterfeld und Kalendersprung gehen trotzdem."""
+        self.kinder_anlegen()
+        seite = self.seite("handy", self.ANGABEN, lambda k: k.add_init_script("delete Element.prototype.checkVisibility"))
+        seite.locator("#filter-umschalten").click()
+        seite.locator("#eigener-zeitraum").click()
+        seite.locator('[data-kal="2027-01-13"]').click()
+        seite.locator("#kal-uebernehmen").click()
+        expect(seite.locator('[data-montag="2027-01-11"]')).to_be_visible()
+        seite.locator("#heute-sprung").click()
+        expect(seite.locator('[data-montag="2026-11-30"]')).to_be_focused()
+
     def test_filterfeld_liegt_ueber_dem_inhalt(self):
         self.kinder_anlegen()
         seite = self.liste()
@@ -394,6 +406,12 @@ class NurWochenliste(Bestellansicht):
                 seite.locator('#zeitraum-wahl input[value="1"]').check()
                 expect(seite.locator("[data-montag]")).to_have_count(1)
                 expect(feld).to_be_visible()  # mehrere Angaben nacheinander wählbar
+                lage = "['.wochenblock', '.legende'].map((x) => document.querySelector(x).getBoundingClientRect().top + scrollY)"
+                offen = seite.evaluate(lage)
+                knopf.click()
+                expect(feld).to_be_hidden()
+                self.assertEqual(seite.evaluate(lage), offen)  # auch bei einer einzigen Woche nicht
+                knopf.click()
                 seite.evaluate("scrollTo(0, document.body.scrollHeight)")
                 unten = feld.bounding_box()
                 self.assertLessEqual(unten["y"] + unten["height"], seite.locator(".auswahlleiste").bounding_box()["y"])  # auch bei einer Woche ganz erreichbar
