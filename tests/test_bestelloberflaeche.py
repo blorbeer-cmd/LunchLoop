@@ -594,6 +594,26 @@ class HandyKompakt(Bestellansicht):
         expect(seite.locator('[data-zeile="ben|2026-12-08"] .status')).to_have_attribute("data-kurz", "unbekannt")
         expect(seite.locator('[data-zeile="ben|2026-12-08"] .status-text')).to_have_text("Stand unbekannt")
 
+    def test_felder_bleiben_mit_vielen_kindern_breit_genug(self):
+        kinder = [("anna", "Anna"), ("ben", "Ben"), ("cleo", "Cleo"), ("dario", "Dario"), ("emil", "Emil")]
+        for anzahl in (3, 4, 5):
+            for kind, name in kinder[:anzahl]:
+                self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+            rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG])
+            for breite in (320, 390):
+                with self.subTest(kinder=anzahl, breite=breite):
+                    seite = self.schmal(breite)
+                    self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    for i, (kind, name) in enumerate(kinder[:anzahl]):
+                        box = seite.locator(f'[data-zeile="{kind}|2026-12-07"] .tag-wahl').bounding_box()
+                        self.assertGreaterEqual(min(box["width"], box["height"]), 44, kind)
+                        kopf = seite.locator(".tafel thead th").nth(i + 1).bounding_box()
+                        self.assertLessEqual(kopf["x"], box["x"] + 1)  # das Feld steht unter dem Namen seines Kinds
+                        self.assertGreaterEqual(kopf["x"] + kopf["width"], box["x"] + box["width"] - 1)
+                    tag = seite.locator('[id="w-anna|2026-12-07"]')
+                    tag.check()
+                    expect(tag).to_be_checked()
+
     def test_verschiedene_gerichte_stehen_unter_dem_datum(self):
         self.kinder_anlegen()
 

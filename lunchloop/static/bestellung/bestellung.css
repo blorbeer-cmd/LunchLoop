@@ -309,7 +309,6 @@
     .tafel th, .tafel td, .tafel-rahmen.lang .tafel :is(th, td) { padding: 3px; }
     .tafel thead th:first-child { width: auto; }
     .tafel thead th + th { width: 23%; }
-    .tafel:has(thead th:nth-child(5)) thead th + th { width: 18%; }
     .tafel td, .tafel thead th + th { border-left: 0; }
     .tafel th:first-child { padding-left: var(--space-2); }
     .tafel thead th { vertical-align: top; }
@@ -325,6 +324,14 @@
     .tagzeile { min-height: 1.5rem; }
     .gericht-zeile, tr:not(.gleich) .gericht-je-kind { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.25; overflow-wrap: anywhere; }
     .gericht-zelle { display: none; }
+    /* Ab vier Kindern steht das Datum über den Feldern. Sie brechen in Kopf und Zeilen gleich um und bleiben so breit genug zum Antippen. */
+    .tafel:has(thead th:nth-child(5)) { &, thead, tbody { display: block; }
+      tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr)); border-top: 1px solid var(--edge); }
+      thead tr { border-top: 0; background: var(--paper); }
+      :is(th, td) { min-width: 0; width: auto; border: 0; }
+      thead th + th { width: auto; }
+      tr > :first-child { grid-column: 1 / -1; }
+    }
 
     .zellinhalt { display: grid; gap: 2px; justify-items: stretch; }
     .zelle, .zelle.gewaehlt, .zelle.gewaehlt[data-status="bestellt"] { background: none; box-shadow: none; }
