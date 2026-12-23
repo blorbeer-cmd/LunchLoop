@@ -2,7 +2,7 @@
 import {zeilenUnbekannt} from "./ansicht.js";
 import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
 import {fensterOeffnen} from "./fenster.js";
-import {$, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
+import {$, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {bestelltesMenue, fristVorbei, kindAktiv, menueDe, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagInTafel, tagSichtbar, waehlbar, wochentagAus} from "./tage.js";
@@ -77,15 +77,15 @@ export function planHinweis(kind, t) {
   return t && t.planhinweis ? el("span", {klasse: "plan-hinweis small", "data-planhinweis": kind.id + "|" + t.datum}, t.planhinweis) : null;
 }
 
-/* Handy: Bei verschiedenen Gerichten stehen sie gemeinsam unter dem Datum („A Nudeln · 3,60 €, B Reis“), die Felder der Kinder sind dafür zu schmal. */
+/* Handy: Bei verschiedenen Gerichten stehen sie gemeinsam unter dem Datum (je Kind eine Zeile: „A: Nudeln · 3,60 €“), die Felder der Kinder sind dafür zu schmal. */
 export function gerichteJeKind(kinder, datum) {
   const texte = kinder.map((k) => {
     const t = k.tage.find((x) => x.datum === datum);
     if (!t || !tagSichtbar(t)) return null;
     const a = tagAnzeige(k.id, t);
-    return a.gericht ? [k.name.slice(0, 1).toUpperCase(), a.gericht + (a.preis_cent != null ? " · " + euro(a.preis_cent) : "")] : null;
+    return a.gericht ? [kurzname(k.name, kinder.map((x) => x.name)), a.gericht + (a.preis_cent != null ? " · " + euro(a.preis_cent) : "")] : null;
   }).filter(Boolean);
-  return new Set(texte.map(([, g]) => g)).size === 1 ? texte[0][1] : texte.map(([k, g]) => `${k} ${g}`).join(", ");
+  return new Set(texte.map(([, g]) => g)).size === 1 ? texte[0][1] : texte.map(([k, g]) => `${k}: ${g}`).join("\n");
 }
 
 /* Handy: Kinder, Zeitraum und Wochentage stehen zusammengeklappt in einem Knopf, der die aktuelle Wahl nennt. Am PC ist alles offen und der Knopf

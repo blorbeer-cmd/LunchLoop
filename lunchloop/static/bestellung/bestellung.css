@@ -326,7 +326,7 @@
     .guthaben, .menue-kopf { font-size: 0.6875rem; font-weight: 400; line-height: 1.2; }
     .wochenkopf { min-height: var(--touch); gap: 0 var(--space-2); }
     .tagzeile { min-height: 1.5rem; }
-    .gericht-zeile, tr:not(.gleich) .gericht-je-kind { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.25; overflow-wrap: anywhere; }
+    .gericht-zeile, tr:not(.gleich) .gericht-je-kind { display: block; font-size: 0.75rem; line-height: 1.25; white-space: pre-line; hyphens: auto; overflow-wrap: break-word; }  /* nie gekürzt: Am Ende steht der Preis */
     .gericht-zelle { display: none; }
     /* Ab vier Kindern steht das Datum über den Feldern. Sie brechen in Kopf und Zeilen gleich um und bleiben so breit genug zum Antippen. */
     .tafel:has(thead th:nth-child(5)) { &, thead, tbody { display: block; }
@@ -351,7 +351,11 @@
     .zelle:not(.fest) .status.nicht_bestellt { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--field-edge); }
     .zelle.fest .status { background: transparent; color: var(--muted-ink); box-shadow: none; }
     .zelle.fest .status.bestellt { color: var(--pine); }
-    .tag-wahl .frist { position: absolute; top: 3px; right: 3px; font-size: 0; gap: 0; }  /* nur das Schloss; „Frist vorbei“ bleibt für Vorleser und als Hinweis */
+    /* Frist vorbei: Das Schloss ersetzt das Zeichen des Stands, darunter steht der Grund. */
+    .tag-wahl:has(.frist) { flex-direction: column; flex-wrap: nowrap; gap: 0; color: var(--muted-ink); }
+    .tag-wahl:has(.frist) .status { min-height: 0; padding: 0; }
+    .tag-wahl:has(.frist) .status .symbol { display: none; }
+    .tag-wahl .frist { flex-direction: column; gap: 1px; font-size: 0.6875rem; line-height: 1.1; text-align: center; }
     /* Gewählt: Das Feld ist gefüllt und nennt, was damit geschieht. Jeder andere Stand (vor allem „unbekannt“) bleibt lesbar und bekommt nur Rand und Haken. */
     .zelle.gewaehlt .tag-wahl .status { box-shadow: inset 0 0 0 2px var(--plum); }
     .zelle.gewaehlt .status::before { content: ""; position: absolute; top: 5px; left: 5px; width: 9px; height: 5px; border: solid var(--plum); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
@@ -380,12 +384,13 @@
 
     /* Aktionsleiste: schwebt immer sichtbar über der Leiste der App (--leiste-unten). Der Platz darunter bleibt am Ende der Ansicht frei. */
     .auswahlleiste { position: fixed; z-index: 5; inset: auto var(--space-2) calc(var(--leiste-unten) + var(--space-2)); flex-wrap: nowrap; gap: var(--space-2); min-height: 0; padding: var(--space-2); background: var(--sheet); border-color: var(--field-edge); border-radius: var(--radius-m); box-shadow: 0 4px 18px var(--schatten); }
-    .ueberblick { margin-bottom: calc(var(--touch) + 3 * var(--space-3)); }
-    :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + var(--touch) + 4 * var(--space-3)); }
+    /* --auswahl-hoehe misst leiste.js */
+    .ueberblick { margin-bottom: calc(var(--auswahl-hoehe, 62px) + 2 * var(--space-2)); }
+    :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + var(--auswahl-hoehe, 62px) + 3 * var(--space-2)); }
     .auswahl-text { flex: 1 1 0; min-height: 0; gap: 0 var(--space-2); line-height: 1.2; }
     .auswahl-text strong { font-size: var(--text-m); }
     #auswahlzahl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    /* Auch mit breiter Schrift bleibt die Leiste niedrig: höchstens zwei Zeilen Zahlen, der Hinweis „außerhalb“ bricht nie um. */
+    /* Auch mit breiter Schrift bleibt die Leiste niedrig: höchstens zwei Zeilen Zahlen, der Hinweis „außerhalb“ bricht nie um. Was nicht passt, steht in einer eigenen Zeile (.zweizeilig, leiste.js). */
     #auswahlsumme { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 0.75rem; }
     .je-kind { white-space: nowrap; }
     .auswahlleiste:has(#auswahlliste) { padding-block: var(--space-1); }
@@ -398,6 +403,13 @@
     .auswahlleiste > .kreuz { margin: 0; flex: none; width: var(--touch); }
     .auswahlleiste > .kreuz[hidden] { display: none !important; }
     .auswahl-knoepfe { flex: none; }
+    .auswahlleiste.zweizeilig { flex-wrap: wrap; }
+    .zweizeilig .auswahl-text { flex: 1 0 100%; padding: 0 var(--space-1); }
+    .zweizeilig #auswahlsumme { display: block; }
+    .auswahlleiste.zweizeilig:has(#auswahlliste) { padding-block: var(--space-2); }
+    .zweizeilig .auswahl-text .chip-knopf { min-height: 32px; }
+    .zweizeilig .auswahl-text .chip-knopf::before { inset: -7px -4px; }
+    .zweizeilig .auswahl-knoepfe, .zweizeilig .teilknopf, .zweizeilig .teilknopf > .knopf:first-child { flex: 1 1 auto; }
     .auswahl-knoepfe .knopf { min-height: var(--touch); }
     .auswahl-knoepfe .teilknopf > .knopf:first-child { padding: 0 var(--space-3); }
     .auswahl-knoepfe .teilknopf > .pfeil { width: var(--touch); flex: none; }

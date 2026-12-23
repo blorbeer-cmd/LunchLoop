@@ -7,6 +7,15 @@ export const WOCHENTAGE_ALLE = [...WOCHENTAGE, ["sa", "Sa"], ["so", "So"]];  // 
 export const KUERZEL_TAG = ["so", "mo", "di", "mi", "do", "fr", "sa"];
 export const $ = (sel) => document.querySelector(sel);
 
+/* Kürzel eines Kinds für schmale Stellen: der Anfangsbuchstabe, bei gleichem Anfang so viele Buchstaben, bis er eindeutig ist („Ann“, „Ant“). */
+export function kurzname(name, namen) {
+  for (let n = 1; n < name.length; n++) {
+    const anfang = name.slice(0, n).toLowerCase();
+    if (!namen.some((x) => x !== name && x.slice(0, n).toLowerCase() === anfang)) return name.slice(0, 1).toUpperCase() + name.slice(1, n);
+  }
+  return name;
+}
+
 export function el(tag, eigenschaften = {}, ...kinder) {
   const knoten = document.createElement(tag);
   for (const [name, wert] of Object.entries(eigenschaften)) {
