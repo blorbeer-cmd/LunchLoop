@@ -178,9 +178,14 @@ class MensaMaxFehler(RuntimeError):
 class SeitenFehler(MensaMaxFehler):
     """Mensahaus hat seine Seite geändert: fehlt benennt, was nicht mehr da ist. Es wird nie geklickt (seitencheck.py)."""
 
-    def __init__(self, fehlt: list[str], detail: str | None = None):
+    def __init__(self, fehlt: list[str], detail: str | None = None, woche: date | None = None):
         self.fehlt = list(fehlt)
-        super().__init__(seitencheck.meldung(self.fehlt, detail))
+        super().__init__(seitencheck.meldung(self.fehlt, detail, woche))
+
+
+def berliner_datum() -> date:
+    """Heute in Berlin (eigene Funktion, damit Tests mit festen Wochen den Tag bestimmen können)."""
+    return datetime.now(regeln.ZEITZONE).date()
 
 
 def montag(tag: date) -> date:
@@ -676,25 +681,34 @@ class Portal:
                                       and _ganze_woche_ohne_ausgabe(schnappschuss, montag(start), self.menue) is not None)
         fehlt = seitencheck.wochenseite(schnappschuss, self.menue, standardzeile_ohne_ausgabe)
         if fehlt:
-            raise SeitenFehler(fehlt)
+            raise SeitenFehler(fehlt, woche=montag(start))
         try:
             auswertung = woche_auswerten(schnappschuss, montag(start), self.menue)
         except SeitenFehler:
             raise
         except MensaMaxFehler as fehler:  # Aufbau unbekannt (keine Menüzellen, Zellen ohne Tag dieser Woche, …): ebenfalls Seitenänderung
-            raise SeitenFehler([], str(fehler)) from None
-        auswertung["aktionen_sichtbar"] = seitencheck.aktionen_sichtbar(schnappschuss, self.menue)  # nur zum Aufheben einer Pause
+            raise SeitenFehler([], str(fehler), montag(start)) from None
+        # für lesen() (Seitenänderung oder nur diese Woche) und zum Aufheben einer Pause
+        auswertung["aktionen_sichtbar"] = seitencheck.aktionen_sichtbar(schnappschuss, self.menue, berliner_datum())
         return schnappschuss, auswertung
 
     def woche_lesen(self, start: date) -> dict:
-        """Liest eine Woche für den Abruf. Bietet keine änderbare Menüzelle mehr „Bestellen“ oder „Stornieren“ an, ist das schon
-        hier eine Seitenänderung (Pause der Automatik vor dem ersten Klick, auch für die übrigen Kinder). Wochen ohne änderbare
-        Zelle (aktionen_sichtbar None, z. B. ganz gesperrt) sagen darüber nichts."""
-        schnappschuss, auswertung = self._schnappschuss(start)
-        fehlt = seitencheck.aktionen(schnappschuss, self.menue)
-        if fehlt:
-            raise SeitenFehler(fehlt)
-        return auswertung
+        """Liest eine Woche für den Abruf. Ob fehlende Knöpfe (aktionen_sichtbar False) eine Seitenänderung sind, entscheidet erst
+        lesen() über alle Wochen des Kindes (_ohne_aktionen_melden)."""
+        return self._schnappschuss(start)[1]
+
+    def _aktionen_in_nachbarwoche(self, start: date) -> bool:
+        """Bietet die Woche danach oder davor (nie eine vergangene) „Bestellen“ oder „Stornieren“ an? Dann ist der Aufbau der Seite bekannt
+        und nur die Woche `start` nicht änderbar. Liest nur; eine nicht lesbare Woche belegt nichts."""
+        for woche in (montag(start) + timedelta(weeks=1), montag(start) - timedelta(weeks=1)):
+            if woche < montag(berliner_datum()):
+                continue
+            try:
+                if self._schnappschuss(woche)[1]["aktionen_sichtbar"]:
+                    return True
+            except Exception:  # noqa: BLE001 - z. B. Woche im Portal nicht verfügbar
+                continue
+        return False
 
     def seitenmeldung_schliessen(self, trotz_frist: bool = False) -> dict | None:
         """Steht eine Meldung mit Rückfrage im Fenster der Seite, wird sie beantwortet: „Nein“, außer mit trotz_frist bei genau dem
@@ -906,12 +920,16 @@ class Portal:
         # Zelle. Ob storniert wurde, entscheidet wie immer allein das erneute Lesen.
         erlaubt = ["Bestellen"] if bestellen else ["Stornieren", "Bestellen"]
         schnappschuss, vorher = self._schnappschuss(start)
-        fehlt = seitencheck.aktionen(schnappschuss, self.menue)
-        if fehlt:  # Aufbau der Aktionen unbekannt: vor dem ersten Klick stoppen
-            raise SeitenFehler(fehlt)
+        fehlt = seitencheck.aktionen(schnappschuss, self.menue, berliner_datum())
+        if fehlt:  # vor dem ersten Klick stoppen: nur diese Woche ist nicht änderbar, oder der Aufbau der Aktionen ist unbekannt
+            if self._aktionen_in_nachbarwoche(start):
+                return {"woche": vorher, "tage": {tag: {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": WOCHE_OHNE_AKTIONEN} for tag in tage}}
+            raise SeitenFehler(fehlt, woche=montag(start))
         je_tag = {t["datum"]: t for t in vorher["tage"]}
         ergebnis: dict[date, dict] = {}
         gesendet: list[date] = []
+        # Nach Fristende abbestellte Tage lassen sich nicht neu bestellen: Ihr Knopf verschwindet zu Recht.
+        nach_frist = frozenset(trotz_frist) if aktion == "abbestellen" else frozenset()
 
         def nein(tag: date, grund: str) -> None:
             ergebnis[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": grund}
@@ -1028,9 +1046,9 @@ class Portal:
                             seite_geaendert = fehler  # bleibt für den Rest der Woche und das Ergebnis erhalten
                         nein(tag, "Die Seite war nach dem vorigen Klick nicht lesbar – nichts gesendet.")
                         continue
-                    fehlt_aktionen = seitencheck.aktionen(schnappschuss, self.menue)
+                    fehlt_aktionen = seitencheck.aktionen(schnappschuss, self.menue, berliner_datum(), nach_frist & frozenset(gesendet))
                     if fehlt_aktionen:  # Aktionen fehlen vorübergehend: Seitenänderung, auch wenn sie später wieder erscheinen
-                        seite_geaendert = SeitenFehler(fehlt_aktionen)
+                        seite_geaendert = SeitenFehler(fehlt_aktionen, woche=montag(start))
                         nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
                         continue
                     je_tag = {t["datum"]: t for t in frisch["tage"]}
@@ -1173,7 +1191,7 @@ class Portal:
         try:
             self.neu_laden(start)
             nachher_seite, nachher = self._schnappschuss(start)
-            fehlt_nachher = seitencheck.aktionen(nachher_seite, self.menue)
+            fehlt_nachher = seitencheck.aktionen(nachher_seite, self.menue, berliner_datum(), nach_frist & frozenset(gesendet))
         except Exception as fehler:  # noqa: BLE001 - nach dem Senden nie als Erfolg melden
             for tag in gesendet:
                 ergebnis[tag]["grund"] = "Nach dem Senden war die Seite nicht lesbar – bitte in MensaMax prüfen."
@@ -1183,7 +1201,7 @@ class Portal:
             return {"woche": woche, "tage": ergebnis}
         # Verschwinden die Aktionen erst durch die Klicks, bleibt das als Seitenänderung erkennbar (Pause der Automatik); der Stand
         # der Woche gilt dann als unbekannt, die gesendeten Tage werden unten wie sonst geprüft.
-        woche_wert = str(seite_geaendert) if seite_geaendert else nachher if not fehlt_nachher else str(SeitenFehler(fehlt_nachher))
+        woche_wert = str(seite_geaendert) if seite_geaendert else nachher if not fehlt_nachher else str(SeitenFehler(fehlt_nachher, woche=montag(start)))
         je_tag = {t["datum"]: t for t in nachher["tage"]}
         # Sicherung gegen Seiten, die mehr ändern als gewählt (z. B. ein Sammeldialog): Ändert sich ein nicht gewählter Tag, ist
         # nichts mehr "bestätigt", sondern alles unklar und in MensaMax zu prüfen.
@@ -1242,6 +1260,20 @@ def menue_von(menue: str | dict[str, str], kind: str) -> str:
     return menue.get(kind, MENUE) if isinstance(menue, dict) else menue
 
 
+WOCHE_OHNE_AKTIONEN = "MensaMax bietet in dieser Woche keine Änderung an (weder „Bestellen“ noch „Stornieren“) – nichts gesendet."
+
+
+def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str]) -> None:
+    """Wochen eines Kindes, in denen „Bestellen“ und „Stornieren“ fehlen, sind eine Seitenänderung (Pause der Automatik vor dem ersten
+    Klick), außer eine andere Woche desselben Abrufs bietet sie an: Dann ist der Aufbau bekannt und nur diese Woche nicht änderbar.
+    Belegt wird nur mit Wochen desselben Kindes, weil sich die Seite eines anderen Kontos unterscheiden kann."""
+    if any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in wochen_ergebnis.values()):
+        return
+    for start, wert in wochen_ergebnis.items():
+        if isinstance(wert, dict) and wert.get("aktionen_sichtbar") is False:
+            wochen_ergebnis[start] = str(SeitenFehler([seitencheck.AKTIONEN], woche=montag(start)))
+
+
 def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", start_url: str = START_URL,
           portal=Portal, fortschritt=None, abbruch=None, menue: str | dict[str, str] = MENUE) -> dict:
     """Liest je Kind die angegebenen Wochen. Ergebnis je Kind: {"wochen": {start: auswertung | Fehlertext}}.
@@ -1296,6 +1328,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                             wochen_ergebnis[w] = sitzung.woche_lesen(w)
                         except (MensaMaxFehler, BrowserFehler) as fehler:
                             wochen_ergebnis[w] = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
+                    _ohne_aktionen_melden(wochen_ergebnis)
                 finally:
                     _schliessen(kontext)
         finally:
