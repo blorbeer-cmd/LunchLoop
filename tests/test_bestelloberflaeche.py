@@ -679,7 +679,7 @@ class HandyKompakt(Bestellansicht):
                 seite.evaluate("scrollTo(0, document.body.scrollHeight)")
                 ende, leiste = seite.locator(".ueberblick").bounding_box(), seite.locator(".auswahlleiste").bounding_box()
                 self.assertLessEqual(ende["y"] + ende["height"], leiste["y"])
-                self.assertLessEqual(leiste["height"], 140)
+                self.assertLessEqual(leiste["height"], 132)
 
     def test_frist_vorbei_steht_lesbar_im_feld(self):
         self.anbieter.bestellt.add(("ben", MONTAG))

@@ -384,9 +384,11 @@
 
     /* Aktionsleiste: schwebt immer sichtbar über der Leiste der App (--leiste-unten). Der Platz darunter bleibt am Ende der Ansicht frei. */
     .auswahlleiste { position: fixed; z-index: 5; inset: auto var(--space-2) calc(var(--leiste-unten) + var(--space-2)); flex-wrap: nowrap; gap: var(--space-2); min-height: 0; padding: var(--space-2); background: var(--sheet); border-color: var(--field-edge); border-radius: var(--radius-m); box-shadow: 0 4px 18px var(--schatten); }
-    /* --auswahl-hoehe misst leiste.js */
-    .ueberblick { margin-bottom: calc(var(--auswahl-hoehe, 62px) + 2 * var(--space-2)); }
-    :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + var(--auswahl-hoehe, 62px) + 3 * var(--space-2)); }
+    .ueberblick { margin-bottom: calc(var(--touch) + 3 * var(--space-3)); }
+    :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + var(--touch) + 4 * var(--space-3)); }
+    /* Mit eigener Textzeile ist die Leiste höher: Es bleibt entsprechend mehr Platz frei. */
+    &:has(.auswahlleiste.zweizeilig) .ueberblick { margin-bottom: calc(3 * var(--touch) + 2 * var(--space-3)); }
+    &:has(.auswahlleiste.zweizeilig) :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch) + 3 * var(--space-3)); }
     .auswahl-text { flex: 1 1 0; min-height: 0; gap: 0 var(--space-2); line-height: 1.2; }
     .auswahl-text strong { font-size: var(--text-m); }
     #auswahlzahl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
