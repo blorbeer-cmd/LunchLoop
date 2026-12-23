@@ -1,4 +1,11 @@
-# Aktueller Auftrag: Kein Fehlalarm der Seitenprüfung in der Weihnachtswoche
+# Aktueller Auftrag: Zeitraum in der Wochenliste wählen
+
+**23.12.2026** · Rückmeldung des Nutzers zur Wochenliste in homebase: Mehrere Wochen lassen sich nur einzeln wählen, und „Heute“ fehlt. Entscheidung: Bedienung
+wie vorher mit Kalender, Wochenzahl, Pfeilen, „Heute“ und Filtern, nur ohne Detailtafel (Kern 1.8.0). Ohne Haken gelten wieder alle offenen Tage des
+Zeitraums. „Heute“ schwebt und erscheint nur, wenn die aktuelle Woche nicht zu sehen ist. Am Handy legt sich das Filterfeld über den Inhalt,
+auch in LunchLoop. homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Kein Fehlalarm der Seitenprüfung in der Weihnachtswoche, erledigt (PR #52)
 
 **23.12.2026** · homebase meldete „MensaMax hat seine Seite geändert“ und sperrte Bestellen, Abbestellen und Automatik für alle Wochen, vermutlich nur weil
 die Weihnachtswoche keine Knöpfe mehr zeigt. Vergangene Tage zählen nicht mehr mit, eine einzelne Woche ohne Knöpfe sperrt nicht mehr alles, und die Meldung
