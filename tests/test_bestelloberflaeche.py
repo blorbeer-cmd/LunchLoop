@@ -330,7 +330,8 @@ class NurWochenliste(Bestellansicht):
             with self.subTest(breite=breite):
                 seite = self.liste(breite)
                 seite.emulate_media(reduced_motion="reduce")
-                seite.set_viewport_size({"width": rahmen.BREITEN[breite]["width"], "height": 500})
+                # Am Handy so hoch, dass die erste Woche auch mit breiter Schrift (höhere Leiste) über der Leiste beginnt.
+                seite.set_viewport_size({"width": rahmen.BREITEN[breite]["width"], "height": 640 if breite == "handy" else 500})
                 heute, erste = seite.locator("#heute-sprung"), seite.locator("[data-montag]").first
                 seite.evaluate("spanneSetzen(12)")
                 expect(seite.locator("[data-montag]")).to_have_count(12)
