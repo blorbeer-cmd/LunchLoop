@@ -142,6 +142,7 @@ Abweichungen: [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Ab
   Fehlercode, ohne Namen und Kontodaten.
 - **Kennwörter** nur im Windows-Anmeldespeicher, nie in Oberfläche, Logs oder auf dem Handy.
 - **Löschfrist:** Gelesene Stände, Protokoll, Hinweise und abgeschlossene Aufträge werden nach einem Jahr gelöscht (wie homebase); offene Aufträge bleiben bis zur Klärung.
+- **Farbe und Foto der Kinder** sind freiwillig, bleiben in der Datenbank auf dem PC und verschwinden mit dem Entfernen des Kindes oder des Fotos.
 - **Doppelte oder falsche Buchungen** verhindert der Buchungsweg aus homebase (Vorschau, Prüfung
   vor jedem Klick, „gesendet“ vor dem Klick, offene Aufträge nur nachlesen).
 - **Haftung:** kostenlos, MIT-Lizenz („ohne Gewähr“), Hinweis beim ersten Start: Bestellungen im

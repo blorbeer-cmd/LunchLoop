@@ -2,7 +2,7 @@
    homebase. Alle Inhalte aus der API werden als Text eingesetzt (nie als HTML). Kennwörter kommen nie zurück. */
 import {
   $, ansicht as bestellansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlVerwerfen, datumKurz, einrichten, el, ergebnisListe, ergebnisZeigen, euro,
-  fensterOeffnen, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
+  fensterOeffnen, kinderzeichen, kinderzeichenFelder, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
 } from "./bestellung/index.js";
 import {pruefzugang} from "./pruefzugang.js";
 
@@ -13,6 +13,7 @@ const seite = {
   automatikSpeichert: false,       // ein Speichervorgang der Automatik läuft
   erststartGezeigt: false,         // Hinweis beim ersten Start, einmal je Seitenaufruf
   menues: null,                    // Menüs für das Kinderformular
+  kinder: [],                      // Kinder in ihrer Reihenfolge (Farbe und Foto im Kinderformular)
 };
 
 async function api(methode, pfad, inhalt) {
@@ -141,12 +142,13 @@ async function ansichtKinder(ziel) {
   const r = await api("GET", "kinder");
   const kinder = r.ok ? r.daten.kinder : [];
   seite.menues = r.ok ? {auswahl: r.daten.menue_auswahl, standard: r.daten.menue_standard} : {auswahl: [], standard: ""};
+  seite.kinder = kinder;
   const hinweis = r.ok
     ? [el("p", {klasse: "meldung"}, "Hier trägst du für jedes Kind das MensaMax-Konto ein. Das Kennwort bleibt auf diesem PC im Windows-Anmeldespeicher.")]
     : [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Kinder konnten nicht geladen werden: " + r.daten.fehler + " Die Konten sind nicht gelöscht."),
        el("button", {klasse: "knopf", type: "button", id: "kinder-neu-laden", onclick: () => neuLaden()}, "Erneut laden")];
-  const liste = kinder.map((k) => el("div", {klasse: "karte"},
-    el("div", {klasse: "zeile getrennt"}, el("h3", {}, k.name),
+  const liste = kinder.map((k, i) => el("div", {klasse: "karte"},
+    el("div", {klasse: "zeile getrennt"}, el("div", {klasse: "zeile"}, kinderzeichen(kinder, i), el("h3", {}, k.name)),
       el("span", {klasse: "muted small"}, k.kennwort_vorhanden ? "Kennwort gespeichert" : "Kein Kennwort gespeichert")),
     el("p", {klasse: "muted small"}, `Konto ${k.benutzer} · Projekt ${k.projekt} · Einrichtung ${k.einrichtung}`),
     el("p", {klasse: "small", "data-menue": k.id}, el("span", {klasse: "muted"}, "Standardmenü: "), k.menue_wirksam, k.menue ? "" : el("span", {klasse: "muted"}, " (wie in den Einstellungen)")),
@@ -179,6 +181,8 @@ function kindFormular(kind) {
   const feld = (name, beschriftung, wert = "", typ = "text", extra = {}) => el("label", {klasse: "feld"}, beschriftung, el("input", {name, type: typ, value: wert, ...extra}));
   const tage = new Set(kind ? kind.wochentage : ["mo", "di", "mi", "do", "fr"]);
   const meldung = el("p", {klasse: "meldung schlecht", role: "alert", hidden: true});
+  const stelle = neu ? seite.kinder.length : seite.kinder.findIndex((k) => k.id === kind.id);
+  const zeichen = kinderzeichenFelder(neu ? [...seite.kinder, {name: "", farbe: null, foto: null}] : seite.kinder, stelle);
   const formular = el("form", {klasse: "karte", novalidate: true},
     feld("name", "Name des Kindes", kind ? kind.name : "", "text", {required: true, autocomplete: "off"}),
     feld("kind", neu ? "Kürzel (wird aus dem Namen gebildet, änderbar)" : "Kürzel", kind ? kind.id : "", "text",
@@ -190,6 +194,7 @@ function kindFormular(kind) {
     menueWahl(kind ? kind.menue : null),
     el("fieldset", {klasse: "feld"}, el("legend", {}, "Bestellen an diesen Wochentagen"),
       el("div", {klasse: "zeile"}, WOCHENTAGE_ALLE.map(([k, name]) => el("label", {klasse: "haken"}, el("input", {type: "checkbox", name: "tag-" + k, checked: tage.has(k)}), name)))),
+    zeichen.feld,
     meldung,
     el("div", {klasse: "zeile"}, el("button", {klasse: "knopf haupt", type: "submit"}, "Speichern"),
       el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
@@ -200,6 +205,8 @@ function kindFormular(kind) {
     kuerzelFeld.addEventListener("input", () => { vonHand = kuerzelFeld.value.trim() !== ""; });
     formular.querySelector('[name="name"]').addEventListener("input", (e) => { if (!vonHand) kuerzelFeld.value = kuerzelAus(e.target.value); });
   }
+  zeichen.zeigen();
+  formular.querySelector('[name="name"]').addEventListener("input", zeichen.zeigen);  // der Buchstabe im Zeichen folgt dem Namen
   formular.addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = new FormData(formular);
@@ -220,6 +227,7 @@ function kindFormular(kind) {
     }
     if (f.get("kennwort")) eingabe.kennwort = f.get("kennwort");
     if ((f.get("menue") || null) !== (kind ? kind.menue : null) || neu) eingabe.menue = f.get("menue") || null;  // nur senden, was sich geändert hat
+    for (const [name, wert] of Object.entries(zeichen.werte())) if (wert !== (kind ? kind[name] : null)) eingabe[name] = wert;
     const marke = zustand.dialogNr;  // dieser Dialog: eine späte Antwort darf keinen später geöffneten schließen
     const r = await api("PUT", "kinder", eingabe);
     formular.querySelector('[name="kennwort"]').value = "";

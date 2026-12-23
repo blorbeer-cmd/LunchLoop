@@ -57,6 +57,12 @@ aufgeklappten Einzelheiten der Woche, mit dem Namen des Kindes). Hat an
 einem Tag kein Kind Betreuung (z. B. Schließtag), bekommt der Tag dafür eine eigene Zeile ohne Kästchen. Ein Hinweis ändert nichts daran, was sich bestellen
 lässt. LunchLoop nutzt das Feld nicht. Die App liefert nur Hinweise, die die angemeldete Person sehen darf.
 
+**Farbe und Foto der Kinder:** Beides ist freiwillig. Die Übersicht liefert je Kind `farbe` (Name aus `kinderzeichen.FARBEN` im Kern) und `foto` (Adresse
+eines quadratischen Bildes, `data:` oder von der App selbst). Im Formular der App zeigt `kinderzeichenFelder(kinder, i)` die Felder zum Einstellen:
+`feld` einsetzen, danach `zeigen()` aufrufen (auch nach jeder Änderung des Namens) und beim Speichern `werte()` senden. Der Server der App prüft beides mit
+`farbe_pruefen` und `foto_pruefen` und liefert Fotos nur an Personen, die die Kinder sehen dürfen. Das Formular steht in einem Element mit der Klasse
+`bestellung`.
+
 ## Bewegungen
 
 `bewegung.js` und `bestellung.css` enthalten kurze Bewegungen: Häkchen-Welle, rollende Zahlen, Fortschritt im Knopf, Menü aus dem Pfeil, gleitende
