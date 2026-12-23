@@ -392,6 +392,7 @@
     .auswahl-text { flex: 1 1 0; min-height: 0; gap: 0 var(--space-2); line-height: 1.2; }
     .auswahl-text strong { font-size: var(--text-m); }
     #auswahlzahl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .auswahlleiste:not(.aktiv) #auswahlzahl { white-space: normal; }  /* „Nächste Woche“ darf umbrechen, damit die Leiste ohne Auswahl auch mit breiter Schrift niedrig bleibt */
     /* Auch mit breiter Schrift bleibt die Leiste niedrig: höchstens zwei Zeilen Zahlen, der Hinweis „außerhalb“ bricht nie um. Was nicht passt, steht in einer eigenen Zeile (.zweizeilig, leiste.js). */
     #auswahlsumme { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 0.75rem; }
     .je-kind { white-space: nowrap; }
@@ -405,7 +406,7 @@
     .auswahlleiste > .kreuz { margin: 0; flex: none; width: var(--touch); }
     .auswahlleiste > .kreuz[hidden] { display: none !important; }
     .auswahl-knoepfe { flex: none; }
-    .auswahlleiste.zweizeilig { flex-wrap: wrap; }
+    .auswahlleiste.zweizeilig { flex-wrap: wrap; row-gap: var(--space-1); }
     .zweizeilig .auswahl-text { flex: 1 0 100%; padding: 0 var(--space-1); }
     .zweizeilig #auswahlsumme { display: block; }
     .auswahlleiste.zweizeilig:has(#auswahlliste) { padding-block: var(--space-2); }
