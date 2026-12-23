@@ -103,6 +103,7 @@ export function quadratSetzen(knoten, kind, t, datum) {
     knoten.setAttribute("aria-pressed", zustand.auswahl.has(kind.id + "|" + datum) ? "true" : "false");
     if (datum === heuteIso()) knoten.setAttribute("aria-current", "date"); else knoten.removeAttribute("aria-current");
     knoten.setAttribute("aria-label", knoten.title + (waehlbarJetzt ? "" : " (nicht wählbar)"));
+    if (zustand.auswahl.has(kind.id + "|" + datum)) knoten.title += status === "bestellt" ? " (zum Abbestellen gewählt)" : " (zum Bestellen gewählt)";  // vorgelesen wird aria-pressed
   }
   // Gewählt: Der Stand bleibt sichtbar, dazu kommen ein Rahmen und in der Ecke ein Haken (bestellen) oder Kreuz (abbestellen).
   const marke = zustand.auswahl.has(kind.id + "|" + datum) ? [wahlMarke(status)] : [];
@@ -215,7 +216,8 @@ export function uebersichtLeiste(u, aktiv) {
     ...(menues.length ? [] : [el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, {status: "bestellt", gewaehlt: true}), "Bestellt")]),
     ...[["nicht_bestellt", "Nicht bestellt"], ["unbekannt", "Stand unbekannt"], ...(u.kinder.some((k) => k.tage.some((t) => t.status === "nicht_bestellbar")) ? [["nicht_bestellbar", "Noch nicht bestellbar"]] : []), ["kein", `Kein ${app.tag}`]].map(([status, text]) =>
       el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, status === "kein" ? null : {status, gewaehlt: true}), text)),
-    el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq gewaehlt", "aria-hidden": "true"}, wahlMarke("")), "Zum Bestellen gewählt")];
+    el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq gewaehlt", "aria-hidden": "true"}, wahlMarke("")), "Zum Bestellen gewählt"),
+    el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq bestellt gewaehlt", "aria-hidden": "true"}, wahlMarke("bestellt")), "Zum Abbestellen gewählt")];
   const spaeter = !app.detailtafel && !!zustand.fensterVon;  // die App ist zu einer Woche hinter den nächsten zwölf gesprungen
   return el("section", {klasse: "ueberblick" + (app.detailtafel ? "" : " wochenliste"), "aria-labelledby": "ueberblick-titel"},
     el("div", {klasse: "ueberblick-kopf"}, el("h2", {id: "ueberblick-titel"}, spaeter ? `${u.wochen} Wochen ab KW ${kalenderwoche(u.von)}` : `Nächste ${u.wochen} Wochen`),
