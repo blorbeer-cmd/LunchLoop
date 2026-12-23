@@ -3912,7 +3912,8 @@ class Oberflaeche(unittest.TestCase):
         for name in ("Alle angezeigten Tage wählen", "Ben: alle Tage wählen", "KW 50: alle Tage wählen", "Mo., 07.12.: alle Kinder wählen"):
             with self.subTest(name=name):
                 flaeche = seite.get_by_label(name).evaluate("""e => { const l = e.closest('label'); const r = l.getBoundingClientRect();
-                    const v = getComputedStyle(l, '::before'); return [r.width - 2 * parseFloat(v.top), r.height - 2 * parseFloat(v.top)]; }""")
+                    const v = getComputedStyle(l, '::before'); const z = (seite) => parseFloat(v[seite]);
+                    return [r.width - z('left') - z('right'), r.height - z('top') - z('bottom')]; }""")
                 self.assertGreaterEqual(min(flaeche), 44, flaeche)
         seite.get_by_label("KW 50: alle Tage wählen").locator("xpath=..").click(position={"x": -6, "y": -6})  # neben dem sichtbaren Kästchen
         self.assertGreater(seite.evaluate("zustand.auswahl.size"), 0)

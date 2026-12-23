@@ -23,7 +23,7 @@
   .zeile.getrennt { justify-content: space-between; }
 
   .knopf { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--knopf); padding: 0 var(--space-4); border-radius: var(--radius-s); border: 1px solid var(--field-edge); background: var(--sheet); cursor: pointer; font-weight: 550; text-decoration: none; color: var(--ink); white-space: nowrap; }
-  .knopf::before { content: ""; position: absolute; inset: calc((var(--touch) - var(--knopf)) / -2) 0; }
+  .knopf::before { content: ""; position: absolute; inset: calc((var(--touch) - var(--knopf)) / -2 - 1px) 0; }  /* 1 px für den Rand, an dem die Fläche innen beginnt */
   .knopf.haupt { background: var(--plum); color: var(--on-plum); border-color: var(--plum); font-weight: 650; }
   .knopf.gefahr { background: var(--rose); color: var(--berry); border-color: var(--berry); }
   .knopf.leise { border-color: transparent; background: transparent; color: var(--plum); }
@@ -280,6 +280,7 @@
 
     /* Kopf: blättern und „Heute“ in einer Zeile, darunter ein Knopf mit der aktuellen Wahl. Er klappt Kinder, Zeitraum und Wochentage auf. */
     .woche-kopf { gap: var(--space-2); }
+    .wochenwahl { min-height: calc(var(--touch) + 2px); }
     .wochenwahl-mitte { white-space: nowrap; }
     .heute-knopf { padding: 0 var(--space-2); }
     .filterknopf { display: flex; flex: 1 0 100%; align-items: center; gap: var(--space-2); min-height: var(--touch); min-width: 0; padding: 0 var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-s); background: var(--paper); font-size: var(--text-s); font-weight: 600; text-align: left; cursor: pointer; }
@@ -303,6 +304,7 @@
     .seitenkopf h1 { flex: none; }
     .seitenkopf-rechts { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; }
     #abrufstand { flex: 1 1 0; min-width: 0; order: 0; text-align: right; }
+    #abrufen { width: var(--touch); }
     .aktionen { display: contents; }  /* die Leiste schwebt, hier bleibt keine Lücke */
 
     /* Tafel: je Tag eine Zeile, links Datum und Gericht, rechts je Kind ein Feld zum Antippen. Das Kästchen liegt unsichtbar über dem ganzen Feld. */
@@ -310,7 +312,8 @@
     .tafel thead th:first-child { width: auto; }
     .tafel thead th + th { width: 23%; }
     .tafel td, .tafel thead th + th { border-left: 0; }
-    .tafel th:first-child { padding-left: var(--space-2); }
+    .tafel th:first-child { padding-left: var(--space-3); }
+    .tafel thead th + th .gruppenwahl::before { inset: -3px -12px -21px; }  /* oben endet die Tafel: die Berührungsfläche reicht nach unten über den Namen */
     .tafel thead th { vertical-align: top; }
     .tafel-rahmen.lang { max-height: none; overflow: visible; }
     .tafel-rahmen.lang thead th { position: static; }
@@ -384,15 +387,16 @@
     .auswahlleiste:has(#auswahlliste) { padding-block: var(--space-1); }
     #auswahlliste-platz { display: flex; min-width: 0; }
     .auswahl-text .chip-knopf { min-height: 0; padding: 0 var(--space-1); font-size: 0.6875rem; line-height: 1.2; white-space: nowrap; }
-    .auswahl-text .chip-knopf::before { inset: -14px -4px; }
+    .auswahl-text .chip-knopf::before { inset: -16px -4px; }
     .auswahl-text .chip-knopf .symbol { display: none; }
     .name-lang { display: none; }
     .name-kurz { display: inline; font-weight: 700; }
-    .auswahlleiste > .kreuz { margin: 0; flex: none; }
+    .auswahlleiste > .kreuz { margin: 0; flex: none; width: var(--touch); }
     .auswahlleiste > .kreuz[hidden] { display: none !important; }
     .auswahl-knoepfe { flex: none; }
     .auswahl-knoepfe .knopf { min-height: var(--touch); }
     .auswahl-knoepfe .teilknopf > .knopf:first-child { padding: 0 var(--space-3); }
+    .auswahl-knoepfe .teilknopf > .pfeil { width: var(--touch); flex: none; }
     .auswahl-knoepfe .lang { display: none; }
     .auswahl-knoepfe .kurz { display: inline; }
     .aktionsmenue { top: auto; bottom: calc(100% + var(--space-3)); transform-origin: calc(100% - var(--knopf) / 2) calc(100% + var(--space-2)); }
