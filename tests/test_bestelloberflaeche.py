@@ -681,6 +681,51 @@ class HandyKompakt(Bestellansicht):
                 self.assertLessEqual(ende["y"] + ende["height"], leiste["y"])
                 self.assertLessEqual(leiste["height"], 132)
 
+    def test_jedes_feld_nennt_sein_kind_auch_bei_langen_und_aehnlichen_namen(self):
+        for kind, name in (("anna", "Anna-Lena"), ("marie", "Anna-Marie"), ("max", "Maximilian")):
+            self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG + rahmen.timedelta(days=7 * n) for n in range(4)])
+        for breite in (320, 390):
+            with self.subTest(breite=breite):
+                seite = self.schmal(breite)
+                seite.evaluate("spanneSetzen(4)")
+                seite.locator("tr.wochenzeile").nth(3).wait_for()
+                self.assertEqual(seite.locator(".kindname").evaluate_all("(k) => k.filter((e) => e.scrollWidth > e.clientWidth || getComputedStyle(e).textOverflow === 'ellipsis').map((e) => e.textContent)"), [])
+                letzte = seite.locator("tr:has([data-zeile$='2026-12-30'])")
+                letzte.scroll_into_view_if_needed()  # hier ist der Kopf mit den Namen längst aus dem Bild
+                self.assertEqual(letzte.locator(".zellkind").evaluate_all("(z) => z.filter((e) => e.checkVisibility()).map((e) => e.textContent)"), ["AL", "AM", "M"])
+                seite.locator('[id="w-anna|2026-12-07"]').check()
+                # Das Kürzel verdeckt weder das Zeichen noch den Text des Felds und ragt nicht hinaus.
+                self.assertEqual(seite.evaluate("""() => [...document.querySelectorAll(".zelle")].filter((z) => {
+                    const k = z.querySelector(".zellkind").getBoundingClientRect(), s = z.querySelector(".status .symbol").getBoundingClientRect(), f = z.querySelector(".tag-wahl").getBoundingClientRect();
+                    return k.right > f.right || (s.width && k.right > s.left && k.bottom > s.top + 1);
+                }).map((z) => z.dataset.zeile)"""), [])
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_zugeklappter_filter_zeigt_die_ganze_wahl(self):
+        for kind, name in (("anna", "Annabelle"), ("max", "Maximilian")):
+            self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG])
+        seite = self.schmal()
+        knopf = seite.locator("#filter-umschalten")
+        knopf.click()
+        seite.get_by_role("checkbox", name="Mi", exact=True).uncheck()
+        knopf.click()
+        expect(knopf).to_have_text("1 Woche · Annabelle, Maximilian · Mo, Di, Do, Fr")
+        self.assertTrue(knopf.locator(".filtertext").evaluate("(e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight"))
+
+    def test_nicht_bestellbarer_tag_nennt_am_handy_den_vollen_grund(self):
+        self.kinder_anlegen()
+
+        def sperren(kinder):
+            kinder["anna"]["2026-12-08"]["status"] = "nicht_bestellbar"
+        seite = self.mit_uebersicht(sperren)
+        feld = seite.locator('[data-zeile="anna|2026-12-08"] .status')
+        self.assertEqual(feld.get_attribute("data-kurz").replace("\u00ad", ""), "noch nicht bestellbar")
+        for breite in (320, 375):
+            seite.set_viewport_size({"width": breite, "height": 640})
+            self.assertTrue(feld.evaluate("(e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight"), breite)
+
     def test_frist_vorbei_steht_lesbar_im_feld(self):
         self.anbieter.bestellt.add(("ben", MONTAG))
         self.kinder_anlegen()

@@ -1,15 +1,18 @@
 /* Kleine Helfer ohne Zustand: Elemente bauen, Datum, Beträge, Symbole und Statusmarken. */
 /* Inhalte aus der API werden immer als Text eingesetzt (nie als HTML). */
 export const STATUS_TEXT = {bestellt: "Bestellt", nicht_bestellt: "Nicht bestellt", kein_angebot: "Kein Angebot", unbekannt: "Stand unbekannt", abbestellt: "Abbestellt", nicht_bestellbar: "Noch nicht bestellbar"};
-export const STATUS_KURZ = {bestellt: "bestellt", nicht_bestellt: "offen", kein_angebot: "kein Angebot", unbekannt: "unbekannt", abbestellt: "abbestellt", nicht_bestellbar: "noch nicht"};  // für die schmalen Felder am Handy; vorgelesen wird immer STATUS_TEXT
+export const STATUS_KURZ = {bestellt: "bestellt", nicht_bestellt: "offen", kein_angebot: "kein Angebot", unbekannt: "unbekannt", abbestellt: "abbestellt", nicht_bestellbar: "noch nicht bestell\u00ADbar"};  // für die schmalen Felder am Handy; vorgelesen wird immer STATUS_TEXT
 export const WOCHENTAGE = [["mo", "Mo"], ["di", "Di"], ["mi", "Mi"], ["do", "Do"], ["fr", "Fr"]];
 export const WOCHENTAGE_ALLE = [...WOCHENTAGE, ["sa", "Sa"], ["so", "So"]];  // Kinderformular: ein gespeicherter Sa/So bleibt sichtbar und änderbar
 export const KUERZEL_TAG = ["so", "mo", "di", "mi", "do", "fr", "sa"];
 export const $ = (sel) => document.querySelector(sel);
 
-/* Kürzel eines Kinds für schmale Stellen: der Anfangsbuchstabe, bei gleichem Anfang so viele Buchstaben, bis er eindeutig ist („Ann“, „Ant“). */
+/* Kürzel eines Kinds für schmale Stellen: der Anfangsbuchstabe, bei gleichem Anfang so viele Buchstaben, bis er eindeutig ist („Ann“, „Ant“).
+   Wären das mehr als drei, reichen bei Doppelnamen die Anfänge der Teile („AL“ und „AM“ für Anna-Lena und Anna-Marie). */
 export function kurzname(name, namen) {
+  const teile = (x) => x.split(/[\s-]+/).map((t) => t.slice(0, 1).toUpperCase()).join("");
   for (let n = 1; n < name.length; n++) {
+    if (n === 4 && teile(name).length > 1 && !namen.some((x) => x !== name && teile(x) === teile(name))) return teile(name);
     const anfang = name.slice(0, n).toLowerCase();
     if (!namen.some((x) => x !== name && x.slice(0, n).toLowerCase() === anfang)) return name.slice(0, 1).toUpperCase() + name.slice(1, n);
   }
