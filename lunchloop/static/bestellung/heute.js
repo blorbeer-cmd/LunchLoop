@@ -10,16 +10,24 @@ export function heuteKnopf() {
   return el("button", {klasse: "knopf heute-sprung", type: "button", id: "heute-sprung", title: "Zur aktuellen Woche", hidden: true, onclick: zuHeute}, symbol("runter"), "Heute");
 }
 
-/* Nach jedem Aufbau der Liste. Der Pfeil zeigt, wo die aktuelle Woche liegt: nach oben (früher) oder nach unten (später). */
-let beobachter = null;
+/* Zu sehen ist die Woche, wenn über der Aktionsleiste mindestens eine Fingerbreite von ihr frei liegt. Der Pfeil zeigt, wo sie sonst liegt: nach oben
+   (früher) oder nach unten (später). */
+const FREI = 44;
+export function heutePruefen() {
+  const knopf = $("#heute-sprung");
+  if (!knopf || !knopf.closest(".auswahlleiste").checkVisibility()) return;
+  const block = heuteBlock()?.getBoundingClientRect();  // ohne Block: geblättert oder gesprungen, die Woche steht nicht in der Liste
+  const unten = Math.min(innerHeight, knopf.closest(".auswahlleiste").getBoundingClientRect().top);
+  knopf.hidden = !!block && block.bottom >= FREI && block.top <= unten - FREI;
+  knopf.classList.toggle("nach-oben", block ? block.bottom < FREI : zustand.von > heuteIso());
+}
+
+/* Nach jedem Aufbau der Liste: Auch aufgeklappte Wochen und eine höhere Leiste verschieben, was zu sehen ist. Gescrollt und in der Größe geändert: index.js. */
+const groesse = new ResizeObserver(heutePruefen);
 export function heuteBeobachten() {
-  beobachter?.disconnect();
-  const block = heuteBlock(), knopf = $("#heute-sprung");
-  if (!knopf) return;
-  const zeigen = (sichtbar, oben) => { knopf.hidden = sichtbar; knopf.classList.toggle("nach-oben", oben); };
-  if (!block) { zeigen(false, zustand.von > heuteIso()); return; }  // geblättert oder gesprungen: Die Woche steht nicht in der Liste
-  beobachter = new IntersectionObserver((e) => { const letzter = e[e.length - 1]; zeigen(letzter.isIntersecting, letzter.boundingClientRect.top < 0); });
-  beobachter.observe(block);
+  groesse.disconnect();
+  for (const teil of document.querySelectorAll(".wochenliste, .wochenansicht .auswahlleiste")) groesse.observe(teil);
+  heutePruefen();
 }
 
 async function zuHeute() {

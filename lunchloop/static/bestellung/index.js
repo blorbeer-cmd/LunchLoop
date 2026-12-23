@@ -2,6 +2,7 @@
 import {neuaufbauNachholen} from "./ansicht.js";
 import {wegziehen} from "./bewegung.js";
 import {$} from "./grund.js";
+import {heutePruefen} from "./heute.js";
 import {auswahlAnpassen, aktionsMenueSchliessen} from "./leiste.js";
 import "./vorschau.js";  // setzt die Vorschaufunktionen in austauschbar; ohne sie hätte der Bestellknopf kein Ziel
 import {filterVerlassen} from "./tafel.js";
@@ -21,6 +22,8 @@ export function einrichten(angaben) {
   document.addEventListener("click", (e) => { if (!e.target.closest?.(".teilknopf")) aktionsMenueSchliessen(); filterVerlassen(e.target); });
   document.addEventListener("focusout", (e) => { if (e.target.closest?.(".filterfeld")) filterVerlassen(e.relatedTarget); });
   window.addEventListener("resize", auswahlAnpassen);
+  window.addEventListener("resize", heutePruefen);
+  document.addEventListener("scroll", heutePruefen, {passive: true, capture: true});
   for (const fenster of [$("#fenster"), $("#kalender")]) wegziehen(fenster);
   $("#kalender").addEventListener("close", neuaufbauNachholen);
 }
