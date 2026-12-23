@@ -20,7 +20,7 @@ from pathlib import Path
 import threading
 
 from . import einstellungen
-from .bestellkern import bestandsvergleich, regeln
+from .bestellkern import bestandsvergleich, kinderzeichen, regeln
 from .bestellkern.konto import MensaMaxKonto
 
 # Hinweis, den der Lesedienst (mensamax.py, MensaMaxFehler in zeigen) für eine Woche speichert, die das Portal nicht anbietet.
@@ -40,7 +40,9 @@ CREATE TABLE IF NOT EXISTS kinder (
     wochentage TEXT NOT NULL,
     zuordnung TEXT NOT NULL,
     position INTEGER NOT NULL,
-    menue TEXT
+    menue TEXT,
+    farbe TEXT,
+    foto TEXT
 );
 CREATE TABLE IF NOT EXISTS sim_bestellungen (
     kind TEXT NOT NULL,
@@ -131,7 +133,7 @@ AUFBEWAHRUNG_TAGE = 365  # Löschfrist für gelesene Stände, Protokolle und abg
 BUCHUNG_ZUSTAENDE = BUCHUNG_OFFEN + ("bestaetigt", "nicht_gebucht")
 
 
-_BLEIBT = object()  # kind_speichern: Standardmenü nicht angegeben, bisherigen Wert behalten
+_BLEIBT = object()  # kind_speichern: Standardmenü, Farbe oder Foto nicht angegeben, bisherigen Wert behalten
 
 
 class DatenFehler(RuntimeError):
@@ -154,6 +156,9 @@ class Speicher:
                 db.execute("ALTER TABLE abruf_essen ADD COLUMN menues TEXT")
             if "menue" not in [z[1] for z in db.execute("PRAGMA table_info(kinder)")]:  # Datenbank aus einer früheren Version: Standardmenü je Kind nachrüsten
                 db.execute("ALTER TABLE kinder ADD COLUMN menue TEXT")
+            for spalte in ("farbe", "foto"):  # Datenbank aus einer früheren Version: Farbe und Foto je Kind nachrüsten
+                if spalte not in [z[1] for z in db.execute("PRAGMA table_info(kinder)")]:
+                    db.execute(f"ALTER TABLE kinder ADD COLUMN {spalte} TEXT")
             stand = db.execute("SELECT wert FROM meta WHERE schluessel = 'schema'").fetchone()
             if stand is None:
                 db.execute("INSERT INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
@@ -162,8 +167,8 @@ class Speicher:
 
     # --- Kinder und MensaMax-Konten ---------------------------------------------
     def kind_speichern(self, kind: str, name: str, konto: MensaMaxKonto, wochentage: tuple[str, ...] = ("mo", "di", "mi", "do", "fr"),
-                       menue=_BLEIBT) -> None:
-        """Legt ein Kind an oder ändert es. menue: Standardmenü des Kindes (None = das Menü aus den Einstellungen); nicht angegeben bleibt es. Ändert sich das MensaMax-Konto, bekommt die Zuordnung eine neue Kennung: Verspätete
+                       menue=_BLEIBT, farbe=_BLEIBT, foto=_BLEIBT) -> None:
+        """Legt ein Kind an oder ändert es. menue: Standardmenü des Kindes (None = das Menü aus den Einstellungen); nicht angegeben bleibt es, ebenso Farbe und Foto. Ändert sich das MensaMax-Konto, bekommt die Zuordnung eine neue Kennung: Verspätete
         Ergebnisse des alten Kontos werden dann nie gespeichert und zählen nie."""
         if konto.kind != kind:
             raise ValueError("Konto gehört zu einem anderen Kind.")
@@ -172,15 +177,17 @@ class Speicher:
         if not wochentage or any(t not in regeln.WOCHENTAGE for t in wochentage) or len(set(wochentage)) != len(wochentage):
             raise ValueError("Wochentage: nur mo bis so, je einmal.")
         with self.sperre, self._verbindung() as db:
-            alt = db.execute("SELECT projekt, einrichtung, benutzer, zuordnung, position, menue FROM kinder WHERE id = ?", (kind,)).fetchone()
+            alt = db.execute("SELECT projekt, einrichtung, benutzer, zuordnung, position, menue, farbe, foto FROM kinder WHERE id = ?", (kind,)).fetchone()
             if menue is _BLEIBT:
                 menue = alt[5] if alt else None
             elif menue is not None:
                 menue = einstellungen.menue_pruefen(menue)
+            farbe = (alt[6] if alt else None) if farbe is _BLEIBT else kinderzeichen.farbe_pruefen(farbe)
+            foto = (alt[7] if alt else None) if foto is _BLEIBT else kinderzeichen.foto_pruefen(foto)
             zuordnung = alt[3] if alt and tuple(alt[:3]) == (konto.projekt, konto.einrichtung, konto.benutzer) else secrets.token_hex(6)
             position = alt[4] if alt else db.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM kinder").fetchone()[0]
-            db.execute("INSERT OR REPLACE INTO kinder (id, name, projekt, einrichtung, benutzer, wochentage, zuordnung, position, menue) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (kind, name.strip(), konto.projekt, konto.einrichtung, konto.benutzer, json.dumps(list(wochentage)), zuordnung, position, menue))
+            db.execute("INSERT OR REPLACE INTO kinder (id, name, projekt, einrichtung, benutzer, wochentage, zuordnung, position, menue, farbe, foto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (kind, name.strip(), konto.projekt, konto.einrichtung, konto.benutzer, json.dumps(list(wochentage)), zuordnung, position, menue, farbe, foto))
 
     def kind_entfernen(self, kind: str) -> bool:
         with self.sperre, self._verbindung() as db:
@@ -188,8 +195,8 @@ class Speicher:
 
     def kinder(self) -> list[dict]:
         with self._verbindung() as db:
-            zeilen = db.execute("SELECT id, name, wochentage, menue FROM kinder ORDER BY position").fetchall()
-        return [{"id": i, "name": n, "wochentage": json.loads(w), "menue": m} for i, n, w, m in zeilen]
+            zeilen = db.execute("SELECT id, name, wochentage, menue, farbe, foto FROM kinder ORDER BY position").fetchall()
+        return [{"id": i, "name": n, "wochentage": json.loads(w), "menue": m, "farbe": f, "foto": b} for i, n, w, m, f, b in zeilen]
 
     def anbieter_parameter(self) -> dict:
         """Adresse und Menü je Kind (Standardmenü des Kindes, sonst das Menü aus den Einstellungen) aus demselben Datenbankstand,
