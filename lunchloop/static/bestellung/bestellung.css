@@ -371,11 +371,14 @@
     .auswahl-text { flex: 1 1 0; min-height: 0; gap: 0 var(--space-2); line-height: 1.2; }
     .auswahl-text strong { font-size: var(--text-m); }
     #auswahlzahl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #auswahlsumme { font-size: 0.75rem; }
+    /* Auch mit breiter Schrift bleibt die Leiste niedrig: höchstens zwei Zeilen Zahlen, der Hinweis „außerhalb“ bricht nie um. */
+    #auswahlsumme { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 0.75rem; }
     .je-kind { white-space: nowrap; }
-    .auswahl-text .chip-knopf { min-height: 0; padding: 0 var(--space-1); font-size: 0.6875rem; line-height: 1.2; }
+    .auswahlleiste:has(#auswahlliste) { padding-block: var(--space-1); }
+    #auswahlliste-platz { display: flex; min-width: 0; }
+    .auswahl-text .chip-knopf { min-height: 0; padding: 0 var(--space-1); font-size: 0.6875rem; line-height: 1.2; white-space: nowrap; }
     .auswahl-text .chip-knopf::before { inset: -14px -4px; }
-    .auswahl-text .chip-knopf .symbol { width: 11px; height: 11px; }
+    .auswahl-text .chip-knopf .symbol { display: none; }
     .name-lang { display: none; }
     .name-kurz { display: inline; font-weight: 700; }
     .auswahlleiste > .kreuz { margin: 0; flex: none; }
@@ -395,6 +398,8 @@
     .heute-knopf { padding: 0 var(--space-1); }
     .tag-wahl .status, .auswahl-text #auswahlsumme { font-size: 0.625rem; }
     .auswahl-text strong, .auswahl-knoepfe .kurz { font-size: var(--text-s); }
+    .auswahlleiste { gap: var(--space-1); }
+    .auswahl-text .chip-knopf { padding: 0; border: 0; background: none; font-size: 0.625rem; text-decoration: underline; }  /* ohne Rahmen passt der Hinweis auch mit breiter Schrift neben das Kreuz */
     .auswahl-knoepfe .teilknopf > .knopf:first-child { padding: 0 var(--space-2); }
   }
 
