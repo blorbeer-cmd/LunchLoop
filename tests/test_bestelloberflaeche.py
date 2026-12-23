@@ -646,6 +646,70 @@ class HandyKompakt(Bestellansicht):
                 seite.locator("#filter-umschalten").click()
                 self.assertEqual(seite.evaluate(zu_klein), [])
 
+    GEKUERZT = """() => [...document.querySelectorAll(".auswahl-text, .auswahl-text *, .gericht-zeile, .gericht-je-kind")]
+        .filter((e) => e.checkVisibility() && !e.closest(".nur-vorleser") && ((e.id !== "auswahlsumme" && e.scrollWidth > e.clientWidth + 1) || e.scrollHeight > e.clientHeight + 4) && getComputedStyle(e).overflow !== "visible")
+        .map((e) => e.id || e.className)"""
+
+    def mit_uebersicht(self, aendern):
+        """Öffnet die Handyansicht mit einer veränderten Übersicht (erfundene Daten)."""
+        def antworten(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            aendern({k["id"]: {t["datum"]: t for t in k["tage"]} for k in daten["kinder"]})
+            route.fulfill(response=antwort, body=json.dumps(daten))
+        return self.seite("handy", vorbereiten=lambda kontext: kontext.route("**/api/uebersicht*", antworten))
+
+    def test_leiste_nennt_alle_kinder_vollstaendig_und_verdeckt_das_ende_nicht(self):
+        for kind, name in (("anna", "Anna"), ("anton", "Anton"), ("ben", "Ben"), ("cleo", "Cleo")):
+            self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+        self.anbieter.bestellt.update({(kind, MONTAG + rahmen.timedelta(days=i)) for kind in ("anna", "anton", "ben", "cleo") for i in range(5)})
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG, MONTAG + rahmen.timedelta(days=7)])
+        for breite in (320, 390):
+            with self.subTest(breite=breite):
+                seite = self.schmal(breite)
+                self.assertEqual(seite.evaluate(self.GEKUERZT), [])
+                seite.evaluate("spanneSetzen(4)")
+                seite.locator("tr.wochenzeile").nth(3).wait_for()
+                seite.get_by_label("Alle angezeigten Tage wählen").check()
+                seite.evaluate("aktionModusWaehlen('bestellen')")
+                for name in ("Ann ", "Ant ", "B ", "C "):  # eindeutig auch bei gleichem Anfangsbuchstaben
+                    expect(seite.locator(".name-kurz").get_by_text(name.strip(), exact=True)).to_be_visible()
+                seite.wait_for_function("() => document.getAnimations().length === 0")
+                self.assertEqual(seite.evaluate(self.GEKUERZT), [])
+                seite.evaluate("scrollTo(0, document.body.scrollHeight)")
+                ende, leiste = seite.locator(".ueberblick").bounding_box(), seite.locator(".auswahlleiste").bounding_box()
+                self.assertLessEqual(ende["y"] + ende["height"], leiste["y"])
+                self.assertLessEqual(leiste["height"], 140)
+
+    def test_frist_vorbei_steht_lesbar_im_feld(self):
+        self.anbieter.bestellt.add(("ben", MONTAG))
+        self.kinder_anlegen()
+
+        def vorbei(kinder):
+            kinder["anna"]["2026-12-07"]["frist_bestellen_vorbei"] = True
+            kinder["ben"]["2026-12-07"]["frist_abbestellen_vorbei"] = True
+        seite = self.mit_uebersicht(vorbei)
+        for kind in ("anna", "ben"):
+            frist = seite.locator(f'[data-zeile="{kind}|2026-12-07"] .frist')
+            expect(frist).to_have_text("Frist vorbei")
+            self.assertGreaterEqual(frist.evaluate("(e) => parseFloat(getComputedStyle(e).fontSize)"), 11)
+            feld = seite.locator(f'[data-zeile="{kind}|2026-12-07"]').bounding_box()
+            box = frist.bounding_box()
+            self.assertTrue(box["x"] >= feld["x"] and box["x"] + box["width"] <= feld["x"] + feld["width"], (box, feld))
+
+    def test_lange_gerichte_und_preise_werden_nie_gekuerzt(self):
+        self.kinder_anlegen()
+
+        def lang(kinder):
+            for kind in ("anna", "ben"):
+                kinder[kind]["2026-12-07"]["gericht"] = "Kartoffelgratin mit Brokkoli, dazu gemischter Salat und Obst"
+            kinder["anna"]["2026-12-08"]["gericht"] = "Vollkornnudeln mit Tomatensoße, dazu Rohkost"
+        seite = self.mit_uebersicht(lang)
+        expect(seite.locator(".gericht-zeile").first).to_have_text("Kartoffelgratin mit Brokkoli, dazu gemischter Salat und Obst · 3,80 €")
+        expect(seite.locator('[data-gerichte="2026-12-08"]')).to_have_text(re.compile(r"^A: Vollkornnudeln mit Tomatensoße, dazu Rohkost · 3,80 €\s+B: Nudeln · 3,80 €$"))
+        self.assertEqual(seite.evaluate(self.GEKUERZT), [])
+        self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_verschiedene_gerichte_stehen_unter_dem_datum(self):
         self.kinder_anlegen()
 
@@ -656,5 +720,5 @@ class HandyKompakt(Bestellansicht):
             route.fulfill(response=antwort, body=json.dumps(daten))
         seite = self.seite("handy", vorbereiten=lambda kontext: kontext.route("**/api/uebersicht*", anderes))
         expect(seite.locator('[data-gerichte="2026-12-07"]')).to_be_visible()
-        expect(seite.locator('[data-gerichte="2026-12-07"]')).to_have_text("A Nudeln · 3,80 €, B Reis · 3,80 €")
+        expect(seite.locator('[data-gerichte="2026-12-07"]')).to_have_text(re.compile(r"^A: Nudeln · 3,80 €\s+B: Reis · 3,80 €$"))
         expect(seite.locator('[data-gerichte="2026-12-08"]')).to_be_hidden()

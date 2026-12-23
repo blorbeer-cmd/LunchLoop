@@ -1297,13 +1297,14 @@ class Oberflaeche(unittest.TestCase):
                 if breite == "pc":
                     self.assertLessEqual(max(hoehen) - min(hoehen), 1, hoehen)  # nichts springt, wenn der Hinweis erscheint oder verschwindet
                 else:
-                    self.assertLessEqual(max(hoehen), 76, hoehen)  # am Handy schwebt die Leiste: Sie bleibt niedrig und verschiebt nichts
+                    self.assertLessEqual(max(hoehen[:2]), 76, hoehen)  # am Handy schwebt die Leiste: Sie bleibt niedrig und verschiebt nichts
+                    self.assertLessEqual(hoehen[2], 120, hoehen)  # mit breiter Schrift braucht der Hinweis eine eigene Zeile
                     for weite in (390, 320):  # breite Schriften des Geräts: Laufweite statt einer Schrift, die nicht überall installiert ist
                         seite.set_viewport_size({"width": weite, "height": 760})
-                        seite.locator(".auswahlleiste").evaluate("(l) => l.style.letterSpacing = '0.12em'")
-                        self.assertLessEqual(hoehe(), 76, weite)
+                        seite.locator(".auswahlleiste").evaluate("(l) => { l.style.letterSpacing = '0.12em'; auswahlAktualisieren(); }")
+                        self.assertLessEqual(hoehe(), 120, weite)
                         hinweis, kreuz = seite.locator("#auswahlliste").bounding_box(), seite.locator("#auswahl-leeren").bounding_box()
-                        self.assertLessEqual(hinweis["x"] + hinweis["width"], kreuz["x"], weite)  # der Hinweis liegt nie unter dem Kreuz
+                        self.assertLessEqual(hinweis["x"] + hinweis["width"], kreuz["x"] if hinweis["y"] + hinweis["height"] > kreuz["y"] else weite, weite)  # der Hinweis liegt nie unter dem Kreuz
                         self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         kontext = self.browser.new_context(viewport={"width": 1800, "height": 900})  # breites Fenster: alles in einer Zeile
         self.addCleanup(kontext.close)
