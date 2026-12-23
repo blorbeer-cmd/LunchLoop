@@ -544,6 +544,7 @@ class HandyKompakt(Bestellansicht):
         expect(knopf).to_have_attribute("aria-expanded", "true")
         zwei_wochen.check()
         expect(knopf).to_have_text("2 Wochen · Anna, Ben · Mo–Fr")
+        self.assertLess(seite.locator(".filterzeile").bounding_box()["height"], 240)  # Zeitraum und Wochentage ohne Lücken untereinander
         expect(zwei_wochen).to_be_visible()  # die Tafel wurde neu aufgebaut, die Wahl bleibt offen
         seite.get_by_role("checkbox", name="Ben", exact=True).uncheck()
         seite.get_by_role("checkbox", name="Mi", exact=True).uncheck()

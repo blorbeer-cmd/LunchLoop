@@ -186,7 +186,7 @@ export function wochenKarte(kinder, montag) {
     el("button", {klasse: "chip kal-knopf" + (eigen ? " aktiv" : ""), type: "button", id: "eigener-zeitraum", "aria-haspopup": "dialog", "aria-pressed": eigen ? "true" : "false",
       onclick: kalenderOeffnen}, symbol("kalender"), eigen ? `Eigener Zeitraum: ${datumKnapp(eigen.von)}–${datumKnapp(eigen.bis)}` : "Eigener Zeitraum …"));
   const tage = WOCHENTAGE_ALLE.filter(([kz]) => WOCHENTAGE.some(([w]) => w === kz) || kinder.some((k) => k.tage.some((t) => tagInTafel(t) && KUERZEL_TAG[new Date(t.datum + "T12:00:00").getDay()] === kz)));
-  const tageWahl = el("div", {klasse: "chips filter tage-wahl", role: "group", "aria-label": "Wochentage"}, el("span", {klasse: "chips-titel", "aria-hidden": "true"}, "Wochentage"),
+  const tageWahl = el("div", {klasse: "chips filter", role: "group", "aria-label": "Wochentage"}, el("span", {klasse: "chips-titel", "aria-hidden": "true"}, "Wochentage"),
     tage.map(([kz, text]) => el("label", {klasse: "chip"}, el("input", {type: "checkbox", checked: !zustand.wochentageAus.has(kz), "data-wochentag": kz,
         onchange: (e) => { if (e.target.checked) zustand.wochentageAus.delete(kz); else zustand.wochentageAus.add(kz); wocheNeuZeichnen(); document.querySelector(`[data-wochentag="${kz}"]`)?.focus(); }}), text)));
   return el("section", {klasse: "woche karte" + (zustand.filterOffen ? " filter-offen" : ""), id: "wochenkarte", "aria-label": `${name}, ${datumKurz(montag)} bis ${datumKurz(bis)}`},
