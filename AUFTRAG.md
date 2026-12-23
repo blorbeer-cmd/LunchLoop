@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Farbe und Foto je Kind einstellbar
+# Aktueller Auftrag: Zeitraum in der Wochenliste wählen
+
+**23.12.2026** · Rückmeldung des Nutzers zur Wochenliste in homebase: Mehrere Wochen lassen sich nur einzeln wählen, und „Heute“ fehlt. Entscheidung: Bedienung
+wie vorher mit Kalender, Wochenzahl, Pfeilen, „Heute“ und Filtern, nur ohne Detailtafel (Kern 1.8.0). Ohne Haken gelten wieder alle offenen Tage des
+Zeitraums. Die Ansicht von LunchLoop bleibt gleich, homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Farbe und Foto je Kind einstellbar, erledigt (PR #51)
 
 **23.12.2026** · Der Nutzer möchte die Kinder leichter unterscheiden und je Kind eine Farbe und ein Foto einstellen, in LunchLoop und in homebase. In
 LunchLoop stehen beide unter Einstellungen → Kinder und bleiben auf dem PC der Familie. Prüfung, Zeichen und Felder liegen im gemeinsamen Kern (1.7.0),
