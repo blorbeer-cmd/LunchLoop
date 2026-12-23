@@ -167,10 +167,10 @@ Abweichungen: [`docs/bestellkern-abgleich.md`](docs/bestellkern-abgleich.md), Ab
 angezeigten Benutzernamen, das Menü „Essen bestellen / stornieren“, die Wochenanzeige, Menüzellen,
 die Markierung „= bereits bestellt“ und die Aktionen „Bestellen“ und „Stornieren“. Fehlt etwas,
 klickt die App nichts mehr, pausiert die Automatik und meldet, was fehlt. Die Aktionen prüft LunchLoop wie homebase schon beim Lesen:
-Bieten alle gelesenen Wochen eines Kindes mit änderbaren Menüzellen nach heute und ihre Nachbarwochen nirgends „Bestellen“ oder „Stornieren“ an,
-gilt die Seite als geändert. Fehlen die Knöpfe nur in einzelnen Wochen, lassen sich nur diese nicht ändern. Vergangene Tage, heute und ganz gesperrte
-Wochen (nur gesperrte Zellen, z. B. noch nicht freigegeben) sagen darüber nichts; dann zählt die nächste Woche, bis zu
-zwölf Wochen voraus. Eine Pause wegen fehlender Aktionen endet, wenn irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird.
+Bieten alle gelesenen Wochen eines Kindes mit änderbaren Menüzellen nach heute und die Wochen danach (bis zu zwölf voraus)
+nirgends „Bestellen“ oder „Stornieren“ an, gilt die Seite als geändert. Fehlen die Knöpfe nur in einzelnen Wochen, lassen sich nur diese nicht ändern. Vergangene Tage, heute und ganz gesperrte
+Wochen (nur gesperrte Zellen, z. B. noch nicht freigegeben) sagen darüber nichts. Eine Pause wegen fehlender
+Aktionen endet, wenn irgendwo wieder „Bestellen“ oder „Stornieren“ angeboten wird.
 
 **Rückfrage nach Fristende (aus homebase, 12/2026):** Storniert man nach Ablauf der Bestellfrist, fragt Mensahaus in einem Fenster der
 Seite (kein Browserdialog): „Die Bestellfrist ist bereits abgelaufen, eine erneute Bestellung für diesen Tag ist nicht mehr möglich.

@@ -152,9 +152,9 @@ Fehlalarm „Seite geändert“ in der Weihnachtswoche behoben (Meldung des Nutz
 
 - `seitencheck.aktionen` und `aktionen_sichtbar` brauchen das Berliner Datum: Vergangene Tage und heute belegen keine fehlenden Knöpfe mehr.
 - `mensamax.lesen`: Fehlen die Knöpfe nur in einer Woche und bietet eine andere Woche desselben Kindes sie an, bleibt der Stand lesbar und nichts
-  wird pausiert. Belegt der Abruf das nicht selbst (z. B. nur eine Woche gelesen), sieht er in der Woche danach und davor nach. Sagt eine
-  davon nichts aus (Ferien, ganz gesperrt), zählt die nächste, bis zu zwölf Wochen voraus (`mensamax.NACHSEHEN_WOCHEN`). Fehlen sie
-  auch dort, bleibt es bei „Seite geändert“ mit Pause.
+  wird pausiert. Belegt der Abruf das nicht selbst (z. B. nur eine Woche gelesen), sieht er in den Wochen danach und davor nach, bis zu
+  zwölf Wochen voraus (`mensamax.NACHSEHEN_WOCHEN`). „Abbrechen“ beendet auch dieses Nachsehen, ohne eine Pause zu setzen. Fehlen sie
+  überall, bleibt es bei „Seite geändert“ mit Pause.
 - `Portal.buchen_woche`: Bietet eine Woche keine Knöpfe an, wird dort nie geklickt. Zeigt eine Nachbarwoche sie (wie beim Lesen), meldet das Ergebnis die Tage
   als „nicht gesendet“ (`mensamax.WOCHE_OHNE_AKTIONEN`), und die übrigen Wochen desselben Laufs gehen weiter; sonst stoppt der Lauf wie bisher.
 - Nach Fristende abbestellte Tage (`trotz_frist`) verlieren ihren Knopf zu Recht und gelten danach nicht als Seitenänderung. Dasselbe gilt für

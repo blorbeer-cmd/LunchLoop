@@ -567,8 +567,8 @@ class LesedienstGegenTestportal(unittest.TestCase):
         speicher, _ = speicher_mit_zwei_kindern(self)
         self.heute = MO  # Montag: Die Woche davor ist vergangen und wird nicht gelesen
         woche = {MO + timedelta(days=i) for i in range(7)}
-        self.portal.ohne_knopf["anna-test"] = woche | {t + timedelta(days=7) for t in woche}
-        gelesen = self.lesen([ANNA], [MO])  # auch die nächste Woche bietet nichts an (die davor ist vergangen): Seitenänderung
+        self.portal.ohne_knopf["anna-test"] = {t + timedelta(weeks=i) for t in woche for i in range(mensamax.NACHSEHEN_WOCHEN + 1)}
+        gelesen = self.lesen([ANNA], [MO])  # keine Woche bis zur Grenze bietet etwas an (die davor ist vergangen): Seitenänderung
         abruf.seite_pruefen(speicher, gelesen, JETZT)
         self.assertIn("Woche ab 07.12.2026", automatik.pause_grund(speicher))
         self.portal.ohne_knopf["anna-test"] = woche
@@ -592,6 +592,41 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertEqual(ergebnis[naechste]["tage"][spaeter]["ergebnis"], "bestaetigt")
         self.assertEqual(self.portal.bestellt["anna-test"], {spaeter})
 
+    def test_mehrere_wochen_ohne_aktionen_hintereinander_sind_keine_seitenaenderung(self):
+        # Review PR #52, Runde 4: Die Suche endete bei der ersten Nachbarwoche ohne Knöpfe, obwohl die Woche danach sie zeigt.
+        danach = MO + timedelta(days=14)
+        tag, spaeter = MO + timedelta(days=1), danach + timedelta(days=1)
+        self.heute = MO
+        self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(14)}
+        self.assertIsInstance(self.lesen([ANNA], [MO])["anna"]["wochen"][MO], dict)
+        gesendet = []
+        ergebnis = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {tag: PREIS}, danach: {spaeter: PREIS}}}, "bestellen",
+                                   lambda kind, t: gesendet.append(t), browser_kanal(), start_url=self.start_url)["anna"]["wochen"]
+        self.assertEqual(gesendet, [spaeter])
+        self.assertEqual(ergebnis[MO]["tage"][tag]["grund"], mensamax.WOCHE_OHNE_AKTIONEN)
+        self.assertEqual(ergebnis[danach]["tage"][spaeter]["ergebnis"], "bestaetigt")
+
+    def test_abbrechen_beendet_auch_das_nachsehen_in_nachbarwochen(self):
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        self.heute = MO
+        self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(7 * (mensamax.NACHSEHEN_WOCHEN + 1))}
+        schnappschuss, gezeigt = mensamax.Portal._schnappschuss, []
+
+        def zaehlen(portal, start):
+            gezeigt.append(start)
+            return schnappschuss(portal, start)
+
+        with patch.object(mensamax.Portal, "_schnappschuss", zaehlen):
+            gelesen = mensamax.lesen([ANNA], self.geheim, [MO], browser_kanal(), start_url=self.start_url, abbruch=lambda: len(gezeigt) >= 2)
+        self.assertEqual(gezeigt, [MO, MO + timedelta(days=7)])  # nach dem Abbruch keine weitere Woche
+        self.assertIsInstance(gelesen["anna"]["wochen"][MO], dict)  # nicht zu Ende geprüft: keine Seitenänderung gemeldet
+        abruf.seite_pruefen(speicher, gelesen, JETZT)
+        self.assertIsNone(automatik.pause_grund(speicher))
+        speicher.seitencheck_setzen(mensamax.seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+        abruf.seite_pruefen(speicher, gelesen, JETZT)
+        self.assertIsNotNone(automatik.pause_grund(speicher))  # eine bestehende Pause endet dadurch nicht
+
     def test_ferienwoche_dazwischen_sagt_nichts_aus_und_die_woche_danach_zaehlt(self):
         # Weihnachten: Woche ohne Knöpfe, dann eine ganz gesperrte Woche, erst danach wieder eine normale (Review PR #52, Runde 3)
         ferien, danach = MO + timedelta(days=7), MO + timedelta(days=14)
@@ -610,7 +645,7 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertEqual(ergebnis[MO]["tage"][tag]["grund"], mensamax.WOCHE_OHNE_AKTIONEN)
         self.assertEqual(ergebnis[danach]["tage"][spaeter]["ergebnis"], "bestaetigt")
         # Fehlen die Knöpfe auch nach den Ferien, bleibt es eine Seitenänderung.
-        self.portal.ohne_knopf["anna-test"] |= {t + timedelta(days=14) for t in woche}
+        self.portal.ohne_knopf["anna-test"] |= {t + timedelta(weeks=i) for t in woche for i in range(2, mensamax.NACHSEHEN_WOCHEN + 1)}
         self.assertTrue(seitencheck.ist_seitenfehler(self.lesen([ANNA], [MO])["anna"]["wochen"][MO]))
 
     def test_letzten_aenderbaren_tag_nach_fristende_abbestellen_ist_keine_seitenaenderung(self):
