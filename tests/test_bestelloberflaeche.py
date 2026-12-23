@@ -705,6 +705,34 @@ class HandyKompakt(Bestellansicht):
                 }).map((z) => z.dataset.zeile)"""), [])
                 self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    # Sichtbare Texte, die über ihr Feld (Knopf, Zelle, Titel, Leiste) oder den Bildschirm hinausragen oder von einem Rahmen abgeschnitten werden.
+    UEBERLAUF = """() => {
+        const funde = new Set(), lauf = document.createTreeWalker(document.querySelector("#inhalt"), NodeFilter.SHOW_TEXT);
+        while (lauf.nextNode()) {
+            const e = lauf.currentNode.parentElement;
+            if (!lauf.currentNode.textContent.trim() || !e.checkVisibility({visibilityProperty: true}) || e.closest(".nur-vorlesen, .nur-vorleser, .status-text, .chip-wort, dialog") || getComputedStyle(e).fontSize === "0px") continue;
+            const bereich = document.createRange(); bereich.selectNodeContents(lauf.currentNode);
+            const feld = (e.closest(".wochenwahl-mitte, button, label, th, td, .auswahl-text, .karte") || document.body).getBoundingClientRect();
+            for (const r of bereich.getClientRects()) if (r.width && (r.left < feld.left - 1 || r.right > feld.right + 1 || r.top < feld.top - 3 || r.bottom > feld.bottom + 3 || r.right > innerWidth)) funde.add(lauf.currentNode.textContent.trim());
+        }
+        return [...funde];
+    }"""
+
+    def test_kein_text_ragt_ueber_sein_feld_hinaus(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}
+        self.kinder_anlegen()
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG + rahmen.timedelta(days=7)])
+        for breite in (320, 375, 430):
+            seite = self.schmal(breite)
+            seite.locator("#filter-umschalten").click()
+            for montag in ("2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"):  # diese, nächste, übernächste Woche und KW 52 (nicht abgerufen)
+                with self.subTest(breite=breite, montag=montag):
+                    self.zur_woche(seite, montag)
+                    self.assertEqual(seite.evaluate(self.UEBERLAUF), [])
+            seite.evaluate("spanneSetzen(12)")
+            seite.locator("tr.wochenzeile").nth(11).wait_for()
+            self.assertEqual(seite.evaluate(self.UEBERLAUF), [], breite)
+
     def test_zugeklappter_filter_zeigt_die_ganze_wahl(self):
         for kind, name in (("anna", "Annabelle"), ("max", "Maximilian")):
             self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
