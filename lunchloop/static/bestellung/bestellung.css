@@ -311,6 +311,7 @@
     .tafel th, .tafel td, .tafel-rahmen.lang .tafel :is(th, td) { padding: 3px; }
     .tafel thead th:first-child { width: auto; }
     .tafel thead th + th { width: 23%; }
+    .tafel:has(thead th:nth-child(4)) thead th + th { width: 20%; }  /* drei Kinder: Platz für das Datum in einer Zeile */
     .tafel td, .tafel thead th + th { border-left: 0; }
     .tafel th:first-child { padding-left: var(--space-3); }
     .tafel thead th + th .gruppenwahl::before { inset: -3px -12px -21px; }  /* oben endet die Tafel: die Berührungsfläche reicht nach unten über den Namen */
@@ -346,18 +347,21 @@
     .tag-wahl .status .symbol { width: 16px; height: 16px; }
     .tag-wahl .status-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .tag-wahl .status::after { content: attr(data-kurz); }
+    .tag-wahl .status.unbekannt::after { content: "unbe\0000ADkannt"; }  /* trennt in schmalen Feldern */
     .zelle:not(.fest) .status.nicht_bestellt { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--field-edge); }
     .zelle.fest .status { background: transparent; color: var(--muted-ink); box-shadow: none; }
     .zelle.fest .status.bestellt { color: var(--pine); }
     .tag-wahl .frist { position: absolute; top: 3px; right: 3px; font-size: 0; gap: 0; }  /* nur das Schloss; „Frist vorbei“ bleibt für Vorleser und als Hinweis */
-    /* Gewählt: Das Feld ist gefüllt und nennt, was damit geschieht. */
-    .zelle.gewaehlt .tag-wahl .status { background: var(--plum); color: var(--on-plum); box-shadow: none; font-weight: 700; }
-    .zelle.gewaehlt .tag-wahl .status::after { content: "bestellen"; }
-    .zelle.gewaehlt[data-status="bestellt"] .tag-wahl .status { background: var(--rose); color: var(--berry); box-shadow: inset 0 0 0 2px var(--berry); }
-    .zelle.gewaehlt[data-status="bestellt"] .tag-wahl .status::after { content: "ab\0000ADbestellen"; letter-spacing: -0.02em; }
-    .zelle.gewaehlt .status .symbol { display: none; }
-    .zelle.gewaehlt .status::before { content: ""; width: 12px; height: 7px; margin: 2px 0 6px; border: solid currentColor; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); }
-    .zelle.gewaehlt[data-status="bestellt"] .status::before { width: 13px; height: 0; margin: 7px 0 6px; border-width: 0 0 2.5px; transform: none; }
+    /* Gewählt: Das Feld ist gefüllt und nennt, was damit geschieht. Jeder andere Stand (vor allem „unbekannt“) bleibt lesbar und bekommt nur Rand und Haken. */
+    .zelle.gewaehlt .tag-wahl .status { box-shadow: inset 0 0 0 2px var(--plum); }
+    .zelle.gewaehlt .status::before { content: ""; position: absolute; top: 5px; left: 5px; width: 9px; height: 5px; border: solid var(--plum); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+    .zelle.gewaehlt .status:is(.nicht_bestellt, .bestellt) .symbol { display: none; }
+    .zelle.gewaehlt .status:is(.nicht_bestellt, .bestellt)::before { position: static; width: 12px; height: 7px; margin: 2px 0 6px; border-color: currentColor; border-width: 0 0 2.5px 2.5px; }
+    .zelle.gewaehlt .tag-wahl .status.nicht_bestellt { background: var(--plum); color: var(--on-plum); box-shadow: none; font-weight: 700; }
+    .zelle.gewaehlt .tag-wahl .status.nicht_bestellt::after { content: "bestellen"; }
+    .zelle.gewaehlt .tag-wahl .status.bestellt { background: var(--rose); color: var(--berry); box-shadow: inset 0 0 0 2px var(--berry); font-weight: 700; }
+    .zelle.gewaehlt .tag-wahl .status.bestellt::after { content: "ab\0000ADbestellen"; letter-spacing: -0.02em; }
+    .zelle.gewaehlt .status.bestellt::before { width: 13px; height: 0; margin: 7px 0 6px; border-width: 0 0 2.5px; transform: none; }
     .menue-bestellt, .plan-hinweis { padding: 0; font-size: 0.6875rem; line-height: 1.15; text-align: center; hyphens: auto; overflow-wrap: anywhere; }
     .menue-chip { width: 100%; justify-content: center; }
     .menue-chip .menue-name { font-size: 0; overflow: visible; }  /* sichtbar ist das Kürzel, der ganze Name steht im Fenster und im zugänglichen Namen */

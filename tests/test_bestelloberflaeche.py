@@ -592,6 +592,10 @@ class HandyKompakt(Bestellansicht):
         self.assertEqual([text("anna|2026-12-07"), text("ben|2026-12-07")], ["abbestellen", "bestellen"])
         seite.evaluate("zeilenUnbekannt()")
         expect(seite.locator('[data-zeile="ben|2026-12-08"] .status')).to_have_attribute("data-kurz", "unbekannt")
+        for tag in ("anna|2026-12-07", "ben|2026-12-07"):  # auch gewählte Felder nennen dann den Stand und nicht mehr das Vorhaben
+            self.assertEqual(text(tag), "unbekannt")
+            expect(seite.locator(f'[id="w-{tag}"]')).to_be_checked()
+            expect(seite.locator(f'[data-zeile="{tag}"] .status .symbol')).to_be_visible()
         expect(seite.locator('[data-zeile="ben|2026-12-08"] .status-text')).to_have_text("Stand unbekannt")
 
     def test_felder_bleiben_mit_vielen_kindern_breit_genug(self):
