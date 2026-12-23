@@ -627,6 +627,54 @@ class LesedienstGegenTestportal(unittest.TestCase):
         abruf.seite_pruefen(speicher, gelesen, JETZT)
         self.assertIsNotNone(automatik.pause_grund(speicher))  # eine bestehende Pause endet dadurch nicht
 
+    def test_abbruch_beim_nachsehen_beendet_die_pause_auch_mit_knoepfen_beim_anderen_kind_nicht(self):
+        # Review PR #52, Runde 5: Bens Knöpfe hoben die Pause auf, obwohl für Anna offen blieb, ob sie fehlen.
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+        self.heute = MO
+        self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(7 * (mensamax.NACHSEHEN_WOCHEN + 1))}
+        schnappschuss, gezeigt = mensamax.Portal._schnappschuss, []
+
+        def zaehlen(portal, start):
+            gezeigt.append(start)
+            return schnappschuss(portal, start)
+
+        with patch.object(mensamax.Portal, "_schnappschuss", zaehlen):  # Ben, Anna und eine Nachbarwoche, dann Abbruch
+            gelesen = mensamax.lesen([BEN, ANNA], self.geheim, [MO], browser_kanal(), start_url=self.start_url, abbruch=lambda: len(gezeigt) >= 3)
+        self.assertTrue(gelesen["ben"]["wochen"][MO]["aktionen_sichtbar"])
+        abruf.seite_pruefen(speicher, gelesen, JETZT)
+        self.assertIsNotNone(automatik.pause_grund(speicher))
+
+    def test_nicht_erreichbar_beim_nachsehen_ist_keine_seitenaenderung(self):
+        from playwright.sync_api import Error as BrowserFehler
+        self.heute = MO
+        tag = MO + timedelta(days=1)
+        self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(7)}
+        schnappschuss = mensamax.Portal._schnappschuss
+
+        def nur_erste(portal, start):
+            if start != MO:
+                raise BrowserFehler("Timeout")
+            return schnappschuss(portal, start)
+
+        with patch.object(mensamax.Portal, "_schnappschuss", nur_erste):
+            self.assertTrue(self.lesen([ANNA], [MO])["anna"]["wochen"][MO]["aktionen_offen"])
+            woche, gesendet = self.buchen(ANNA, [tag], "bestellen")
+        self.assertEqual(gesendet, [])
+        self.assertEqual(woche, "MensaMax nicht eindeutig erreichbar. Nichts gesendet.")
+
+    def test_woche_ohne_aktionen_nennt_schon_erreichten_stand(self):
+        # Review PR #52, Runde 5: Ein schon bestelltes Essen erschien als „Nicht gebucht“ statt als übersprungen.
+        dienstag, mittwoch = MO + timedelta(days=1), MO + timedelta(days=2)
+        self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(7)}
+        self.portal.bestellt["anna-test"] = {dienstag}
+        for aktion, gruende in (("bestellen", (mensamax.SCHON_BESTELLT, mensamax.WOCHE_OHNE_AKTIONEN)),
+                                ("abbestellen", (mensamax.WOCHE_OHNE_AKTIONEN, "MensaMax zeigt schon „nicht bestellt“ – nichts gesendet."))):
+            woche, gesendet = self.buchen(ANNA, [dienstag, mittwoch], aktion)
+            self.assertEqual(gesendet, [])
+            self.assertEqual((woche["tage"][dienstag]["grund"], woche["tage"][mittwoch]["grund"]), gruende)
+
     def test_ferienwoche_dazwischen_sagt_nichts_aus_und_die_woche_danach_zaehlt(self):
         # Weihnachten: Woche ohne Knöpfe, dann eine ganz gesperrte Woche, erst danach wieder eine normale (Review PR #52, Runde 3)
         ferien, danach = MO + timedelta(days=7), MO + timedelta(days=14)
