@@ -9,7 +9,7 @@ Hier stehen die Werte und der Rahmen der App. Die Regeln der Bestellansicht und 
 `lunchloop/static/bestellung/bestellung.css`; sie benutzen nur diese Werte und gelten auch für homebase (`README.md` in dem Ordner).
 
 - **Farben** als benannte Werte mit hell und dunkel (`light-dark`), folgen der Systemeinstellung: `--paper`, `--sheet`, `--ink`, `--muted-ink`, `--edge`,
-  `--field-edge`, `--plum` (Hauptfarbe, Knöpfe, Fokus), Zustandsfarben `--mint`/`--pine` (gut), `--sky`/`--sky-ink` (zweite Kinderfarbe), `--sq-rand` (Rand der Quadrate in der Übersicht), `--apricot`/`--alert` (Achtung), `--rose`/`--berry` (Fehler).
+  `--field-edge`, `--plum` (Hauptfarbe, Knöpfe, Fokus), Zustandsfarben `--mint`/`--pine` (gut), `--sky`/`--sky-ink` (Blau; `--sky-ink` füllt den Kreis des ersten Kindes), `--sq-rand` (Rand der Quadrate in der Übersicht), `--apricot`/`--alert` (Achtung), `--rose`/`--berry` (Fehler).
 - **Schrift:** Systemschrift (`Segoe UI`), Größen `--text-s` 0,8125 rem, `--text-m` 1 rem, `--text-l` 1,125 rem, `--text-xl` 1,5 rem.
 - **Abstände:** `--space-1` bis `--space-6` (4, 8, 12, 16, 24, 32 px); Breite der Seitenleiste `--seitenleiste` 216 px, Höhe der Leiste unten am Handy `--tabbar` 64 px; Radien `--radius-s` 8 px, `--radius-m` 14 px.
 - **Knöpfe:** sichtbare Höhe `--knopf` 40 px, Berührungsfläche `--touch` 44 px (per `::before`). Hauptaktion in `--plum`, Gefahr (Entfernen) in Rosa.

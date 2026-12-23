@@ -5,7 +5,6 @@ import json
 import re
 import time
 import unittest
-from datetime import timedelta
 from pathlib import Path
 
 from lunchloop import mensamax
@@ -212,6 +211,7 @@ class NurWochenliste(Bestellansicht):
         kopf, tag = seite.locator('[data-montag="2026-12-07"]'), lambda d: seite.locator(f'[data-einzelheit="2026-12-{d}"]')
         expect(kopf).to_have_attribute("aria-expanded", "false")
         expect(seite.locator("[data-einzelheit]")).to_have_count(0)
+        seite.evaluate("window.blenden = 0; document.addEventListener('transitionrun', (e) => { if (e.target.matches('.einzelheiten')) window.blenden += 1; })")
         kopf.click()
         expect(kopf).to_have_attribute("aria-expanded", "true")
         expect(seite.locator("[data-einzelheit]")).to_have_count(6)  # nur diese Woche, samstags nur wegen des Hinweises
@@ -226,6 +226,8 @@ class NurWochenliste(Bestellansicht):
         expect(tag("08")).to_contain_text("Ben: Suppe")
         seite.evaluate("neuLaden()")
         expect(tag("08")).to_contain_text("Ben: Suppe")  # bleibt nach dem Neuaufbau offen
+        seite.evaluate("new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)))")
+        self.assertEqual(seite.evaluate("window.blenden"), 1)  # nur das Antippen blendet ein, das Aktualisieren bewegt nichts
         seite.evaluate("zeilenUnbekannt()")
         expect(tag("10").locator(".einzel-hinweis")).to_have_count(0)  # ohne gültigen Stand keine Aussage über Fristen
         expect(tag("07")).to_contain_text("Nudeln")
@@ -438,6 +440,21 @@ class Wochenende(Bestellansicht):
                 self.assertEqual(seite.evaluate(gewaehlt), woche[:-1])
                 # Andere Wochen bleiben bei fünf Tagen, und der Sonntag erscheint nirgends.
                 expect(seite.locator('[data-quadrat="anna|2026-12-19"], [data-quadrat="anna|2026-12-13"]')).to_have_count(0)
+
+    def test_marke_der_auswahl_verdeckt_nie_das_kuerzel(self):
+        # Review PR #50: In den schmalen Quadraten am PC lag die Marke über dem zweiten Buchstaben des Menükürzels.
+        # Mit Wochenende sind die Quadrate am PC am schmalsten.
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        self.kinder_anlegen()
+        seite = self.seite("pc", vorbereiten=self.einsetzen)
+        expect(seite.locator('.mit-wochenende [data-quadrat="anna|2026-12-07"]')).to_have_count(1)
+        seite.locator('[data-quadrat="anna|2026-12-07"]').click()
+        for breite in (320, 375, 820, 850, 1000, 1280, 1600):
+            seite.set_viewport_size({"width": breite, "height": 800})
+            abstand = seite.locator('[data-quadrat="anna|2026-12-07"]').evaluate("""(q) => { q.querySelector('.menue-kuerzel').textContent = 'Al';
+                const text = q.querySelector('.menue-kuerzel').getBoundingClientRect(), marke = q.querySelector('.wahl-marke').getBoundingClientRect();
+                return Math.max(text.top - marke.bottom, marke.left - text.right); }""")
+            self.assertGreaterEqual(abstand, 0, breite)
 
     def test_abgleich_zieht_wochenendtage_ausserhalb_der_offenen_woche_nach(self):
         # Codex-Review PR #46: Der Samstag einer anderen Woche blieb bis zum Neuladen unsichtbar, die Wochenwahl wählte ihn aber schon mit.
@@ -986,19 +1003,6 @@ class HandyKompakt(Bestellansicht):
             self.assertAlmostEqual(oben["x"], unten["x"], delta=1)
             self.assertAlmostEqual(oben["width"], unten["width"], delta=1)
             self.assertLessEqual(oben["y"] + oben["height"], unten["y"])
-
-    def test_marke_der_auswahl_verdeckt_nie_das_kuerzel(self):
-        # Review PR #50: In den schmalen Quadraten am PC lag die Marke über dem zweiten Buchstaben des Menükürzels.
-        self.anbieter.bestellt |= {("anna", MONTAG), ("anna", MONTAG + timedelta(days=5))}  # auch eine Woche mit Wochenende
-        self.kinder_anlegen()
-        seite = self.seite("pc")
-        seite.locator('[data-quadrat="anna|2026-12-07"]').click()
-        for breite in (320, 375, 820, 850, 1000, 1280, 1600):
-            seite.set_viewport_size({"width": breite, "height": 800})
-            abstand = seite.locator('[data-quadrat="anna|2026-12-07"]').evaluate("""(q) => { q.querySelector('.menue-kuerzel').textContent = 'Al';
-                const text = q.querySelector('.menue-kuerzel').getBoundingClientRect(), marke = q.querySelector('.wahl-marke').getBoundingClientRect();
-                return Math.max(text.top - marke.bottom, marke.left - text.right); }""")
-            self.assertGreaterEqual(abstand, 0, breite)
 
     def test_markierte_woche_laesst_die_farben_der_kinder_erkennbar(self):
         # Rückmeldung des Nutzers vom 23.12.2026: Die Füllung der Woche hatte dieselbe Farbe wie der Kreis des ersten Kindes.
