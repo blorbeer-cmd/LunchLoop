@@ -524,3 +524,277 @@ class Einbindung(Bestellansicht):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HandyKompakt(Bestellansicht):
+    """Rückmeldung des Nutzers vom 23.12.2026: Filter zusammengeklappt, schwebende Aktionsleiste, Felder zum Antippen statt Kästchen."""
+
+    def schmal(self, breite=320):
+        seite = self.seite("handy")
+        seite.set_viewport_size({"width": breite, "height": 640})
+        return seite
+
+    def test_filter_nennt_die_wahl_und_bleibt_beim_neuaufbau_offen(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        knopf, zwei_wochen = seite.locator("#filter-umschalten"), seite.get_by_role("radio", name="2 Wochen", exact=True)
+        expect(knopf).to_have_text("1 Woche · Anna, Ben · Mo–Fr")
+        expect(zwei_wochen).to_be_hidden()
+        knopf.click()
+        expect(knopf).to_have_attribute("aria-expanded", "true")
+        zwei_wochen.check()
+        expect(knopf).to_have_text("2 Wochen · Anna, Ben · Mo–Fr")
+        self.assertLess(seite.locator(".filterzeile").bounding_box()["height"], 240)  # Zeitraum und Wochentage ohne Lücken untereinander
+        expect(zwei_wochen).to_be_visible()  # die Tafel wurde neu aufgebaut, die Wahl bleibt offen
+        seite.get_by_role("checkbox", name="Ben", exact=True).uncheck()
+        seite.get_by_role("checkbox", name="Mi", exact=True).uncheck()
+        expect(knopf).to_have_text("2 Wochen · Anna · Mo, Di, Do, Fr")
+        knopf.click()
+        expect(zwei_wochen).to_be_hidden()
+        expect(seite.locator('[data-zeile="anna|2026-12-09"]')).to_have_count(0)  # zugeklappt gilt die Wahl weiter
+        expect(self.seite("pc").locator("#filter-umschalten")).to_be_hidden()
+
+    def test_aktionsleiste_schwebt_niedrig_ueber_der_navigation_und_verdeckt_das_ende_nicht(self):
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        self.kinder_anlegen()
+        for breite in (320, 375):
+            with self.subTest(breite=breite):
+                seite = self.schmal(breite)
+                for tag in ("anna|2026-12-07", "ben|2026-12-07"):
+                    seite.locator(f'[id="w-{tag}"]').check()
+                for ziel in ("0", "document.body.scrollHeight"):
+                    seite.evaluate(f"scrollTo(0, {ziel})")
+                    leiste, navigation = seite.locator(".auswahlleiste").bounding_box(), seite.locator(".navigation").bounding_box()
+                    self.assertLessEqual(leiste["height"], 76)
+                    self.assertGreater(leiste["y"], 0)
+                    self.assertLessEqual(leiste["y"] + leiste["height"], navigation["y"])
+                ende = seite.locator(".ueberblick").bounding_box()
+                self.assertLessEqual(ende["y"] + ende["height"], leiste["y"])
+                seite.locator("#aktion-menue").click()
+                seite.wait_for_function("() => document.getAnimations().length === 0")
+                menue = seite.locator("#aktionsmenue").bounding_box()
+                self.assertGreaterEqual(menue["y"], 0)
+                self.assertLessEqual(menue["y"] + menue["height"], leiste["y"])
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_felder_sind_kompakt_und_nennen_stand_und_vorhaben(self):
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        self.kinder_anlegen()
+        seite = self.schmal()
+        text = lambda tag: seite.locator(f'[data-zeile="{tag}"] .status').evaluate("(s) => getComputedStyle(s, '::after').content.replace(/[\"\u00ad]/g, '').replace(/^attr.*/, s.dataset.kurz)")
+        self.assertEqual([text("anna|2026-12-07"), text("ben|2026-12-07")], ["bestellt", "offen"])
+        for tag in ("anna|2026-12-07", "ben|2026-12-07"):
+            feld = seite.locator(f'[data-zeile="{tag}"] .tag-wahl')
+            box = feld.bounding_box()
+            self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+            feld.click()
+            expect(seite.locator(f'[id="w-{tag}"]')).to_be_checked()
+        self.assertEqual([text("anna|2026-12-07"), text("ben|2026-12-07")], ["abbestellen", "bestellen"])
+        seite.evaluate("zeilenUnbekannt()")
+        expect(seite.locator('[data-zeile="ben|2026-12-08"] .status')).to_have_attribute("data-kurz", "unbekannt")
+        for tag in ("anna|2026-12-07", "ben|2026-12-07"):  # auch gewählte Felder nennen dann den Stand und nicht mehr das Vorhaben
+            self.assertEqual(text(tag), "unbekannt")
+            expect(seite.locator(f'[id="w-{tag}"]')).to_be_checked()
+            expect(seite.locator(f'[data-zeile="{tag}"] .status .symbol')).to_be_visible()
+        expect(seite.locator('[data-zeile="ben|2026-12-08"] .status-text')).to_have_text("Stand unbekannt")
+
+    def test_felder_bleiben_mit_vielen_kindern_breit_genug(self):
+        kinder = [("anna", "Anna"), ("ben", "Ben"), ("cleo", "Cleo"), ("dario", "Dario"), ("emil", "Emil")]
+        for anzahl in (3, 4, 5):
+            for kind, name in kinder[:anzahl]:
+                self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+            rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG])
+            for breite in (320, 390):
+                with self.subTest(kinder=anzahl, breite=breite):
+                    seite = self.schmal(breite)
+                    self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    for i, (kind, name) in enumerate(kinder[:anzahl]):
+                        box = seite.locator(f'[data-zeile="{kind}|2026-12-07"] .tag-wahl').bounding_box()
+                        self.assertGreaterEqual(min(box["width"], box["height"]), 44, kind)
+                        kopf = seite.locator(".tafel thead th").nth(i + 1).bounding_box()
+                        self.assertLessEqual(kopf["x"], box["x"] + 1)  # das Feld steht unter dem Namen seines Kinds
+                        self.assertGreaterEqual(kopf["x"] + kopf["width"], box["x"] + box["width"] - 1)
+                    tag = seite.locator('[id="w-anna|2026-12-07"]')
+                    tag.check()
+                    expect(tag).to_be_checked()
+
+    def test_jede_beruehrungsflaeche_misst_mindestens_44_px(self):
+        """Gemessen wird, was ein Finger trifft (auch vergrößerte Flächen und Beschriftungen). Der Wochenbuchstabe der Übersicht ist schmaler (DESIGN.md)."""
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}  # mit Menü-Knopf in jedem Feld
+        self.kinder_anlegen()
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG + rahmen.timedelta(days=7)])
+        zu_klein = """() => {
+            const trifft = (e, x, y) => { const t = document.elementFromPoint(x, y); return !!t && (e.contains(t) || (!!t.closest("label") && t.closest("label") === e.closest("label"))); };
+            const weit = (e, x, y, dx, dy) => { let n = 0; while (n < 44 && trifft(e, x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
+            const klein = [];
+            for (const e of document.querySelectorAll(".bestellung :is(button, input, a)")) {
+                if (e.disabled || !e.closest("#inhalt") || e.matches("button.wochenwahl, .sq") || !e.checkVisibility({visibilityProperty: true})) continue;
+                e.scrollIntoView({block: "center"});
+                const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+                const breite = weit(e, x, y, -1, 0) + weit(e, x, y, 1, 0) + 1, hoehe = weit(e, x, y, 0, -1) + weit(e, x, y, 0, 1) + 1;
+                if (Math.min(breite, hoehe) < 43) klein.push(`${e.getAttribute("aria-label") || e.id || e.textContent}: ${breite} × ${hoehe}`);  // 43: gezählt wird in ganzen Pixeln ab der Mitte
+            }
+            return klein;
+        }"""
+        for breite in (320, 390):
+            with self.subTest(breite=breite):
+                seite = self.schmal(breite)
+                seite.locator('[id="w-anna|2026-12-07"]').check()
+                self.zur_woche(seite, "2026-12-14")
+                seite.locator("#auswahlliste").wait_for()
+                self.assertGreater(seite.locator("#inhalt .gruppenkasten").count(), 5)
+                self.assertGreater(seite.locator(".menue-chip").count(), 5)
+                self.assertIn("Menü", seite.locator(".menue-name").first.evaluate("(e) => getComputedStyle(e, '::before').content"))  # das Kürzel ist erklärt
+                self.assertEqual(seite.evaluate(zu_klein), [])
+                seite.locator("#filter-umschalten").click()
+                self.assertEqual(seite.evaluate(zu_klein), [])
+
+    GEKUERZT = """() => [...document.querySelectorAll(".auswahl-text, .auswahl-text *, .gericht-zeile, .gericht-je-kind")]
+        .filter((e) => e.checkVisibility() && !e.closest(".nur-vorleser") && ((e.id !== "auswahlsumme" && e.scrollWidth > e.clientWidth + 1) || e.scrollHeight > e.clientHeight + 4) && getComputedStyle(e).overflow !== "visible")
+        .map((e) => e.id || e.className)"""
+
+    def mit_uebersicht(self, aendern):
+        """Öffnet die Handyansicht mit einer veränderten Übersicht (erfundene Daten)."""
+        def antworten(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            aendern({k["id"]: {t["datum"]: t for t in k["tage"]} for k in daten["kinder"]})
+            route.fulfill(response=antwort, body=json.dumps(daten))
+        return self.seite("handy", vorbereiten=lambda kontext: kontext.route("**/api/uebersicht*", antworten))
+
+    def test_leiste_nennt_alle_kinder_vollstaendig_und_verdeckt_das_ende_nicht(self):
+        for kind, name in (("anna", "Anna"), ("anton", "Anton"), ("ben", "Ben"), ("cleo", "Cleo")):
+            self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+        self.anbieter.bestellt.update({(kind, MONTAG + rahmen.timedelta(days=i)) for kind in ("anna", "anton", "ben", "cleo") for i in range(5)})
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG, MONTAG + rahmen.timedelta(days=7)])
+        for breite in (320, 390):
+            with self.subTest(breite=breite):
+                seite = self.schmal(breite)
+                self.assertEqual(seite.evaluate(self.GEKUERZT), [])
+                seite.evaluate("spanneSetzen(4)")
+                seite.locator("tr.wochenzeile").nth(3).wait_for()
+                seite.get_by_label("Alle angezeigten Tage wählen").check()
+                seite.evaluate("aktionModusWaehlen('bestellen')")
+                for name in ("Ann ", "Ant ", "B ", "C "):  # eindeutig auch bei gleichem Anfangsbuchstaben
+                    expect(seite.locator(".name-kurz").get_by_text(name.strip(), exact=True)).to_be_visible()
+                seite.wait_for_function("() => document.getAnimations().length === 0")
+                self.assertEqual(seite.evaluate(self.GEKUERZT), [])
+                seite.evaluate("scrollTo(0, document.body.scrollHeight)")
+                ende, leiste = seite.locator(".ueberblick").bounding_box(), seite.locator(".auswahlleiste").bounding_box()
+                self.assertLessEqual(ende["y"] + ende["height"], leiste["y"])
+                self.assertLessEqual(leiste["height"], 132)
+
+    def test_jedes_feld_nennt_sein_kind_auch_bei_langen_und_aehnlichen_namen(self):
+        for kind, name in (("anna", "Anna-Lena"), ("marie", "Anna-Marie"), ("max", "Maximilian")):
+            self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG + rahmen.timedelta(days=7 * n) for n in range(4)])
+        for breite in (320, 390):
+            with self.subTest(breite=breite):
+                seite = self.schmal(breite)
+                seite.evaluate("spanneSetzen(4)")
+                seite.locator("tr.wochenzeile").nth(3).wait_for()
+                self.assertEqual(seite.locator(".kindname").evaluate_all("(k) => k.filter((e) => e.scrollWidth > e.clientWidth || getComputedStyle(e).textOverflow === 'ellipsis').map((e) => e.textContent)"), [])
+                letzte = seite.locator("tr:has([data-zeile$='2026-12-30'])")
+                letzte.scroll_into_view_if_needed()  # hier ist der Kopf mit den Namen längst aus dem Bild
+                self.assertEqual(letzte.locator(".zellkind").evaluate_all("(z) => z.filter((e) => e.checkVisibility()).map((e) => e.textContent)"), ["AL", "AM", "M"])
+                seite.locator('[id="w-anna|2026-12-07"]').check()
+                # Das Kürzel verdeckt weder das Zeichen noch den Text des Felds und ragt nicht hinaus.
+                self.assertEqual(seite.evaluate("""() => [...document.querySelectorAll(".zelle")].filter((z) => {
+                    const k = z.querySelector(".zellkind").getBoundingClientRect(), s = z.querySelector(".status .symbol").getBoundingClientRect(), f = z.querySelector(".tag-wahl").getBoundingClientRect();
+                    return k.right > f.right || (s.width && k.right > s.left && k.bottom > s.top + 1);
+                }).map((z) => z.dataset.zeile)"""), [])
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    # Sichtbare Texte, die über ihr Feld (Knopf, Zelle, Titel, Leiste) oder den Bildschirm hinausragen oder von einem Rahmen abgeschnitten werden.
+    UEBERLAUF = """() => {
+        const funde = new Set(), lauf = document.createTreeWalker(document.querySelector("#inhalt"), NodeFilter.SHOW_TEXT);
+        while (lauf.nextNode()) {
+            const e = lauf.currentNode.parentElement;
+            if (!lauf.currentNode.textContent.trim() || !e.checkVisibility({visibilityProperty: true}) || e.closest(".nur-vorlesen, .nur-vorleser, .status-text, .chip-wort, dialog") || getComputedStyle(e).fontSize === "0px") continue;
+            const bereich = document.createRange(); bereich.selectNodeContents(lauf.currentNode);
+            const feld = (e.closest(".wochenwahl-mitte, button, label, th, td, .auswahl-text, .karte") || document.body).getBoundingClientRect();
+            for (const r of bereich.getClientRects()) if (r.width && (r.left < feld.left - 1 || r.right > feld.right + 1 || r.top < feld.top - 3 || r.bottom > feld.bottom + 3 || r.right > innerWidth)) funde.add(lauf.currentNode.textContent.trim());
+        }
+        return [...funde];
+    }"""
+
+    def test_kein_text_ragt_ueber_sein_feld_hinaus(self):
+        self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}
+        self.kinder_anlegen()
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG + rahmen.timedelta(days=7)])
+        for breite in (320, 375, 430):
+            seite = self.schmal(breite)
+            seite.locator("#filter-umschalten").click()
+            for montag in ("2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"):  # diese, nächste, übernächste Woche und KW 52 (nicht abgerufen)
+                with self.subTest(breite=breite, montag=montag):
+                    self.zur_woche(seite, montag)
+                    self.assertEqual(seite.evaluate(self.UEBERLAUF), [])
+            seite.evaluate("spanneSetzen(12)")
+            seite.locator("tr.wochenzeile").nth(11).wait_for()
+            self.assertEqual(seite.evaluate(self.UEBERLAUF), [], breite)
+
+    def test_zugeklappter_filter_zeigt_die_ganze_wahl(self):
+        for kind, name in (("anna", "Annabelle"), ("max", "Maximilian")):
+            self.dienst.kind_speichern({"kind": kind, "name": name, "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG])
+        seite = self.schmal()
+        knopf = seite.locator("#filter-umschalten")
+        knopf.click()
+        seite.get_by_role("checkbox", name="Mi", exact=True).uncheck()
+        knopf.click()
+        expect(knopf).to_have_text("1 Woche · Annabelle, Maximilian · Mo, Di, Do, Fr")
+        self.assertTrue(knopf.locator(".filtertext").evaluate("(e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight"))
+
+    def test_nicht_bestellbarer_tag_nennt_am_handy_den_vollen_grund(self):
+        self.kinder_anlegen()
+
+        def sperren(kinder):
+            kinder["anna"]["2026-12-08"]["status"] = "nicht_bestellbar"
+        seite = self.mit_uebersicht(sperren)
+        feld = seite.locator('[data-zeile="anna|2026-12-08"] .status')
+        self.assertEqual(feld.get_attribute("data-kurz").replace("\u00ad", ""), "noch nicht bestellbar")
+        for breite in (320, 375):
+            seite.set_viewport_size({"width": breite, "height": 640})
+            self.assertTrue(feld.evaluate("(e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight"), breite)
+
+    def test_frist_vorbei_steht_lesbar_im_feld(self):
+        self.anbieter.bestellt.add(("ben", MONTAG))
+        self.kinder_anlegen()
+
+        def vorbei(kinder):
+            kinder["anna"]["2026-12-07"]["frist_bestellen_vorbei"] = True
+            kinder["ben"]["2026-12-07"]["frist_abbestellen_vorbei"] = True
+        seite = self.mit_uebersicht(vorbei)
+        for kind in ("anna", "ben"):
+            frist = seite.locator(f'[data-zeile="{kind}|2026-12-07"] .frist')
+            expect(frist).to_have_text("Frist vorbei")
+            self.assertGreaterEqual(frist.evaluate("(e) => parseFloat(getComputedStyle(e).fontSize)"), 11)
+            feld = seite.locator(f'[data-zeile="{kind}|2026-12-07"]').bounding_box()
+            box = frist.bounding_box()
+            self.assertTrue(box["x"] >= feld["x"] and box["x"] + box["width"] <= feld["x"] + feld["width"], (box, feld))
+
+    def test_lange_gerichte_und_preise_werden_nie_gekuerzt(self):
+        self.kinder_anlegen()
+
+        def lang(kinder):
+            for kind in ("anna", "ben"):
+                kinder[kind]["2026-12-07"]["gericht"] = "Kartoffelgratin mit Brokkoli, dazu gemischter Salat und Obst"
+            kinder["anna"]["2026-12-08"]["gericht"] = "Vollkornnudeln mit Tomatensoße, dazu Rohkost"
+        seite = self.mit_uebersicht(lang)
+        expect(seite.locator(".gericht-zeile").first).to_have_text("Kartoffelgratin mit Brokkoli, dazu gemischter Salat und Obst · 3,80 €")
+        expect(seite.locator('[data-gerichte="2026-12-08"]')).to_have_text(re.compile(r"^A: Vollkornnudeln mit Tomatensoße, dazu Rohkost · 3,80 €\s+B: Nudeln · 3,80 €$"))
+        self.assertEqual(seite.evaluate(self.GEKUERZT), [])
+        self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_verschiedene_gerichte_stehen_unter_dem_datum(self):
+        self.kinder_anlegen()
+
+        def anderes(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            next(t for t in daten["kinder"][1]["tage"] if t["datum"] == "2026-12-07")["gericht"] = "Reis"
+            route.fulfill(response=antwort, body=json.dumps(daten))
+        seite = self.seite("handy", vorbereiten=lambda kontext: kontext.route("**/api/uebersicht*", anderes))
+        expect(seite.locator('[data-gerichte="2026-12-07"]')).to_be_visible()
+        expect(seite.locator('[data-gerichte="2026-12-07"]')).to_have_text(re.compile(r"^A: Nudeln · 3,80 €\s+B: Reis · 3,80 €$"))
+        expect(seite.locator('[data-gerichte="2026-12-08"]')).to_be_hidden()
