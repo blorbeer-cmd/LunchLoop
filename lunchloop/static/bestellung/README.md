@@ -59,8 +59,9 @@ lässt. LunchLoop nutzt das Feld nicht. Die App liefert nur Hinweise, die die an
 
 **Farbe und Foto der Kinder:** Beides ist freiwillig. Die Übersicht liefert je Kind `farbe` (Name aus `kinderzeichen.FARBEN` im Kern) und `foto` (Adresse
 eines quadratischen Bildes, `data:` oder von der App selbst). Im Formular der App zeigt `kinderzeichenFelder(kinder, i)` die Felder zum Einstellen:
-`feld` einsetzen, danach `zeigen()` aufrufen (auch nach jeder Änderung des Namens) und beim Speichern `werte()` senden. Der Server der App prüft beides mit
-`farbe_pruefen` und `foto_pruefen` und liefert Fotos nur an Personen, die die Kinder sehen dürfen. Das Formular steht in einem Element mit der Klasse
+`feld` einsetzen, danach `zeigen()` aufrufen (auch nach jeder Änderung des Namens) und beim Speichern das Ergebnis von `await werte()` senden. Es wartet
+auf ein Foto, das noch geöffnet wird; bei `null` war es nicht lesbar, dann nichts speichern. Der Server der App prüft beides mit `farbe_pruefen` und
+`foto_pruefen` und liefert Fotos nur an Personen, die die Kinder sehen dürfen. Das Formular steht in einem Element mit der Klasse
 `bestellung`.
 
 ## Bewegungen
@@ -88,7 +89,7 @@ Farben für hell und dunkel, Schriftgrößen, Abstände und Maße kommen aus der
 
 - Flächen und Text: `--paper`, `--sheet`, `--ink`, `--muted-ink`, `--edge`, `--field-edge`, `--scrim`, `--schatten`
 - Hauptfarbe: `--plum`, `--on-plum`, `--lilac`
-- Zustände: `--mint`, `--pine`, `--apricot`, `--alert`, `--rose`, `--berry`, `--stone`, `--stone-ink`, `--sky`, `--sky-ink`, `--sq-rand`
+- Zustände: `--mint`, `--pine`, `--apricot`, `--alert`, `--rose`, `--berry`, `--stone`, `--stone-ink`, `--sq-rand`
 - Schrift und Maße: `--text-s`, `--text-m`, `--text-l`, `--text-xl`, `--space-1` bis `--space-5`, `--radius-s`, `--radius-m`, `--touch`, `--knopf`
 - Handy: `--leiste-unten`, die Höhe einer festen Leiste der App am unteren Rand (sonst `0px`); darüber schwebt die Aktionsleiste
 - `#ergebnis-hinweis` (Hinweis auf einen fertigen Auftrag, direkt nach `#banner`): Die App gestaltet ihn und hält ihn beim Scrollen sichtbar (`position: sticky`).

@@ -227,8 +227,10 @@ function kindFormular(kind) {
     }
     if (f.get("kennwort")) eingabe.kennwort = f.get("kennwort");
     if ((f.get("menue") || null) !== (kind ? kind.menue : null) || neu) eingabe.menue = f.get("menue") || null;  // nur senden, was sich geändert hat
-    for (const [name, wert] of Object.entries(zeichen.werte())) if (wert !== (kind ? kind[name] : null)) eingabe[name] = wert;
     const marke = zustand.dialogNr;  // dieser Dialog: eine späte Antwort darf keinen später geöffneten schließen
+    const farbeUndFoto = await zeichen.werte();  // ein gewähltes Foto wird vielleicht noch geöffnet
+    if (!farbeUndFoto || zustand.dialogNr !== marke || !$("#fenster").open) return;  // nicht lesbar (Meldung am Feld) oder inzwischen abgebrochen
+    for (const [name, wert] of Object.entries(farbeUndFoto)) if (wert !== (kind ? kind[name] : null)) eingabe[name] = wert;
     const r = await api("PUT", "kinder", eingabe);
     formular.querySelector('[name="kennwort"]').value = "";
     if (!r.ok) { if (zustand.dialogNr === marke) { meldung.hidden = false; meldung.textContent = r.daten.fehler; } return; }

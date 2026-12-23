@@ -32,19 +32,20 @@ function alsJpeg(flaeche) {
 }
 
 /* Felder „Farbe“ und „Foto“ für das Formular der App. kinder: alle Kinder in ihrer Reihenfolge, i: das bearbeitete (ein neues steht am Ende).
-   werte() liefert {farbe, foto}: null heißt Vorgabe bzw. kein Foto. */
+   await werte() liefert {farbe, foto}: null heißt Vorgabe bzw. kein Foto. Es wartet auf ein Bild, das noch geöffnet wird; ging das nicht, kommt null statt
+   der Werte, die Meldung steht am Feld, und die App speichert nichts. */
 export function kinderzeichenFelder(kinder, i) {
   const kind = kinder[i];
   const vorgabe = () => farbeVon(kinder.map((k, n) => (n === i ? {...k, farbe: null} : k)), i);
-  let foto = kind.foto || null, bild = null, ausschnitt = null;
+  let foto = kind.foto || null, bild = null, ausschnitt = null, oeffnen = null;
   const flaeche = el("canvas", {width: KANTE, height: KANTE, klasse: "foto-flaeche", hidden: true, tabIndex: 0, role: "img", "aria-label": "Ausschnitt des Fotos. Mit den Pfeiltasten oder durch Ziehen verschieben."});
   const zoom = el("input", {type: "range", min: "1", max: "5", step: "0.05", value: "1"});
   const zoomFeld = el("label", {klasse: "foto-zoom", hidden: true}, "Vergrößern", zoom);
   const probe = el("span", {klasse: "foto-probe"});
-  const meldung = el("p", {klasse: "small foto-meldung", role: "alert", hidden: true});
+  const meldung = el("p", {klasse: "small foto-meldung", role: "status", hidden: true});
   const datei = el("input", {type: "file", accept: "image/*", klasse: "nur-vorlesen", tabIndex: -1, "aria-hidden": "true", "data-foto-datei": ""});
   const waehlen = el("button", {klasse: "knopf", type: "button", onclick: () => datei.click()});
-  const entfernen = el("button", {klasse: "knopf", type: "button", onclick: () => { foto = null; bild = null; zeigen(); waehlen.focus(); }}, "Foto entfernen");
+  const entfernen = el("button", {klasse: "knopf", type: "button", onclick: () => { foto = null; bild = null; oeffnen = null; meldung.hidden = true; zeigen(); waehlen.focus(); }}, "Foto entfernen");
   const punkte = el("div", {klasse: "farbwahl"}, [["", "Automatisch"], ...FARBEN].map(([wert, name]) => el("label", {klasse: "farbpunkt", title: name},
     el("input", {type: "radio", name: "farbe", value: wert, checked: wert === (kind.farbe || ""), onchange: () => zeigen()}),
     el("span", {klasse: "kuerzel farbe-" + (wert || vorgabe()), "aria-hidden": "true"}, wert ? "" : "A"), el("span", {klasse: "nur-vorlesen"}, name))));
@@ -80,22 +81,35 @@ export function kinderzeichenFelder(kinder, i) {
     ausschnitt.y -= dy * faktor;
     zeichnen();
   }
-  datei.addEventListener("change", async () => {
+  function melden(text, fehler = false) {
+    meldung.textContent = text;
+    meldung.classList.toggle("fehler", fehler);
+    meldung.hidden = false;
+  }
+  async function werte() {
+    while (oeffnen) if (!await oeffnen) return null;
+    return {farbe: farbe(), foto};
+  }
+  datei.addEventListener("change", () => {
     const gewaehlt = datei.files[0];
     datei.value = "";  // dieselbe Datei lässt sich danach noch einmal wählen
     if (!gewaehlt) return;
-    meldung.hidden = true;
-    try {
-      const neu = await createImageBitmap(gewaehlt);  // nach der Aufnahmelage gedreht; braucht keine weitere Freigabe in der CSP
+    melden("Foto wird geöffnet …");
+    const lauf = createImageBitmap(gewaehlt).then((neu) => {  // nach der Aufnahmelage gedreht; braucht keine weitere Freigabe in der CSP
+      if (oeffnen !== lauf) return true;  // inzwischen ein anderes gewählt oder das Foto entfernt
+      meldung.hidden = true;
       bild = neu;
       zoom.value = "1";
       ausschnitt = {x: neu.width / 2, y: neu.height / 2};
       zeichnen();
       flaeche.focus();
-    } catch {
-      meldung.textContent = "Dieses Bild lässt sich nicht öffnen. Bitte ein Foto als JPEG oder PNG wählen.";
-      meldung.hidden = false;
-    }
+      return true;
+    }).catch(() => {
+      if (oeffnen !== lauf) return true;
+      melden("Dieses Bild lässt sich nicht öffnen. Bitte ein Foto als JPEG oder PNG wählen.", true);
+      return false;
+    }).finally(() => { if (oeffnen === lauf) oeffnen = null; });
+    oeffnen = lauf;
   });
   zoom.addEventListener("input", zeichnen);
   let griff = null;
@@ -107,5 +121,5 @@ export function kinderzeichenFelder(kinder, i) {
     if (weg) { e.preventDefault(); verschieben(...weg); }
   });
   zeigen();
-  return {feld, zeigen, werte: () => ({farbe: farbe(), foto})};
+  return {feld, zeigen, werte};
 }

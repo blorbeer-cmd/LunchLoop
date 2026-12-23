@@ -86,7 +86,7 @@
   .foto-flaeche { width: 192px; height: 192px; border-radius: 50%; justify-self: center; touch-action: none; cursor: move; border: 1px solid var(--field-edge); }
   .foto-zoom { display: grid; gap: var(--space-1); }
   .foto-zoom input { width: 100%; min-height: var(--touch); accent-color: var(--plum); }
-  .foto-meldung { color: var(--berry); }
+  .foto-meldung.fehler { color: var(--berry); }
 
   .woche { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .woche-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
