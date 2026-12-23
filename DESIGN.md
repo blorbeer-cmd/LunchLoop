@@ -80,7 +80,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Ist die Frist der Kita vorbei, zeigt die Zelle ein Schloss mit „Frist vorbei“ statt des Kästchens. Das Guthaben steht im Spaltenkopf
        (Abrufzeit im Tooltip). Bei mehreren Wochen scrollt die Liste in einem Rahmen mit festem Kopf (nicht am Handy).
   - **Handy (bis 560 px):** Oben stehen Blättern, „Heute“ und ein Knopf mit der aktuellen Wahl („1 Woche · Anna, Ben · Mo–Fr“); er klappt Kinder, Zeitraum
-    und Wochentage auf. Die Liste hat je Tag eine Zeile mit Datum, Gericht und Preis und je Kind ein Feld (mindestens 48 px hoch) mit Zeichen und kurzem
+    und Wochentage auf. Das Feld legt sich über den Inhalt, nichts verschiebt sich; ein Tipp daneben, Escape oder Tab über sein Ende schließt es. Die Liste hat je Tag eine Zeile mit Datum, Gericht und Preis und je Kind ein Feld (mindestens 48 px hoch) mit Zeichen und kurzem
     Text („offen“, „bestellt“, „unbekannt“ …). Ein Tipp wählt den Tag: Das Feld ist dann gefüllt und nennt „bestellen“ oder „abbestellen“; ein unbekannter
     Stand bleibt auch dann sichtbar. Ist die Frist vorbei, stehen Schloss und „Frist vorbei“ im Feld. Gericht und Preis werden nie gekürzt, bei
     verschiedenen Gerichten steht je Kind eine Zeile. Jedes Feld

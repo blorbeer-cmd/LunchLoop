@@ -48,7 +48,8 @@ Deshalb muss das Versprechen von `neuLaden()` erst enden, wenn die Ansicht aufge
 bestelltes Menü und die Kürzel in der Übersicht werden trotzdem angezeigt. Der Server der App muss ein Menü je Tag zusätzlich selbst ablehnen
 (`MENUEWAHL = False` in der Steuerung des Bestellkerns).
 
-**Ohne Detailtafel** (`detailtafel: false`) bleiben Zeitraum, Kalender, Pfeile, „Heute“, Kinder und Wochentage wie in der Tafel. Darunter stehen statt
+**Ohne Detailtafel** (`detailtafel: false`) bleiben Zeitraum, Kalender, Pfeile, Kinder und Wochentage wie in der Tafel; „Heute“ schwebt über der
+Leiste, sobald die aktuelle Woche nicht zu sehen ist. Darunter stehen statt
 Tafel und Übersicht nur die Wochen des Zeitraums (Vorgabe: vier) als Liste. Der Kopf einer Woche klappt Gerichte, Preise und Hinweise auf
 (`zustand.offeneWochen`, Montage). Die Leiste meint ohne Haken die offenen Tage des Zeitraums, mit Haken nur die gewählten; was Kinder, Wochentage oder
 eigener Zeitraum ausschließen, ist blass. Zu einer anderen Woche springt die App mit `zustand.von` (Montag) und bei Bedarf `zustand.spanne` (Wochen, höchstens
