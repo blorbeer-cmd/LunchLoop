@@ -122,7 +122,7 @@ Ansicht am PC sind unverändert.
 
 Rückmeldung des Nutzers vom 23.12.2026 und Fund aus dem Review von homebase PR #73. Nur Oberfläche; die Python-Module sind unverändert.
 
-- Zwölf-Wochen-Übersicht: Gewählte Tage sind gefüllt und zeigen einen Haken (bestellen) oder ein Kreuz (abbestellen). Der Rahmen steht nur noch für den
-  heutigen Tag, beides ist auch zusammen erkennbar. Die Legende erklärt beides.
+- Zwölf-Wochen-Übersicht: Gewählte Tage haben einen Rahmen und in der Ecke einen Haken (bestellen) oder ein Kreuz (abbestellen), der Stand darunter
+  bleibt sichtbar. Der heutige Tag hat statt eines Rahmens einen Strich unten. Die Legende erklärt beides.
 - Der Hinweis auf einen fertigen Auftrag (`#ergebnis-hinweis`) liegt außerhalb der Bestelloberfläche. Die App hält ihn beim Scrollen sichtbar
   (`position: sticky`), weil die Leiste am Handy von jeder Stelle der Seite aus bestellt.

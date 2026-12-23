@@ -88,6 +88,8 @@ export function wochenwahlSetzen(knopf, kinder) {
   knopf.classList.toggle("starr", !tage.length);
 }
 
+function wahlMarke(status) { return el("span", {klasse: "wahl-marke", "aria-hidden": "true"}, symbol(status === "bestellt" ? "schliessen" : "haken")); }
+
 export function quadratSetzen(knoten, kind, t, datum) {
   const [status, text] = quadratStatus(t);
   const menue = status === "bestellt" ? bestellteMenueName(kind, t) : "";
@@ -102,9 +104,9 @@ export function quadratSetzen(knoten, kind, t, datum) {
     if (datum === heuteIso()) knoten.setAttribute("aria-current", "date"); else knoten.removeAttribute("aria-current");
     knoten.setAttribute("aria-label", knoten.title + (waehlbarJetzt ? "" : " (nicht wählbar)"));
   }
-  // Gewählt: Das Quadrat ist gefüllt und zeigt, was damit geschieht (Haken = bestellen, Kreuz = abbestellen); der Rahmen gehört nur zu „heute“.
-  const gewaehlt = zustand.auswahl.has(kind.id + "|" + datum) && {nicht_bestellt: "haken", bestellt: "schliessen"}[status];
-  knoten.replaceChildren(...(gewaehlt ? [symbol(gewaehlt)] : status === "bestellt" ? [menue ? el("span", {klasse: "menue-kuerzel"}, menueKuerzel(menue)) : symbol("haken")] : status === "unbekannt" ? [symbol("frage")] : status === "nicht_bestellbar" ? [symbol("schloss")] : status === "kein" ? [symbol("strich")] : []));
+  // Gewählt: Der Stand bleibt sichtbar, dazu kommen ein Rahmen und in der Ecke ein Haken (bestellen) oder Kreuz (abbestellen).
+  const marke = zustand.auswahl.has(kind.id + "|" + datum) ? [wahlMarke(status)] : [];
+  knoten.replaceChildren(...marke, ...(status === "bestellt" ? [menue ? el("span", {klasse: "menue-kuerzel"}, menueKuerzel(menue)) : symbol("haken")] : status === "unbekannt" ? [symbol("frage")] : status === "nicht_bestellbar" ? [symbol("schloss")] : status === "kein" ? [symbol("strich")] : []));
 }
 
 /* Die Menüs, die in der Übersicht als bestellt vorkommen (für die Legende), in fester Reihenfolge: genau die Quadrate, die die Wochenblöcke zeichnen
@@ -154,7 +156,7 @@ export function uebersichtLeiste(u, aktiv) {
     ...[["nicht_bestellt", "Nicht bestellt"], ["unbekannt", "Stand unbekannt"], ...(u.kinder.some((k) => k.tage.some((t) => t.status === "nicht_bestellbar")) ? [["nicht_bestellbar", "Noch nicht bestellbar"]] : []), ["kein", `Kein ${app.tag}`]].map(([status, text]) =>
       el("span", {klasse: "legenden-punkt"}, legendenQuadrat({id: "", name: ""}, status === "kein" ? null : {status, gewaehlt: true}), text)),
     ...[["gewaehlt", "Zum Bestellen gewählt"], ["heute", "Heute"]].map(([klasse, text]) =>
-      el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq " + klasse, "aria-hidden": "true"}, klasse === "gewaehlt" ? symbol("haken") : null), text))];
+      el("span", {klasse: "legenden-punkt"}, el("span", {klasse: "sq " + klasse, "aria-hidden": "true"}, klasse === "gewaehlt" ? wahlMarke("") : null), text))];
   return el("section", {klasse: "ueberblick", "aria-labelledby": "ueberblick-titel"},
     el("div", {klasse: "ueberblick-kopf"}, el("h2", {id: "ueberblick-titel"}, `Nächste ${u.wochen} Wochen`),
       el("button", {klasse: "knopf", type: "button", id: "abrufen-alle", title: `MensaMax für alle ${u.wochen} Wochen abrufen (dauert länger)`, onclick: () => abrufen(true)}, `${u.wochen} Wochen abrufen`)),
