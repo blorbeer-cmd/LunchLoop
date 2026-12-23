@@ -931,6 +931,7 @@ class Portal:
         gesendet: list[date] = []
         # Nach Fristende abbestellte Tage lassen sich nicht neu bestellen: Ihr Knopf verschwindet zu Recht.
         nach_frist = frozenset(trotz_frist) if aktion == "abbestellen" else frozenset()
+        schon_ohne = seitencheck.tage_ohne_aktion(schnappschuss, self.menue)  # hatten schon vor dem ersten Klick keinen Knopf
 
         def nein(tag: date, grund: str) -> None:
             ergebnis[tag] = {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": grund}
@@ -1047,7 +1048,7 @@ class Portal:
                             seite_geaendert = fehler  # bleibt für den Rest der Woche und das Ergebnis erhalten
                         nein(tag, "Die Seite war nach dem vorigen Klick nicht lesbar – nichts gesendet.")
                         continue
-                    fehlt_aktionen = seitencheck.aktionen(schnappschuss, self.menue, berliner_datum(), nach_frist & frozenset(gesendet))
+                    fehlt_aktionen = seitencheck.aktionen(schnappschuss, self.menue, berliner_datum(), schon_ohne | (nach_frist & frozenset(gesendet)))
                     if fehlt_aktionen:  # Aktionen fehlen vorübergehend: Seitenänderung, auch wenn sie später wieder erscheinen
                         seite_geaendert = SeitenFehler(fehlt_aktionen, woche=montag(start))
                         nein(tag, "Die Seite hat sich nach dem vorigen Klick geändert – nichts mehr gesendet. Bitte in MensaMax prüfen.")
@@ -1192,7 +1193,7 @@ class Portal:
         try:
             self.neu_laden(start)
             nachher_seite, nachher = self._schnappschuss(start)
-            fehlt_nachher = seitencheck.aktionen(nachher_seite, self.menue, berliner_datum(), nach_frist & frozenset(gesendet))
+            fehlt_nachher = seitencheck.aktionen(nachher_seite, self.menue, berliner_datum(), schon_ohne | (nach_frist & frozenset(gesendet)))
         except Exception as fehler:  # noqa: BLE001 - nach dem Senden nie als Erfolg melden
             for tag in gesendet:
                 ergebnis[tag]["grund"] = "Nach dem Senden war die Seite nicht lesbar – bitte in MensaMax prüfen."

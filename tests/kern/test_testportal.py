@@ -606,6 +606,27 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertEqual(wert["tage"][freitag]["ergebnis"], "bestaetigt")
         self.assertTrue(seitencheck.ist_seitenfehler(abbestellen(frozenset())["woche"]))  # ohne Fristende bleibt es eine Seitenänderung
 
+    def test_zweites_abbestellen_nach_fristende_in_derselben_woche_ist_keine_seitenaenderung(self):
+        # Review PR #52: Der Donnerstag verlor seinen Knopf schon im ersten Lauf und zählte im zweiten als Beleg für eine Seitenänderung.
+        donnerstag, freitag, folgewoche = MO + timedelta(days=3), MO + timedelta(days=4), MO + timedelta(days=7)
+        self.heute = MO + timedelta(days=2)
+        self.portal.bestellt["anna-test"] = {donnerstag, freitag, folgewoche}
+        self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(3)}
+
+        def abbestellen(auftrag, trotz_frist):
+            def vor_senden(kind, tag):
+                if tag in trotz_frist:
+                    self.portal.ohne_knopf["anna-test"].add(tag)
+            return mensamax.buchen([ANNA], self.geheim, {"anna": auftrag}, "abbestellen", vor_senden, browser_kanal(),
+                                   start_url=self.start_url, trotz_frist=trotz_frist)["anna"]["wochen"]
+
+        abbestellen({MO: {donnerstag: PREIS}}, frozenset({donnerstag}))
+        wochen = abbestellen({MO: {freitag: PREIS}, folgewoche: {folgewoche: PREIS}}, frozenset({freitag}))
+        self.assertIsInstance(wochen[MO]["woche"], dict, wochen[MO]["woche"])
+        self.assertEqual(wochen[MO]["tage"][freitag]["ergebnis"], "bestaetigt")
+        self.assertEqual(wochen[folgewoche]["tage"][folgewoche]["ergebnis"], "bestaetigt")  # der Rest des Laufs geht weiter
+        self.assertEqual(self.portal.bestellt["anna-test"], set())
+
     def test_gesperrte_woche_ohne_aktionen_ist_beim_abruf_keine_seitenaenderung(self):
         auswertung = {"tage": [], "aktionen_sichtbar": None}
         schnappschuss = {"items": [{"id": f"td{MO:%Y%m%d}_1", "category": mensamax.MENUE, "classes": ["speiseplan-menue", "tddisabled"],

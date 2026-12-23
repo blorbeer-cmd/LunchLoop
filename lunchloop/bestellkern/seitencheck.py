@@ -68,6 +68,17 @@ def aktionen_sichtbar(snapshot: dict, menue: str, heute: date, ohne: frozenset[d
     return False if any(t > f"{heute:%Y%m%d}" and t not in nichtssagend for t in tage) else None
 
 
+def tage_ohne_aktion(snapshot: dict, menue: str) -> frozenset[date]:
+    """Tage, an denen keine Zelle des Menüs „Bestellen“ oder „Stornieren“ zeigt. Vor dem ersten Klick gelesen, belegt ihr fehlender
+    Knopf danach keine Seitenänderung (z. B. ein Tag, der früher nach Fristende abbestellt wurde)."""
+    je_tag: dict[date, bool] = {}
+    for i in snapshot.get("items", []):
+        if i.get("category") == menue and (t := re.match(r"td(\d{4})(\d{2})(\d{2})_", str(i.get("id", "")))):
+            tag = date(*map(int, t.groups()))
+            je_tag[tag] = je_tag.get(tag, False) or bool(i.get("aktionen"))
+    return frozenset(tag for tag, sichtbar in je_tag.items() if not sichtbar)
+
+
 def aktionen(snapshot: dict, menue: str, heute: date, ohne: frozenset[date] = frozenset()) -> list[str]:
     """Fehlende Aktionen einer Woche (siehe aktionen_sichtbar). Ob das eine Seitenänderung ist, entscheidet mensamax.py: Bietet eine
     andere Woche desselben Kontos die Aktionen an, ist nur diese Woche nicht änderbar. (Einzelne Tage ohne Knopf, z. B. nach
