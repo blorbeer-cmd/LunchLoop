@@ -25,7 +25,6 @@
   --radius-s: 8px; --radius-m: 14px;
   --touch: 44px; --knopf: 40px;
   --sq-rand: light-dark(#c9c5bb, #6a6c82); --space-6: 32px; --seitenleiste: 216px; --tabbar: 64px; --leiste-unten: 0px;
-  --sky: light-dark(#dcecf3, #1f3a46); --sky-ink: light-dark(#1f5268, #b5e0f2);
   --schatten: light-dark(rgb(30 30 50 / 7%), rgb(0 0 0 / 35%));
 }
 :root[data-theme="light"] { color-scheme: light; }

@@ -234,6 +234,38 @@ class Oberflaeche(unittest.TestCase):
                 expect(seite.locator("#fenster")).to_be_hidden()
                 self.assertEqual([self.dienst.kinder_json()[1][f] for f in ("farbe", "foto")], [None, None])
 
+    def test_speichern_wartet_auf_ein_foto_das_noch_geoeffnet_wird(self):
+        # Review PR #51: Ein großes Foto ging ohne Meldung verloren, wenn man sofort speicherte.
+        self.kinder_anlegen()
+        seite = self.seite("handy", None)
+        seite.goto(seite.url.split("#")[0] + "#/kinder")
+        seite.evaluate("""() => { const echt = window.createImageBitmap; window.createImageBitmap = async (...a) => {
+            await new Promise((weiter) => { window.oeffnen = weiter; }); return echt(...a); }; }""")
+        foto = {"name": "x.png", "mimeType": "image/png", "buffer": self.png(40, 40, lambda x, y: (220, 30, 30))}
+        kaputt = {"name": "x.jpg", "mimeType": "image/jpeg", "buffer": b"kein Bild"}
+
+        def waehlen(datei, knopf):
+            seite.get_by_role("button", name="Ändern").nth(1).click()
+            seite.locator("[data-foto-datei]").set_input_files(datei)
+            expect(seite.locator(".foto-meldung")).to_have_text("Foto wird geöffnet …")
+            seite.locator("#fenster").get_by_role("button", name=knopf).click()
+            if knopf == "Speichern":
+                expect(seite.locator("#fenster")).to_be_visible()
+        waehlen(kaputt, "Speichern")
+        seite.evaluate("window.oeffnen()")
+        expect(seite.locator(".foto-meldung")).to_contain_text("lässt sich nicht öffnen")
+        expect(seite.locator("#fenster")).to_be_visible()  # nichts gespeichert, das Formular bleibt
+        seite.locator("#fenster").get_by_role("button", name="Abbrechen").click()
+        waehlen(foto, "Speichern")
+        seite.locator("#fenster").get_by_role("button", name="Abbrechen").click()  # abgebrochen, bevor das Foto offen war
+        seite.evaluate("window.oeffnen()")
+        seite.evaluate("new Promise((f) => setTimeout(f, 100))")
+        self.assertIsNone(self.dienst.kinder_json()[1]["foto"])
+        waehlen(foto, "Speichern")
+        seite.evaluate("window.oeffnen()")
+        expect(seite.locator("#fenster")).to_be_hidden()
+        self.assertTrue(self.dienst.kinder_json()[1]["foto"])
+
     def test_automatische_farbe_weicht_gewaehlten_aus(self):
         self.kinder_anlegen()
         self.dienst.kind_speichern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test", "farbe": "blau",
