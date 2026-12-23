@@ -46,16 +46,17 @@ class Kinder(unittest.TestCase):
         with self.assertRaises(ValueError):
             speicher.kind_speichern("ben", "Ben B.", BEN, menue="<b>")
 
-    def test_datenbank_ohne_menuespalte_wird_beim_start_ergaenzt(self):
+    def test_datenbank_ohne_menue_farbe_und_foto_wird_beim_start_ergaenzt(self):
         ordner = tempfile.TemporaryDirectory()
         self.addCleanup(ordner.cleanup)
         speicher = Speicher(ordner.name)
         speicher.kind_speichern("anna", "Anna", ANNA)
         import sqlite3
         with closing(sqlite3.connect(speicher.pfad)) as db, db:  # Stand einer früheren Version: Tabelle ohne Spalte menue
-            db.execute("ALTER TABLE kinder DROP COLUMN menue")
+            for spalte in ("menue", "farbe", "foto"):
+                db.execute(f"ALTER TABLE kinder DROP COLUMN {spalte}")
         neu = Speicher(ordner.name)
-        self.assertEqual(neu.kinder(), [{"id": "anna", "name": "Anna", "wochentage": ["mo", "di", "mi", "do", "fr"], "menue": None}])
+        self.assertEqual(neu.kinder(), [{"id": "anna", "name": "Anna", "wochentage": ["mo", "di", "mi", "do", "fr"], "menue": None, "farbe": None, "foto": None}])
 
     def test_ungueltige_eingaben_werden_nicht_gespeichert(self):
         speicher, _ = speicher_mit_zwei_kindern(self)
