@@ -175,6 +175,148 @@ def hinweise_einsetzen(route, hinweise):
     route.fulfill(response=antwort, json=daten)
 
 
+class NurWochenliste(Bestellansicht):
+    """Ohne Detailtafel (detailtafel: false, für homebase): nur die Zwölf-Wochen-Liste, Gerichte, Preise und Hinweise je Woche zum Aufklappen."""
+
+    ANGABEN = (("menuewahl: true, detailtafel: true", "menuewahl: false, detailtafel: false"),)
+
+    def zur_woche(self, seite, *_):  # keinen Zeitraum wählen: die Liste zeigt immer alle Wochen
+        seite.locator(".wochenliste").wait_for()
+
+    def liste(self, breite="handy", aendern=None):
+        def antworten(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            aendern({k["id"]: {t["datum"]: t for t in k["tage"]} for k in daten["kinder"]})
+            route.fulfill(response=antwort, json=daten)
+        return self.seite(breite, self.ANGABEN, (lambda k: k.route("**/api/uebersicht*", antworten)) if aendern else None)
+
+    def test_woche_klappt_gerichte_preise_und_hinweise_auf(self):
+        self.kinder_anlegen()
+        stand = {"gericht": "Reis"}
+
+        def aendern(kinder):
+            kinder["ben"]["2026-12-08"]["gericht"] = stand["gericht"]
+            kinder["anna"]["2026-12-09"]["planhinweis"] = "Abholung klären"
+            for tage in kinder.values():
+                tage["2026-12-10"]["frist_bestellen_vorbei"] = True
+                tage["2026-12-11"].update(gewaehlt=False, planhinweis="Schließtag", gericht="", preis_cent=None)
+            kinder["ben"]["2026-12-12"].update(gewaehlt=False, planhinweis="Sommerfest")
+        seite = self.liste(aendern=aendern)
+        expect(seite.locator("#wochenkarte, #filter-umschalten, #abrufen-alle")).to_have_count(0)
+        kopf, tag = seite.locator('[data-montag="2026-12-07"]'), lambda d: seite.locator(f'[data-einzelheit="2026-12-{d}"]')
+        expect(kopf).to_have_attribute("aria-expanded", "false")
+        expect(seite.locator("[data-einzelheit]")).to_have_count(0)
+        kopf.click()
+        expect(kopf).to_have_attribute("aria-expanded", "true")
+        expect(seite.locator("[data-einzelheit]")).to_have_count(6)  # nur diese Woche, samstags nur wegen des Hinweises
+        self.assertEqual(tag("07").locator("div > span").all_text_contents(), ["Nudeln", "3,80 €"])  # für beide gleich: einmal
+        self.assertEqual(tag("08").locator("div > span").all_text_contents(), ["Anna: Nudeln", "3,80 €", "Ben: Reis", "3,80 €"])
+        self.assertEqual(tag("09").locator(".einzel-hinweis").all_text_contents(), ["Anna: Abholung klären"])
+        self.assertEqual(tag("10").locator(".einzel-hinweis").all_text_contents(), ["Frist vorbei"])
+        self.assertEqual(tag("11").locator("div > span").all_text_contents(), ["Kein Kita-Tag", "Schließtag"])
+        self.assertEqual(tag("12").locator(".einzel-hinweis").all_text_contents(), ["Ben: Sommerfest"])
+        stand["gericht"] = "Suppe"
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))  # an Ort und Stelle, ohne Neuaufbau
+        expect(tag("08")).to_contain_text("Ben: Suppe")
+        seite.evaluate("neuLaden()")
+        expect(tag("08")).to_contain_text("Ben: Suppe")  # bleibt nach dem Neuaufbau offen
+        seite.evaluate("zeilenUnbekannt()")
+        expect(tag("10").locator(".einzel-hinweis")).to_have_count(0)  # ohne gültigen Stand keine Aussage über Fristen
+        expect(tag("07")).to_contain_text("Nudeln")
+        kopf.press("Enter")
+        expect(kopf).to_have_attribute("aria-expanded", "false")
+        expect(seite.locator("[data-einzelheit]")).to_have_count(0)
+
+    def test_leiste_gilt_nur_fuer_gewaehlte_tage(self):
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        self.kinder_anlegen()
+        seite = self.liste()
+        haupt, pfeil = seite.locator("#aktion"), seite.locator("#aktion-menue")
+        expect(seite.locator("#auswahlzahl")).to_have_text("Nichts gewählt")
+        for knopf in (haupt, pfeil):
+            expect(knopf).to_be_disabled()
+        for aktion in ("bestellen", "abbestellen", "beides"):
+            seite.evaluate(f"aktionStarten('{aktion}')")
+        expect(seite.locator("#fenster")).to_be_hidden()  # offene Tage der Liste werden nie von selbst vorgeschlagen
+        seite.locator('button.wochenwahl[data-kind="ben"][data-woche="2026-12-07"]').click()
+        expect(seite.locator("#auswahlzahl")).to_have_text("5 gewählt")
+        expect(seite.locator("#auswahlliste")).to_have_count(0)  # alles Gewählte steht in der Liste
+        seite.locator('[data-quadrat="ben|2026-12-08"]').click()
+        haupt.click()
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
+        self.assertEqual({(k, d.isoformat()) for k, d, *_ in self.anbieter.bestellt}, {("anna", "2026-12-07")} | {("ben", f"2026-12-{t}") for t in ("07", "09", "10", "11")})
+
+    def test_abruf_liest_die_gezeigten_wochen(self):
+        self.kinder_anlegen()
+        gesendet = []
+        seite = self.seite("handy", self.ANGABEN, lambda k: k.route("**/api/abruf", lambda r: (gesendet.append(r.request.post_data_json), r.fulfill(status=409, json={"fehler": "Gerade nicht."}))
+                                                                    if r.request.method == "POST" else r.fallback()))
+        seite.locator("#abrufen").click()
+        expect(seite.locator("#abrufstand")).to_have_text("Gerade nicht.")
+        self.assertEqual(gesendet, [{"datum": "2026-11-30", "wochen": 12}])
+
+    def test_spaetere_wochen_und_wochenwechsel(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        erste = seite.locator("[data-montag]").first
+        seite.evaluate("zustand.fensterVon = '2027-03-01'; neuLaden()")
+        expect(erste).to_have_attribute("data-montag", "2027-03-01")
+        expect(seite.locator("#ueberblick-titel")).to_have_text("12 Wochen ab KW 9")
+        seite.locator("#ab-heute").click()
+        expect(erste).to_have_attribute("data-montag", "2026-11-30")
+        expect(seite.locator("#ueberblick-titel")).to_have_text("Nächste 12 Wochen")
+        # Am Montag darauf beginnt die offen gebliebene Liste mit der neuen Woche, das hervorgehobene Datum wandert mit.
+        self.dienst._jetzt_fn = lambda: rahmen.JETZT + rahmen.timedelta(days=4)
+        self.assertFalse(seite.evaluate("statusLaden().then(statusZeilenAktualisieren)"))  # passt nicht mehr: die Ansicht wird neu aufgebaut
+        seite.evaluate("neuLaden()")
+        expect(erste).to_have_attribute("data-montag", "2026-12-07")
+        expect(seite.locator(".sq-tag.heute")).to_have_text("Mo7")
+
+    def test_bedienbar_auf_jeder_breite(self):
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        self.kinder_anlegen()
+        seite = self.liste(aendern=lambda kinder: kinder["ben"]["2026-12-08"].update(gericht="Vollkornnudeln mit Tomatensoße, dazu gemischter Salat und Obst der Saison"))
+        seite.locator('[data-montag="2026-12-07"]').click()
+        seite.locator('[data-quadrat="anna|2026-12-08"]').click()
+        for breite in (320, 390, 820, 1280):
+            with self.subTest(breite=breite):
+                seite.set_viewport_size({"width": breite, "height": 760})
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                self.assertEqual(seite.evaluate(HandyKompakt.UEBERLAUF), [])
+                self.assertGreaterEqual(seite.locator('[data-montag="2026-12-07"]').bounding_box()["height"], 44)
+                for ziel in ("0", "600", "document.body.scrollHeight"):  # die Leiste bleibt beim Scrollen im Bild, das Menü öffnet nach oben
+                    seite.evaluate(f"scrollTo(0, {ziel})")
+                    leiste = seite.locator(".auswahlleiste").bounding_box()
+                    self.assertGreater(leiste["y"], 0)
+                    self.assertLessEqual(leiste["y"] + leiste["height"], 760)
+                ende = seite.locator(".ueberblick").bounding_box()
+                self.assertLessEqual(ende["y"] + ende["height"], leiste["y"] + 1)
+                seite.locator("#aktion-menue").click()
+                seite.evaluate("Promise.all(document.getAnimations().map((a) => a.finished))")
+                menue = seite.locator("#aktionsmenue").bounding_box()
+                self.assertGreaterEqual(menue["y"], 0)
+                self.assertLessEqual(menue["y"] + menue["height"], leiste["y"])
+                seite.locator("#aktion-menue").click()
+
+    def test_guthaben_je_kind_folgt_dem_stand(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        expect(seite.locator(".guthabenzeile")).to_have_text("GuthabenAnna 23,50 €Ben 23,50 €")
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))
+        expect(seite.locator(".guthabenzeile")).to_have_text("GuthabenAnna 23,50 €Ben 23,50 €")
+
+    def test_menuewahl_braucht_die_detailtafel(self):
+        self.kinder_anlegen()
+        seite = self.liste("pc")
+        fehler = seite.evaluate("""async () => {
+            const {verbinden, app} = await import("/bestellung/zustand.js");
+            try { verbinden({...app, menuewahl: true}); return ""; } catch (e) { return e.message; }
+        }""")
+        self.assertIn("Menüwahl", fehler)
+
+
 class Planhinweis(Bestellansicht):
     """Feld planhinweis je Tag: Der Dienst einer App liefert ihn mit der Übersicht (LunchLoop nicht, deshalb hier in die Antwort eingesetzt)."""
 
@@ -805,7 +947,7 @@ class HandyKompakt(Bestellansicht):
         self.anbieter.bestellt.add(("anna", MONTAG))
         self.kinder_anlegen()
         seite = self.seite("handy")
-        aussehen = """(q) => ({flaeche: getComputedStyle(q).backgroundColor, rahmen: getComputedStyle(q).boxShadow, strich: getComputedStyle(q, '::after').height,
+        aussehen = """(q) => ({flaeche: getComputedStyle(q).backgroundColor, rahmen: getComputedStyle(q).boxShadow,
           marke: q.querySelector('.wahl-marke path')?.getAttribute('d') || '', inhalt: q.textContent + [...q.querySelectorAll(':scope > .symbol path')].map((p) => p.getAttribute('d'))})"""
         quadrat = lambda datum: seite.locator(f'[data-quadrat="anna|{datum}"]')  # noqa: E731
         tage = {"heute": heute, "offen": "2026-12-04", "bestellt": "2026-12-07", "unbekannt": "2026-12-15"}
@@ -816,17 +958,40 @@ class HandyKompakt(Bestellansicht):
         nachher = {name: quadrat(datum).evaluate(aussehen) for name, datum in tage.items()}
         for name in tage:
             with self.subTest(tag=name):
-                for teil in ("flaeche", "strich", "inhalt"):  # der Stand darunter und „heute“ bleiben
+                for teil in ("flaeche", "inhalt"):  # der Stand darunter bleibt
                     self.assertEqual(nachher[name][teil], vorher[name][teil], teil)
                 self.assertNotEqual(nachher[name]["rahmen"], vorher[name]["rahmen"])
                 self.assertEqual(vorher[name]["marke"], "")
-        self.assertEqual((nachher["heute"]["strich"], nachher["bestellt"]["inhalt"]), ("3px", "K"))
+        self.assertEqual(nachher["bestellt"]["inhalt"], "K")
         self.assertNotIn(nachher["offen"]["marke"], ("", nachher["bestellt"]["marke"]))  # Haken zum Bestellen, Kreuz zum Abbestellen
         self.assertNotEqual(nachher["unbekannt"]["inhalt"], "")
         expect(quadrat(heute)).to_have_attribute("aria-current", "date")
         expect(quadrat("2026-12-04")).not_to_have_attribute("aria-current", "date")
         expect(seite.locator(".legende")).to_contain_text("Zum Bestellen gewählt")
-        expect(seite.locator(".legende")).to_contain_text("Heute")
+        # „Heute“ steht im Datum über den Quadraten: genau eines ist hervorgehoben, in derselben Spalte wie das Quadrat.
+        datum = seite.locator(".sq-tag.heute")
+        expect(datum).to_have_text("Do3")
+        self.assertNotEqual(*[seite.locator(wahl).first.evaluate("(e) => getComputedStyle(e).backgroundColor") for wahl in (".sq-tag.heute", ".sq-tag:not(.heute)")])
+        for breite in ({"width": 320, "height": 640}, {"width": 1280, "height": 800}):
+            seite.set_viewport_size(breite)
+            oben, unten = datum.bounding_box(), quadrat(heute).bounding_box()
+            self.assertAlmostEqual(oben["x"], unten["x"], delta=1)
+            self.assertAlmostEqual(oben["width"], unten["width"], delta=1)
+            self.assertLessEqual(oben["y"] + oben["height"], unten["y"])
+
+    def test_markierte_woche_laesst_die_farben_der_kinder_erkennbar(self):
+        # Rückmeldung des Nutzers vom 23.12.2026: Die Füllung der Woche hatte dieselbe Farbe wie der Kreis des ersten Kindes.
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        for schema in ("light", "dark"):
+            seite.emulate_media(color_scheme=schema)
+            farbe = lambda wahl: seite.locator(wahl).evaluate_all("(k) => k.map((e) => getComputedStyle(e).backgroundColor)")  # noqa: E731
+            woche, kreise = farbe(".wochenblock.zeigt"), farbe(".wochenblock.zeigt .kuerzel")
+            self.assertEqual((len(woche), len(kreise)), (1, 2))
+            self.assertNotIn(woche[0], kreise, schema)
+            stand = farbe(".legende .sq")
+            self.assertEqual(len({*kreise, *woche}), 3)
+            self.assertFalse({*kreise} & {*stand}, schema)  # auch nicht die Farben für „bestellt“ und „unbekannt“
 
     def test_hinweis_auf_fertigen_auftrag_bleibt_beim_scrollen_sichtbar(self):
         # Review homebase PR #73: Die Leiste bestellt von jeder Stelle der Seite, der Hinweis stand aber nur ganz oben.
