@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Datum in der Übersicht, Wochenliste mit Details für homebase
+# Aktueller Auftrag: Farbe und Foto je Kind einstellbar
+
+**23.12.2026** · Der Nutzer möchte die Kinder leichter unterscheiden und je Kind eine Farbe und ein Foto einstellen, in LunchLoop und in homebase. In
+LunchLoop stehen beide unter Einstellungen → Kinder und bleiben auf dem PC der Familie. Prüfung, Zeichen und Felder liegen im gemeinsamen Kern (1.7.0),
+homebase übernimmt sie danach. Kein Eingriff in den Bestellweg. Nur Simulator und erfundene Daten und Bilder, kein Merge durch Claude.
+
+## Früherer Auftrag: Datum in der Übersicht, Wochenliste mit Details für homebase, erledigt (PR #50)
 
 **23.12.2026** · Rückmeldungen des Nutzers vom Handy: „Heute“, die Auswahl und die Farbe der Kinder sind in der Zwölf-Wochen-Übersicht schwer zu
 unterscheiden. Über den Quadraten stehen deshalb Wochentag und Datum mit hervorgehobenem Heute. homebase soll statt der Detailtafel nur noch die Wochenliste

@@ -3,10 +3,12 @@
 
 import json
 import re
+import struct
 import tempfile
 import threading
 import time
 import unittest
+import zlib
 from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
@@ -172,6 +174,72 @@ class Oberflaeche(unittest.TestCase):
                 self.assertNotIn("geheim-xyz", seite.content())
                 self.assertNotIn("geheim-xyz", json.dumps(self.dienst.status()))
                 self.kein_seitwaerts_scrollen(seite)
+
+    @staticmethod
+    def png(breite, hoehe, farbe):
+        """Kleines erfundenes Bild; farbe(x, y) liefert (r, g, b)."""
+        teil = lambda art, daten: struct.pack(">I", len(daten)) + art + daten + struct.pack(">I", zlib.crc32(art + daten))  # noqa: E731
+        zeilen = b"".join(b"\0" + b"".join(bytes(farbe(x, y)) for x in range(breite)) for y in range(hoehe))
+        return b"\x89PNG\r\n\x1a\n" + teil(b"IHDR", struct.pack(">IIBBBBB", breite, hoehe, 8, 2, 0, 0, 0)) + teil(b"IDAT", zlib.compress(zeilen)) + teil(b"IEND", b"")
+
+    def test_farbe_und_foto_eines_kindes_einstellen(self):
+        self.kinder_anlegen()
+        bild = self.png(60, 120, lambda x, y: (220, 30, 30) if y < 60 else (30, 30, 220))  # Hochformat: oben rot, unten blau
+        mitte = """(e) => new Promise((fertig) => { const b = new Image(); b.onload = () => { const c = document.createElement("canvas"); c.width = b.width; c.height = b.height;
+            const s = c.getContext("2d"); s.drawImage(b, 0, 0); fertig([b.width, b.height, ...[0.05, 0.95].map((y) => { const p = s.getImageData(b.width / 2, b.height * y, 1, 1).data; return p[0] > p[2] ? "rot" : "blau"; })]); }; b.src = e.src; })"""
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                self.dienst.kind_speichern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test", "farbe": None, "foto": None,
+                                            "zuordnung": self.dienst.kinder_json()[1]["zuordnung"]})
+                seite = self.seite(breite, None)
+                seite.goto(seite.url.split("#")[0] + "#/kinder")
+                seite.get_by_role("button", name="Ändern").nth(1).click()
+                probe = seite.locator("dialog .foto-probe .kuerzel")
+                expect(probe).to_have_class(re.compile("farbe-orange"))  # Vorgabe nach der Reihenfolge
+                seite.get_by_role("radio", name="Grün").check()
+                expect(probe).to_have_class(re.compile("farbe-gruen"))
+                datei = seite.locator("[data-foto-datei]")
+                datei.set_input_files({"name": "x.jpg", "mimeType": "image/jpeg", "buffer": b"kein Bild"})
+                expect(seite.locator(".foto-meldung")).to_contain_text("lässt sich nicht öffnen")
+                datei.set_input_files({"name": "x.png", "mimeType": "image/png", "buffer": bild})
+                self.assertEqual(probe.locator("img").evaluate(mitte), [192, 192, "rot", "blau"])  # die Mitte des Bildes
+                expect(seite.locator(".foto-meldung")).to_be_hidden()
+                flaeche = seite.locator(".foto-flaeche")
+                flaeche.scroll_into_view_if_needed()
+                kasten = flaeche.bounding_box()
+                x, y = kasten["x"] + kasten["width"] / 2, kasten["y"] + kasten["height"] / 2
+                seite.mouse.move(x, y)
+                seite.mouse.down()
+                seite.mouse.move(x, y + 150, steps=3)  # nach unten gezogen: der obere Teil des Bildes kommt in den Ausschnitt
+                seite.mouse.up()
+                self.assertEqual(probe.locator("img").evaluate(mitte)[2:], ["rot", "rot"])
+                self.kein_seitwaerts_scrollen(seite)
+                self.assertTrue(seite.locator("#fenster form").evaluate("(f) => [...f.children].every((e) => e.getBoundingClientRect().right <= f.getBoundingClientRect().right)"))
+                seite.get_by_role("button", name="Speichern").click()
+                expect(seite.locator("#fenster")).to_be_hidden()
+                kind = self.dienst.kinder_json()[1]
+                self.assertEqual(kind["farbe"], "gruen")
+                self.assertLess(len(kind["foto"]), 45000)
+                expect(seite.locator("#inhalt .kuerzel.farbe-gruen.mit-foto img")).to_have_count(1)
+                seite.goto(seite.url.split("#")[0] + "#/woche")
+                self.zur_woche(seite, "2026-12-07")
+                expect(seite.locator(".wochenblock.zeigt .kuerzel.farbe-gruen.mit-foto img")).to_have_count(1)
+                expect(seite.locator(".wochenblock.zeigt .kuerzel.farbe-blau")).to_have_text("A")
+                # Entfernen und zurück zur Vorgabe
+                seite.goto(seite.url.split("#")[0] + "#/kinder")
+                seite.get_by_role("button", name="Ändern").nth(1).click()
+                seite.get_by_role("button", name="Foto entfernen").click()
+                seite.get_by_role("radio", name="Automatisch").check()
+                seite.get_by_role("button", name="Speichern").click()
+                expect(seite.locator("#fenster")).to_be_hidden()
+                self.assertEqual([self.dienst.kinder_json()[1][f] for f in ("farbe", "foto")], [None, None])
+
+    def test_automatische_farbe_weicht_gewaehlten_aus(self):
+        self.kinder_anlegen()
+        self.dienst.kind_speichern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test", "farbe": "blau",
+                                    "zuordnung": self.dienst.kinder_json()[1]["zuordnung"]})
+        seite = self.seite("pc")
+        self.assertEqual(seite.locator(".wochenblock.zeigt .kuerzel").evaluate_all("(k) => k.map((e) => e.className.match(/farbe-\\w+/)[0])"), ["farbe-orange", "farbe-blau"])
 
     def test_kuerzel_wird_aus_dem_namen_gebildet_und_vereinheitlicht(self):
         """Großbuchstaben, Umlaute und Leerzeichen im Namen oder im Kürzel führen nicht zur Ablehnung (erfundene Kinder)."""

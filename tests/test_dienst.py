@@ -1123,6 +1123,26 @@ class Elfte(DienstBasis):
                                                 "benutzer": "anna-ersatz", "zuordnung": anna["zuordnung"]})
         self.assertEqual(status, HTTPStatus.OK)
 
+    def test_farbe_und_foto_je_kind(self):
+        konto = {"projekt": "Testprojekt", "einrichtung": "KitaSonne"}
+        anna, ben = ({"kind": k, "name": k.title(), **konto, "benutzer": f"{k}-test"} for k in ("anna", "ben"))
+        foto = "data:image/jpeg;base64,/9j/4P/Z"  # erfunden: nur Anfang und Ende eines JPEG
+        zeichen = lambda: [(k["farbe"], k["foto"]) for k in self.dienst.uebersicht(MONTAG)["kinder"]]  # noqa: E731
+        zuordnungen = [k["zuordnung"] for k in self.dienst.kinder_json()]
+        self.assertEqual(zeichen(), [(None, None), (None, None)])
+        self.assertEqual(self.aendern({**ben, "farbe": "pink", "foto": foto})[0], HTTPStatus.OK)
+        self.assertEqual(zeichen(), [(None, None), ("pink", foto)])
+        self.assertEqual(self.aendern({**ben, "name": "Ben B."})[0], HTTPStatus.OK)  # nicht angegeben: beides bleibt
+        for falsch in ({"farbe": "lila"}, {"foto": "https://example.org/x.jpg"}, {"farbe": "rot", "foto": "x"}):
+            with self.subTest(falsch=falsch):
+                self.assertEqual(self.aendern({**ben, "name": "Falsch", **falsch})[0], HTTPStatus.BAD_REQUEST)
+        self.assertEqual(zeichen(), [(None, None), ("pink", foto)])
+        self.assertEqual([k["name"] for k in self.dienst.kinder_json()], ["Anna", "Ben B."])
+        self.assertEqual(self.aendern({**ben, "farbe": None, "foto": None})[0], HTTPStatus.OK)
+        self.assertEqual(self.aendern({**anna, "farbe": "blau"})[0], HTTPStatus.OK)
+        self.assertEqual(zeichen(), [("blau", None), (None, None)])
+        self.assertEqual([k["zuordnung"] for k in self.dienst.kinder_json()], zuordnungen)  # das Konto gilt als unverändert
+
     def test_bearbeiten_ohne_kennung_wird_abgelehnt(self):
         status, _ = self.dienst.kind_speichern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
                                                 "benutzer": "anna-test"})
