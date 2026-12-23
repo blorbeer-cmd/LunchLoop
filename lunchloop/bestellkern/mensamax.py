@@ -41,6 +41,8 @@ from .regeln import MAX_PREIS_CENT
 ZEITLIMIT_MS = 12000
 # Höchstens so lange wird nach einem Klick auf Neuladen, Zielzustand oder Meldung gewartet (Tests verkürzen es).
 NACH_KLICK_SEKUNDEN = 10.0
+# So viele Wochen voraus wird nachgesehen, ob MensaMax noch „Bestellen“ oder „Stornieren“ anbietet (wie der längste Abruf, abruf.py).
+NACHSEHEN_WOCHEN = 12
 
 # Liest die sichtbare Wochenseite; unverändert zum Prototyp bis auf die Zahl der Menüzellen.
 SNAPSHOT_JS = """(label) => {
@@ -697,18 +699,27 @@ class Portal:
         lesen() über alle Wochen des Kindes (_ohne_aktionen_melden)."""
         return self._schnappschuss(start)[1]
 
-    def _aktionen_in_nachbarwoche(self, start: date, gelesen: frozenset[date] = frozenset()) -> bool:
-        """Bietet die Woche danach oder davor (nie eine vergangene) „Bestellen“ oder „Stornieren“ an? Dann ist der Aufbau der Seite bekannt
-        und nur die Woche `start` nicht änderbar. Liest nur; eine nicht lesbare Woche belegt nichts.
-        gelesen: Wochen (Montage), die schon gelesen sind und nichts belegt haben."""
-        for woche in (montag(start) + timedelta(weeks=1), montag(start) - timedelta(weeks=1)):
-            if woche < montag(berliner_datum()) or woche in gelesen:
-                continue
-            try:
-                if self._schnappschuss(woche)[1]["aktionen_sichtbar"]:
+    def _aktionen_in_nachbarwoche(self, start: date, gelesen: dict[date, bool | None] | None = None) -> bool:
+        """Bietet eine Woche danach oder davor (nie eine vergangene) „Bestellen“ oder „Stornieren“ an? Dann ist der Aufbau der Seite bekannt
+        und nur die Woche `start` nicht änderbar. Sagt eine Woche nichts aus (Ferien, ganz gesperrt), zählt die nächste in derselben
+        Richtung, höchstens NACHSEHEN_WOCHEN voraus; eine Woche ohne Knöpfe oder eine nicht lesbare beendet die Richtung. Liest nur.
+        gelesen: aktionen_sichtbar schon gelesener Wochen (Montag -> Wert, nicht lesbar: False); hier gelesene kommen hinzu."""
+        gelesen = {} if gelesen is None else gelesen
+        erste = montag(berliner_datum())
+        letzte = erste + timedelta(weeks=NACHSEHEN_WOCHEN)
+        for schritt in (timedelta(weeks=1), timedelta(weeks=-1)):
+            woche = montag(start) + schritt
+            while erste <= woche <= letzte:
+                if woche not in gelesen:
+                    try:
+                        gelesen[woche] = self._schnappschuss(woche)[1]["aktionen_sichtbar"]
+                    except Exception:  # noqa: BLE001 - z. B. Woche im Portal nicht verfügbar
+                        gelesen[woche] = False
+                if gelesen[woche]:
                     return True
-            except Exception:  # noqa: BLE001 - z. B. Woche im Portal nicht verfügbar
-                continue
+                if gelesen[woche] is False:
+                    break
+                woche += schritt
         return False
 
     def seitenmeldung_schliessen(self, trotz_frist: bool = False) -> dict | None:
@@ -1273,7 +1284,7 @@ def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Port
     if any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in wochen_ergebnis.values()):
         return
     ohne = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict) and wert.get("aktionen_sichtbar") is False]
-    gelesen = frozenset(montag(w) for w in wochen_ergebnis)
+    gelesen = {montag(w): wert.get("aktionen_sichtbar") if isinstance(wert, dict) else False for w, wert in wochen_ergebnis.items()}
     for start in ohne:
         if sitzung._aktionen_in_nachbarwoche(start, gelesen):
             wochen_ergebnis[start]["aktionen_sichtbar"] = True  # für dieses Konto belegt: hebt auch eine bestehende Pause auf (abruf.py)
