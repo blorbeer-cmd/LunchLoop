@@ -82,9 +82,11 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     und Wochentage auf. Die Liste hat je Tag eine Zeile mit Datum, Gericht und Preis und je Kind ein Feld (mindestens 48 px hoch) mit Zeichen und kurzem
     Text („offen“, „bestellt“, „unbekannt“ …). Ein Tipp wählt den Tag: Das Feld ist dann gefüllt und nennt „bestellen“ oder „abbestellen“; ein unbekannter
     Stand bleibt auch dann sichtbar. Ist die Frist vorbei, stehen Schloss und „Frist vorbei“ im Feld. Gericht und Preis werden nie gekürzt, bei
-    verschiedenen Gerichten steht je Kind eine Zeile. Ab vier Kindern steht das Datum über den Feldern. Die Aktionsleiste schwebt über der Navigation,
+    verschiedenen Gerichten steht je Kind eine Zeile. Jedes Feld
+    trägt das Kürzel seines Kinds in der Ecke, weil der Kopf mit den Namen beim Scrollen verschwindet. Namen und die Wahl im zugeklappten Filter brechen um,
+    statt gekürzt zu werden. Ab vier Kindern (bis 360 px schon bei drei) steht das Datum über den Feldern. Die Aktionsleiste schwebt über der Navigation,
     normalerweise in einer Zeile. Passen die Zahlen aller Kinder nicht neben die Knöpfe, bekommen sie eine eigene Zeile darüber. Die Kinder stehen darin mit
-    ihrem Anfangsbuchstaben, bei gleichem Anfang mit so vielen Buchstaben wie nötig („Ann“, „Ant“). Das Aktionsmenü öffnet nach oben.
+    ihrem Anfangsbuchstaben, bei gleichem Anfang mit so vielen Buchstaben wie nötig („Ann“, „Ant“, bei Doppelnamen „AL“, „AM“). Das Aktionsmenü öffnet nach oben.
   - **Nächste 12 Wochen** (unter der Woche, auch am Handy): je Woche ein Block mit je Kind einer Zeile aus fünf Quadraten (Samstag oder Sonntag kommen
     nur in Wochen dazu, in denen ein Kind dann Betreuung oder ein bestelltes Essen hat; reicht der Platz nicht, stehen sie rechts in einer zweiten Reihe; Bestellt, Nicht bestellt,
     Stand unbekannt, Kein Kita-Tag; Tooltip nennt Kind, Tag, Status und Menü; gewählte Tage mit Rand). Bestellte Tage zeigen das Kürzel des Menüs

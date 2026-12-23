@@ -287,7 +287,7 @@
     .filterknopf .symbol { color: var(--plum); }
     .filterknopf .symbol:last-child { transition: transform 0.15s; }
     .filterknopf[aria-expanded="true"] .symbol:last-child { transform: rotate(180deg); }
-    .filtertext { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .filtertext { flex: 1; min-width: 0; padding-block: var(--space-1); line-height: 1.25; overflow-wrap: anywhere; }  /* bricht um, damit die ganze Wahl lesbar bleibt */
     .woche:not(.filter-offen) :is(.filterzeile, .woche-kopf .filter) { display: none; }
     .filterzeile { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-2); }
     .woche-kopf .filter { margin: 0; flex-basis: 100%; }
@@ -322,13 +322,13 @@
     .tafel thead th + th .spaltenkopf { flex-direction: column; justify-content: center; gap: 2px; }
     .tafel thead th + th { text-align: center; font-size: var(--text-s); }
     .tafel thead .kuerzel { display: none; }
-    .kindname { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .kindname { max-width: 100%; line-height: 1.2; hyphens: auto; overflow-wrap: anywhere; }  /* nie gekürzt: Der Kopf ordnet die Felder den Kindern zu */
     .guthaben, .menue-kopf { font-size: 0.6875rem; font-weight: 400; line-height: 1.2; }
     .wochenkopf { min-height: var(--touch); gap: 0 var(--space-2); }
     .tagzeile { min-height: 1.5rem; }
     .gericht-zeile, tr:not(.gleich) .gericht-je-kind { display: block; font-size: 0.75rem; line-height: 1.25; white-space: pre-line; hyphens: auto; overflow-wrap: break-word; }  /* nie gekürzt: Am Ende steht der Preis */
     .gericht-zelle { display: none; }
-    /* Ab vier Kindern steht das Datum über den Feldern. Sie brechen in Kopf und Zeilen gleich um und bleiben so breit genug zum Antippen. */
+    /* Ab vier Kindern (ganz schmal schon bei drei, siehe unten) steht das Datum über den Feldern. Sie brechen in Kopf und Zeilen gleich um und bleiben so breit genug zum Antippen. */
     .tafel:has(thead th:nth-child(5)) { &, thead, tbody { display: block; }
       tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr)); border-top: 1px solid var(--edge); }
       thead tr { border-top: 0; background: var(--paper); }
@@ -345,20 +345,23 @@
     .tag-wahl:has(:focus-visible) { outline: 3px solid var(--plum); outline-offset: 1px; }
     .tag-wahl .status { position: static; display: grid; justify-items: center; align-content: center; gap: 1px; width: 100%; min-height: 48px; padding: 2px; border-radius: var(--radius-s); font-size: 0.6875rem; line-height: 1.15; text-align: center; white-space: normal; }
     .tag-wahl .status .symbol { width: 16px; height: 16px; }
+    /* Das Kürzel des Kinds steht in der Ecke jedes Felds, weil der Kopf mit den Namen beim Scrollen verschwindet. Hat es mehrere Buchstaben, bekommt es oben Platz. */
+    .zellkind { display: inline-grid; position: absolute; z-index: 1; top: 3px; left: 3px; width: auto; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; font-size: 0.625rem; line-height: 1; pointer-events: none; }
+    .tag-wahl:has(.mehrstellig):not(:has(.frist)) .status, .tag-wahl:has(.mehrstellig):has(.frist) { padding-top: 18px; }
     .tag-wahl .status-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .tag-wahl .status::after { content: attr(data-kurz); }
     .tag-wahl .status.unbekannt::after { content: "unbe\0000ADkannt"; }  /* trennt in schmalen Feldern */
     .zelle:not(.fest) .status.nicht_bestellt { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--field-edge); }
     .zelle.fest .status { background: transparent; color: var(--muted-ink); box-shadow: none; }
     .zelle.fest .status.bestellt { color: var(--pine); }
-    /* Frist vorbei: Das Schloss ersetzt das Zeichen des Stands, darunter steht der Grund. */
+    /* Frist vorbei: Schloss und Grund stehen oben, der Stand darunter. So bleibt die Ecke für das Kürzel des Kinds frei. */
     .tag-wahl:has(.frist) { flex-direction: column; flex-wrap: nowrap; gap: 0; color: var(--muted-ink); }
     .tag-wahl:has(.frist) .status { min-height: 0; padding: 0; }
     .tag-wahl:has(.frist) .status .symbol { display: none; }
-    .tag-wahl .frist { flex-direction: column; gap: 1px; font-size: 0.6875rem; line-height: 1.1; text-align: center; }
+    .tag-wahl .frist { order: -1; flex-direction: column; gap: 1px; font-size: 0.6875rem; line-height: 1.1; text-align: center; }
     /* Gewählt: Das Feld ist gefüllt und nennt, was damit geschieht. Jeder andere Stand (vor allem „unbekannt“) bleibt lesbar und bekommt nur Rand und Haken. */
     .zelle.gewaehlt .tag-wahl .status { box-shadow: inset 0 0 0 2px var(--plum); }
-    .zelle.gewaehlt .status::before { content: ""; position: absolute; top: 5px; left: 5px; width: 9px; height: 5px; border: solid var(--plum); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+    .zelle.gewaehlt .status::before { content: ""; position: absolute; top: 5px; right: 5px; width: 9px; height: 5px; border: solid var(--plum); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
     .zelle.gewaehlt .status:is(.nicht_bestellt, .bestellt) .symbol { display: none; }
     .zelle.gewaehlt .status:is(.nicht_bestellt, .bestellt)::before { position: static; width: 12px; height: 7px; margin: 2px 0 6px; border-color: currentColor; border-width: 0 0 2.5px 2.5px; }
     .zelle.gewaehlt .tag-wahl .status.nicht_bestellt { background: var(--plum); color: var(--on-plum); box-shadow: none; font-weight: 700; }
@@ -426,6 +429,14 @@
     .wochenwahl-mitte strong { font-size: var(--text-s); }
     .wochenwahl-mitte .kw { display: none; }
     .heute-knopf { padding: 0 var(--space-1); }
+    /* Ganz schmal steht das Datum schon bei drei Kindern über den Feldern (wie oben ab vier). */
+    .tafel:has(thead th:nth-child(4)):not(:has(thead th:nth-child(5))) { &, thead, tbody { display: block; }
+      tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--edge); }
+      thead tr { border-top: 0; background: var(--paper); }
+      :is(th, td) { min-width: 0; width: auto; border: 0; }
+      thead th + th { width: auto; }
+      tr > :first-child { grid-column: 1 / -1; }
+    }
     .tag-wahl .status, .auswahl-text #auswahlsumme { font-size: 0.625rem; }
     .auswahl-text strong, .auswahl-knoepfe .kurz { font-size: var(--text-s); }
     .auswahlleiste { gap: var(--space-1); }

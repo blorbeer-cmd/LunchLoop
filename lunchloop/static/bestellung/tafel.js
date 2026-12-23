@@ -143,7 +143,8 @@ export function wochenKarte(kinder, montag) {
         const aktiv = kindAktiv(kind.id);
         const gericht = el("span", {klasse: "gericht-zelle small muted"}, el("span", {klasse: "gericht"}, anzeige.gericht), el("span", {klasse: "preis"}, anzeige.preis_cent != null ? " · " + euro(anzeige.preis_cent) : ""));
         const bestellt = bestelltesMenue(kind, t) ? el("span", {klasse: "menue-bestellt small", "data-menue-bestellt": schluessel}, "Menü: " + bestelltesMenue(kind, t)) : null;
-        const kuerzel = el("span", {klasse: "kuerzel zellkind farbe-" + (i % 4), "aria-hidden": "true"}, kind.name.slice(0, 1).toUpperCase());
+        const kurz = kurzname(kind.name, kinder.map((x) => x.name));
+        const kuerzel = mehrKinder ? el("span", {klasse: "kuerzel zellkind farbe-" + (i % 4) + (kurz.length > 1 ? " mehrstellig" : ""), "aria-hidden": "true"}, kurz) : null;  // Handy: Der Kopf mit den Namen scrollt weg
         if (!aktiv || !waehlbar(t, kind)) {  // nicht gewähltes Kind oder keine Aktion möglich: nur ansehen
           const inhalt = el("div", {klasse: "zellinhalt"}, el("div", {klasse: "tag-wahl"}, kuerzel, statusMarke(t.status),
             aktiv && fristVorbei(t) ? el("span", {klasse: "frist small muted", title: `Die Frist ${app.fristVon} ist vorbei`}, symbol("schloss"), "Frist vorbei") : null), gericht, bestellt, planHinweis(kind, t));

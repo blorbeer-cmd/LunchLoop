@@ -112,6 +112,7 @@ Ansicht am PC sind unverändert.
   Neuaufbau offen (`zustand.filterOffen`).
 - Die Aktionsleiste schwebt immer sichtbar am unteren Rand und braucht meist eine Zeile. Passen die Zahlen aller Kinder nicht daneben, stehen sie
   ungekürzt in einer eigenen Zeile. Das Aktionsmenü öffnet nach oben.
+- Jedes Feld trägt am Handy das Kürzel seines Kinds. Neu in `grund.js`: `kurzname` (eindeutiges Kürzel, auch in Leiste und Gerichtszeile).
 - Die Tafel zeigt je Tag eine Zeile und je Kind ein Feld zum Antippen statt Kästchen mit Text. Ein gewähltes Feld ist gefüllt und nennt „bestellen“ oder
   „abbestellen“. Das Kästchen bleibt für Tastatur und Vorleser erhalten.
 - Die App muss die CSS-Variable `--leiste-unten` angeben (Höhe ihrer festen Leiste am unteren Rand, sonst `0px`).
