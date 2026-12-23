@@ -347,6 +347,37 @@ class NurWochenliste(Bestellansicht):
                 expect(erste).to_be_focused()
                 expect(seite.locator("[data-montag]")).to_have_count(12)  # nur gescrollt, der Zeitraum bleibt
 
+    def test_heute_erscheint_wenn_die_leiste_die_woche_verdeckt(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        seite.emulate_media(reduced_motion="reduce")
+        seite.evaluate("zustand.von = '2026-11-02'; spanneSetzen(8)")
+        woche, heute, leiste = seite.locator('[data-montag="2026-11-30"]'), seite.locator("#heute-sprung"), seite.locator(".auswahlleiste")
+        expect(seite.locator("[data-montag]")).to_have_count(8)
+        unter_der_leiste = "(b) => { const l = document.querySelector('.auswahlleiste').getBoundingClientRect().top; scrollBy(0, b.closest('.wochenblock').getBoundingClientRect().top - l - 2); }"
+        woche.evaluate(unter_der_leiste)
+        self.assertGreater(woche.bounding_box()["y"], leiste.bounding_box()["y"])  # im Fenster, aber hinter der Leiste
+        self.assertLess(woche.bounding_box()["y"], seite.viewport_size["height"])
+        expect(heute).to_be_visible()
+        expect(heute).not_to_have_class(re.compile("nach-oben"))
+        seite.evaluate("scrollTo(0, document.body.scrollHeight)")  # in einem Schritt daran vorbei
+        expect(heute).to_have_class(re.compile("nach-oben"))
+        heute.click()
+        expect(woche).to_be_focused()
+        expect(heute).to_be_hidden()
+
+    def test_heute_verdeckt_das_ende_der_legende_nicht(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        seite.evaluate("zustand.von = '2027-01-11'; spanneSetzen(1)")
+        expect(seite.locator("#heute-sprung")).to_be_visible()
+        for breite, hoehe in ((320, 568), (390, 800), (820, 900), (1280, 800)):
+            with self.subTest(breite=breite):
+                seite.set_viewport_size({"width": breite, "height": hoehe})
+                seite.evaluate("scrollTo(0, document.body.scrollHeight)")
+                letzter = seite.locator(".legenden-punkt").last.bounding_box()
+                self.assertLessEqual(letzter["y"] + letzter["height"], seite.locator("#heute-sprung").bounding_box()["y"])
+
     def test_filterfeld_liegt_ueber_dem_inhalt(self):
         self.kinder_anlegen()
         seite = self.liste()
