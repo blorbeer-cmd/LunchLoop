@@ -5,6 +5,7 @@ import {abschluesseZeigen} from "./ergebnis.js";
 import {fokusMerken, fokusZurueck} from "./fenster.js";
 import {$, el, euro, montagVon, statusSetzen, symbol} from "./grund.js";
 import {guthabenStand, guthabenText} from "./guthaben.js";
+import {heuteBeobachten} from "./heute.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {gerichteJeKind, wochenKarte, wochenZaehlung, zelleBedienbar} from "./tafel.js";
 import {bestelltesMenue, kindAktiv, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagSichtbar, uebersichtNormalisieren, waehlbar} from "./tage.js";
@@ -56,6 +57,7 @@ export async function ansicht(ziel) {
   ziel.replaceChildren(kopf, aufgabenListe(u), ...(app.detailtafel ? [wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von)]
     : [el("div", {klasse: "wochenansicht"}, wochenKarte(u.kinder, zustand.von), uebersichtLeiste(u, zustand.von), el("div", {klasse: "aktionen unten"}, auswahlLeiste(u.kinder)))]));
   auswahlAktualisieren();
+  if (!app.detailtafel) heuteBeobachten();
   fokusZurueck(fokus);  // das fokussierte Element wurde ersetzt, z. B. der Auslöser eines eben geschlossenen Fensters
   if (document.body.classList.contains("ohneverbindung")) zeilenUnbekannt();  // Fehlerbanner aktiv: nie „Nicht bestellt“ aufbauen
 }

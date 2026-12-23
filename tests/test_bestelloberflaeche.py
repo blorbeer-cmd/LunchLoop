@@ -304,8 +304,12 @@ class NurWochenliste(Bestellansicht):
                 seite.locator("#kal-uebernehmen").click()
                 expect(seite.locator("[data-montag]")).to_have_count(1)
                 self.assertEqual(seite.evaluate(self.MONTAGE), ["2027-01-11"])
+                expect(seite.locator("#filter-umschalten" if offen.is_visible() else "#eigener-zeitraum")).to_be_focused()
                 seite.get_by_role("button", name="Eine Woche weiter").click()
                 expect(seite.locator('[data-montag="2027-01-18"]')).to_be_visible()
+                if offen.is_visible():
+                    expect(offen).to_have_attribute("aria-expanded", "false")  # der Sprung gibt den Blick auf die Woche frei
+                    offen.click()
                 seite.locator("#eigener-zeitraum").click()  # Beginn und Ende: Tage davor und danach sind blass
                 for tag in ("2027-01-06", "2027-01-12"):
                     seite.locator(f'[data-kal="{tag}"]').click()
@@ -313,8 +317,71 @@ class NurWochenliste(Bestellansicht):
                 expect(seite.locator("[data-montag]")).to_have_count(2)
                 expect(seite.locator('[data-quadrat="anna|2027-01-05"]')).to_have_class(re.compile(r"\baus\b"))
                 expect(seite.locator('[data-quadrat="anna|2027-01-06"]')).not_to_have_class(re.compile(r"\baus\b"))
-                seite.locator(".heute-knopf").click()
-                expect(seite.locator('[data-montag="2026-11-30"]')).to_be_visible()
+                expect(seite.locator(".heute-knopf")).to_have_count(0)
+                heute = seite.locator("#heute-sprung")  # die aktuelle Woche steht nicht in der Liste
+                expect(heute).to_have_class(re.compile("nach-oben"))
+                heute.click()
+                expect(seite.locator('[data-montag="2026-11-30"]')).to_be_focused()
+                expect(heute).to_be_hidden()
+
+    def test_heute_erscheint_nur_ohne_sicht_auf_die_aktuelle_woche(self):
+        self.kinder_anlegen()
+        for breite in rahmen.BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.liste(breite)
+                seite.emulate_media(reduced_motion="reduce")
+                seite.set_viewport_size({"width": rahmen.BREITEN[breite]["width"], "height": 500})
+                heute, erste = seite.locator("#heute-sprung"), seite.locator("[data-montag]").first
+                seite.evaluate("spanneSetzen(12)")
+                expect(seite.locator("[data-montag]")).to_have_count(12)
+                expect(heute).to_be_hidden()
+                seite.evaluate("scrollTo(0, document.body.scrollHeight)")
+                expect(heute).to_be_visible()
+                self.assertLessEqual(heute.bounding_box()["y"] + heute.bounding_box()["height"], seite.locator(".auswahlleiste").bounding_box()["y"])
+                seite.locator("#aktion-menue").click()
+                expect(heute).to_be_hidden()  # macht dem Menü der Leiste Platz
+                seite.locator("#aktion-menue").click()
+                heute.click()
+                expect(heute).to_be_hidden()
+                expect(erste).to_be_in_viewport()
+                expect(erste).to_be_focused()
+                expect(seite.locator("[data-montag]")).to_have_count(12)  # nur gescrollt, der Zeitraum bleibt
+
+    def test_filterfeld_liegt_ueber_dem_inhalt(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        for breite, hoehe in ((320, 568), (390, 800)):
+            with self.subTest(breite=breite):
+                seite.set_viewport_size({"width": breite, "height": hoehe})
+                seite.evaluate("scrollTo(0, 0)")
+                knopf, feld, woche = seite.locator("#filter-umschalten"), seite.locator("#filterfeld"), seite.locator("[data-montag]").first
+                vorher = woche.bounding_box()
+                knopf.click()
+                expect(feld).to_be_visible()
+                self.assertEqual(woche.bounding_box(), vorher)  # nichts verschiebt sich
+                seite.locator('#zeitraum-wahl input[value="1"]').check()
+                expect(seite.locator("[data-montag]")).to_have_count(1)
+                expect(feld).to_be_visible()  # mehrere Angaben nacheinander wählbar
+                seite.evaluate("scrollTo(0, document.body.scrollHeight)")
+                unten = feld.bounding_box()
+                self.assertLessEqual(unten["y"] + unten["height"], seite.locator(".auswahlleiste").bounding_box()["y"])  # auch bei einer Woche ganz erreichbar
+                seite.locator('#zeitraum-wahl input[value="4"]').check()
+                expect(seite.locator("[data-montag]")).to_have_count(4)
+                seite.locator("#eigener-zeitraum").click()
+                seite.keyboard.press("Escape")  # schließt nur den Kalender
+                expect(seite.locator("#kalender")).to_be_hidden()
+                expect(feld).to_be_visible()
+                seite.locator("#eigener-zeitraum").press("Escape")
+                expect(feld).to_be_hidden()
+                expect(knopf).to_be_focused()
+                knopf.click()
+                seite.locator("h1").click()  # daneben tippen
+                expect(feld).to_be_hidden()
+                knopf.click()
+                seite.locator('[data-wochentag="fr"]').focus()
+                seite.keyboard.press("Tab")
+                expect(feld).to_be_hidden()  # der Fokus liegt nie verdeckt unter dem Feld
+                expect(knopf).to_have_attribute("aria-expanded", "false")
 
     def test_liste_geht_mit_der_neuen_woche_mit(self):
         self.kinder_anlegen()
@@ -836,12 +903,12 @@ class HandyKompakt(Bestellansicht):
         self.anbieter.zeilen = {"Vegetarische Alternative": ("Gemüsebratling", 360)}  # mit Menü-Knopf in jedem Feld
         self.kinder_anlegen()
         rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG + rahmen.timedelta(days=7)])
-        zu_klein = """() => {
+        zu_klein = """(bereich) => {
             const trifft = (e, x, y) => { const t = document.elementFromPoint(x, y); return !!t && (e.contains(t) || (!!t.closest("label") && t.closest("label") === e.closest("label"))); };
             const weit = (e, x, y, dx, dy) => { let n = 0; while (n < 44 && trifft(e, x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };
             const klein = [];
             for (const e of document.querySelectorAll(".bestellung :is(button, input, a)")) {
-                if (e.disabled || !e.closest("#inhalt") || e.matches("button.wochenwahl, .sq") || !e.checkVisibility({visibilityProperty: true})) continue;
+                if (e.disabled || !e.closest(bereich) || e.matches("button.wochenwahl, .sq") || !e.checkVisibility({visibilityProperty: true})) continue;
                 e.scrollIntoView({block: "center"});
                 const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
                 const breite = weit(e, x, y, -1, 0) + weit(e, x, y, 1, 0) + 1, hoehe = weit(e, x, y, 0, -1) + weit(e, x, y, 0, 1) + 1;
@@ -858,9 +925,9 @@ class HandyKompakt(Bestellansicht):
                 self.assertGreater(seite.locator("#inhalt .gruppenkasten").count(), 5)
                 self.assertGreater(seite.locator(".menue-chip").count(), 5)
                 self.assertIn("Menü", seite.locator(".menue-name").first.evaluate("(e) => getComputedStyle(e, '::before').content"))  # das Kürzel ist erklärt
-                self.assertEqual(seite.evaluate(zu_klein), [])
+                self.assertEqual(seite.evaluate(zu_klein, "#inhalt"), [])
                 seite.locator("#filter-umschalten").click()
-                self.assertEqual(seite.evaluate(zu_klein), [])
+                self.assertEqual(seite.evaluate(zu_klein, "#filterfeld"), [])  # es liegt über dem übrigen Inhalt
 
     GEKUERZT = """() => [...document.querySelectorAll(".auswahl-text, .auswahl-text *, .gericht-zeile, .gericht-je-kind")]
         .filter((e) => e.checkVisibility() && !e.closest(".nur-vorleser") && ((e.id !== "auswahlsumme" && e.scrollWidth > e.clientWidth + 1) || e.scrollHeight > e.clientHeight + 4) && getComputedStyle(e).overflow !== "visible")

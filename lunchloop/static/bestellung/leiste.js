@@ -5,6 +5,7 @@ import {welleVorbereiten, zahlenRollen} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, euro, isoPlus, kalenderwoche, kurzname, symbol} from "./grund.js";
 import {kontoAuswahl, saldoText} from "./guthaben.js";
+import {heuteKnopf} from "./heute.js";
 import {gruppeAnzeigen} from "./tafel.js";
 import {fristVorbei, kindAktiv, statusEff, tagSichtbar, ungelesenBestellbar, ungelesenLesbar, wochentagAus} from "./tage.js";
 import {aufgabenListe, quadratSetzen, wochenwahlSetzen} from "./uebersicht.js";
@@ -19,6 +20,7 @@ export function auswahlLeiste(kinder) {
   const eintrag = (modus, titel) => el("button", {klasse: "menue-eintrag", type: "button", role: "menuitemradio", "aria-checked": "false", id: "modus-" + modus, "data-modus": modus, tabindex: "-1", onclick: () => aktionModusWaehlen(modus)},
     el("strong", {}, titel), el("span", {klasse: "muted small"}));
   return el("section", {klasse: "auswahlleiste", "aria-label": "Bestellen und abbestellen"},
+    app.detailtafel ? null : heuteKnopf(),
     el("div", {klasse: "auswahl-text"}, el("strong", {id: "auswahlzahl", role: "status"}, ""), el("span", {klasse: "muted small", id: "auswahlsumme"}, ""), el("span", {id: "auswahlliste-platz"})),
     el("button", {klasse: "knopf symbolknopf kreuz", type: "button", id: "auswahl-leeren", "aria-label": "Auswahl aufheben", title: "Auswahl aufheben", "aria-haspopup": "dialog", onclick: auswahlAufhebenFragen}, symbol("schliessen")),
     el("div", {klasse: "auswahl-knoepfe"},

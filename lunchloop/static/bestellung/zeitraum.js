@@ -52,6 +52,16 @@ export function wocheSetzen(montag) {
   app.neuLaden();
 }
 
+/* „Heute“: zurück zur aktuellen Woche, die Länge des Zeitraums bleibt. */
+export function aktuellerZeitraum() {
+  zeitraumLaedt();
+  zustand.eigen = null;
+  zustand.von = null;
+  zustand.fensterVon = null;
+  zustand.wochen = fensterWochen();
+  return app.neuLaden();
+}
+
 export async function spanneSetzen(wochen) {
   zeitraumLaedt();
   const imFeld = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest("#zeitraum-wahl"));
@@ -130,9 +140,11 @@ export function kalenderOeffnen() {
     zustand.von = montagVon(von);
     zustand.fensterVon = null;
     zustand.wochen = fensterWochen();
+    zustand.filterOffen = false;  // am Handy gibt das Filterfeld den Blick auf den gewählten Zeitraum frei
     fenster.close();
     await app.neuLaden();
-    document.getElementById("eigener-zeitraum")?.focus();
+    const feld = document.getElementById("eigener-zeitraum");
+    (feld?.checkVisibility() ? feld : document.getElementById("filter-umschalten"))?.focus();
   };
   fenster.onkeydown = (e) => {  // Pfeiltasten bewegen sich durch die Tage
     const tag = e.target.closest && e.target.closest("[data-kal]");

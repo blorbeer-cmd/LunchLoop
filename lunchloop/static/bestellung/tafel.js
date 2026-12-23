@@ -1,6 +1,7 @@
 /* Tafel des angezeigten Zeitraums: Tage als Zeilen, Kinder als Spalten. */
 import {zeilenUnbekannt} from "./ansicht.js";
 import {auswahlMerken, menueHinweisLoeschen} from "./auswahl.js";
+import {ruhig} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, datumKnapp, datumKurz, el, euro, isoPlus, kalenderwoche, KUERZEL_TAG, kurzname, montagVon, statusMarke, symbol, WOCHENTAGE, WOCHENTAGE_ALLE} from "./grund.js";
 import {kinderzeichen} from "./kinderzeichen.js";
@@ -8,7 +9,7 @@ import {guthabenStand, guthabenText} from "./guthaben.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {bestelltesMenue, fristVorbei, kindAktiv, menueDe, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagInTafel, tagSichtbar, waehlbar, wochentagAus} from "./tage.js";
 import {menueKuerzel} from "./uebersicht.js";
-import {bereichBis, fensterWochen, kalenderOeffnen, SPANNEN, spanneSetzen, wocheSetzen, zeitraumLaedt} from "./zeitraum.js";
+import {aktuellerZeitraum, bereichBis, kalenderOeffnen, SPANNEN, spanneSetzen, wocheSetzen} from "./zeitraum.js";
 import {app, wochenName, zustand} from "./zustand.js";
 
 /* Bedienbar ist eine Zelle nur, wenn das Kind gewählt ist und eine Aktion möglich ist; sonst zeigt die Tafel sie nur an. */
@@ -89,8 +90,21 @@ export function gerichteJeKind(kinder, datum) {
   return new Set(texte.map(([, g]) => g)).size === 1 ? texte[0][1] : texte.map(([k, g]) => `${k}: ${g}`).join("\n");
 }
 
-/* Handy: Kinder, Zeitraum und Wochentage stehen zusammengeklappt in einem Knopf, der die aktuelle Wahl nennt. Am PC ist alles offen und der Knopf
-   ausgeblendet. */
+/* Handy: Kinder, Zeitraum und Wochentage stehen zusammengeklappt in einem Knopf, der die aktuelle Wahl nennt. Aufgeklappt liegt das Filterfeld über dem
+   Inhalt, nichts verschiebt sich; ein Tipp daneben, Escape oder das Weitergehen mit Tab schließt es. Am PC ist alles offen und der Knopf ausgeblendet. */
+export function filterSetzen(offen, fokus = false) {
+  if (zustand.filterOffen === offen) return;
+  zustand.filterOffen = offen;
+  const knopf = $("#filter-umschalten");
+  if (!knopf) return;
+  knopf.setAttribute("aria-expanded", String(offen));
+  $("#wochenkarte").classList.toggle("filter-offen", offen);
+  if (offen && !ruhig() && knopf.checkVisibility()) document.querySelector(".filterfeld").animate([{opacity: 0, translate: "0 -8px"}, {}], {duration: 160, easing: "ease-out"});
+  if (fokus) knopf.focus();
+}
+const imFilter = (ziel) => !!ziel?.closest?.(".filterfeld, #filter-umschalten, dialog");  // der Kalender gehört dazu
+export function filterVerlassen(ziel) { if (ziel && !imFilter(ziel)) filterSetzen(false); }
+
 function filterKnopf(kinder, tage) {
   const aktiv = kinder.filter((k) => kindAktiv(k.id));
   const an = tage.filter(([kz]) => !zustand.wochentageAus.has(kz)).map(([, text]) => text);
@@ -100,11 +114,7 @@ function filterKnopf(kinder, tage) {
     kinder.length < 2 ? null : aktiv.length === kinder.length && kinder.length > 2 ? "alle Kinder" : aktiv.map((k) => k.name).join(", "),
     !an.length ? "kein Wochentag" : an.length > 2 && !luecke ? `${an[0]}–${an[an.length - 1]}` : an.join(", ")].filter(Boolean);
   return el("button", {klasse: "filterknopf", type: "button", id: "filter-umschalten", "aria-expanded": String(zustand.filterOffen), "aria-label": `Zeitraum, Kinder und Wochentage wählen: ${teile.join(" · ")}`,
-    onclick: (e) => {
-      zustand.filterOffen = !zustand.filterOffen;
-      e.currentTarget.setAttribute("aria-expanded", String(zustand.filterOffen));
-      $("#wochenkarte").classList.toggle("filter-offen", zustand.filterOffen);
-    }}, symbol("regler"), el("span", {klasse: "filtertext"}, teile.join(" · ")), symbol("runter"));
+"aria-controls": "filterfeld", onclick: () => filterSetzen(!zustand.filterOffen)}, symbol("regler"), el("span", {klasse: "filtertext"}, teile.join(" · ")), symbol("runter"));
 }
 
 /* Der Zeitraum: Tage als Zeilen, Kinder als Spalten, bei mehreren Wochen mit einer Zeile je Woche. Ein Tag erscheint, wenn er für mindestens
@@ -198,14 +208,14 @@ export function wochenKarte(kinder, montag) {
     zeilen.length ? el("div", {klasse: "tafel-rahmen" + (mehrere ? " lang" : "")}, el("table", {klasse: "tafel"}, el("thead", {}, kopf), el("tbody", {}, koerper)))
       : el("p", {klasse: "muted tafel-leer"}, zustand.spanne === 1 ? `Keine ${app.tag}e mehr in dieser Woche.` : `Keine ${app.tag}e im Zeitraum (mit diesen Einstellungen).`)];
   return el("section", {klasse: "woche karte" + (zustand.filterOffen ? " filter-offen" : ""), id: "wochenkarte", "aria-label": `${name}, ${datumKurz(montag)} bis ${datumKurz(bis)}`},
-    el("div", {klasse: "woche-kopf"},
+    el("div", {klasse: "woche-kopf", onkeydown: (e) => { if (e.key === "Escape" && zustand.filterOffen) { e.preventDefault(); e.stopPropagation(); filterSetzen(false, true); } }},
       el("div", {klasse: "wochenwahl", role: "group", "aria-label": "Angezeigter Zeitraum"},
         el("button", {type: "button", "aria-label": mehrere ? `${wochenText} zurück` : "Eine Woche zurück", title: mehrere ? `${wochenText} zurück` : "Eine Woche zurück", onclick: () => wocheSetzen(isoPlus(montag, -schritt))}, symbol("zurueck")),
         el("div", {klasse: "wochenwahl-mitte"}, el("strong", {}, name), el("span", {}, zustand.eigen ? `${datumKnapp(zustand.eigen.von)} bis ${datumKnapp(zustand.eigen.bis)}` : mehrere ? `${datumKnapp(montag)} bis ${datumKnapp(bis)}` : [el("span", {klasse: "kw"}, `KW ${kalenderwoche(montag)} · `), `${datumKnapp(montag)} bis ${datumKnapp(bis)}`])),
         el("button", {type: "button", "aria-label": mehrere ? `${wochenText} weiter` : "Eine Woche weiter", title: mehrere ? `${wochenText} weiter` : "Eine Woche weiter", onclick: () => wocheSetzen(isoPlus(montag, schritt))}, symbol("weiter"))),
-      el("button", {klasse: "knopf leise heute-knopf", type: "button", title: "Zur aktuellen Woche", onclick: () => { zeitraumLaedt(); zustand.eigen = null; zustand.von = null; zustand.fensterVon = null; zustand.wochen = fensterWochen(); app.neuLaden(); }}, "Heute"),
-      filterKnopf(kinder, tage), kinderWahl),
-    el("div", {klasse: "filterzeile"}, spannenWahl, tageWahl),
+      app.detailtafel ? el("button", {klasse: "knopf leise heute-knopf", type: "button", title: "Zur aktuellen Woche", onclick: aktuellerZeitraum}, "Heute") : null,  // in der Wochenliste schwebt er (heute.js)
+      filterKnopf(kinder, tage),
+      el("div", {klasse: "filterfeld", id: "filterfeld"}, kinderWahl, el("div", {klasse: "filterzeile"}, spannenWahl, tageWahl))),
     ...tafel);
 }
 
