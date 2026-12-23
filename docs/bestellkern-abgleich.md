@@ -319,6 +319,8 @@ zu viel Platz. Die Änderung liegt im gemeinsamen Ordner und gilt deshalb auch i
 | Thema | Umsetzung | Grund |
 |---|---|---|
 | Schwebende Aktionsleiste | CSS-Variable `--leiste-unten` der App | Beide Apps haben am Handy eine eigene Navigation am unteren Rand, das Küchentablet keine. |
+| Hinweis auf fertigen Auftrag (1.5.1) | `#ergebnis-hinweis` bleibt in beiden Apps beim Scrollen oben sichtbar (`app.css` bzw. `essen-neu.css`) | Er liegt außerhalb des gemeinsamen Ordners; die Kopfzeilen der Apps unterscheiden sich. |
+| Heute und Auswahl in der Übersicht (1.5.1) | Auswahl gefüllt, „heute“ als Rahmen | Beide Rahmen lagen fast übereinander (Rückmeldung des Nutzers). |
 | Breite | bis 560 px kompakt, darüber wie bisher | Am Tablet und PC ist genug Platz für alle Angaben. |
 
 Offen bis zum Abschluss (Paket 6): Erprobung durch den Nutzer mit eingeschaltetem Schalter, danach entfallen alte Ansicht und Schalter.

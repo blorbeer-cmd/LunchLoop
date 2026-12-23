@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Essen-Ansicht am Handy kompakter
+# Aktueller Auftrag: Heute und Auswahl unterscheiden, Hinweis sichtbar halten
+
+**23.12.2026** · Rückmeldung des Nutzers vom Handy: In der Zwölf-Wochen-Übersicht sind „heute“ und die Auswahl kaum zu unterscheiden. Dazu ein Fund aus dem
+Review von homebase PR #73: Der Hinweis auf einen fertigen Auftrag liegt beim Scrollen außerhalb des Bildschirms. Kleiner eigener PR (Kern 1.5.1), homebase
+übernimmt ihn mit dem Kern. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Essen-Ansicht am Handy kompakter, erledigt (PR #49)
 
 **23.12.2026** · Rückmeldung des Nutzers nach dem Ausprobieren der neuen Ansicht in homebase am Handy: Filter und Zeitraum zusammenklappen, die Aktionsleiste
 viel kleiner und schwebend, die Kästchen moderner, übersichtlicher und kompakter. Umsetzung in der gemeinsamen Bestelloberfläche (Kern 1.5.0), homebase
