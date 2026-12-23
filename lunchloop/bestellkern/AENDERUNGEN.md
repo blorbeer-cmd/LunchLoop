@@ -144,3 +144,16 @@ Farbe und Foto je Kind einstellbar (Entscheidung des Nutzers vom 23.12.2026). Am
   Vorgabe weicht Farben aus, die ein anderes Kind gewählt hat.
 - Die acht Farben stehen in `bestellung.css` und ersetzen die vier bisherigen aus den Farbvariablen der App; `--sky` und `--sky-ink` braucht
   die Oberfläche nicht mehr.
+
+## 1.7.1
+
+Fehlalarm „Seite geändert“ in der Weihnachtswoche behoben (Meldung des Nutzers vom 23.12.2026). Vorher genügte eine einzige Woche ohne die Knöpfe
+„Bestellen“ und „Stornieren“, um Bestellen, Abbestellen und Automatik für alle Wochen zu sperren.
+
+- `seitencheck.aktionen` und `aktionen_sichtbar` brauchen das Berliner Datum: Vergangene Tage und heute belegen keine fehlenden Knöpfe mehr.
+- `mensamax.lesen`: Fehlen die Knöpfe nur in einer Woche und bietet eine andere Woche desselben Kindes sie im selben Abruf an, bleibt der Stand
+  lesbar und nichts wird pausiert. Fehlen sie in allen aussagekräftigen Wochen, bleibt es bei „Seite geändert“ mit Pause.
+- `Portal.buchen_woche`: Bietet eine Woche keine Knöpfe an, wird dort nie geklickt. Zeigt die Woche danach oder davor sie, meldet das Ergebnis die Tage
+  als „nicht gesendet“ (`mensamax.WOCHE_OHNE_AKTIONEN`), und die übrigen Wochen laufen weiter; sonst stoppt der Lauf wie bisher.
+- Nach Fristende abbestellte Tage (`trotz_frist`) verlieren ihren Knopf zu Recht und gelten danach nicht als Seitenänderung.
+- Die Meldung nennt die betroffene Woche. Neu `mensamax.berliner_datum()`; Tests mit festen Wochen ersetzen es.

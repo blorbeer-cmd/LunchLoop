@@ -55,6 +55,7 @@ class Portal:
         self.hinweise: dict[str, str] = {}  # Benutzer -> schwebender Hinweis statt Rückfrage nach dem Klick (keine Änderung)
         self.rahmen_hinweise: dict[str, str] = {}  # Benutzer -> Hinweis in einem neuen eingebetteten Rahmen (iframe), keine Änderung
         self.vorfragen: dict[str, str] = {}  # Benutzer -> zusätzliche Frage vor der Bestätigungsfrage desselben Klicks (Antwort egal)
+        self.ohne_knopf: dict[str, set[date]] = {}  # Benutzer -> Tage ohne „Bestellen“/„Stornieren“ (z. B. nach Fristende)
         self.aenderung_je: dict[str, set[str]] = {}  # Benutzer -> Änderungen nur auf dessen Wochenseite
 
 
@@ -125,6 +126,7 @@ class Anfrage(BaseHTTPRequestHandler):
             vorfrage = self.portal.vorfragen.get(benutzer)
             hinweis = self.portal.hinweise.get(benutzer)
             rahmen_hinweis = self.portal.rahmen_hinweise.get(benutzer)
+            ohne_knopf = set(self.portal.ohne_knopf.get(benutzer, ()))
             aenderung = set(self.portal.aenderung) | self.portal.aenderung_je.get(benutzer, set())
         zellen = ""
         for i in range(0 if "ohne_zellen" in aenderung else 5):
@@ -133,7 +135,7 @@ class Anfrage(BaseHTTPRequestHandler):
             zellen += (f'<td id="td{tag:%Y%m%d}_{i + 1}" class="speiseplan-menue{" tdSelected" if gewaehlt else ""}">'
                        f'<ul><li>Gemüsesuppe {i + 1}<sup class="zusatzstoffe">1</sup></li></ul>'
                        f'<span class="menue-preis">{PREIS // 100},{PREIS % 100:02d} €</span>'
-                       f'<table><tr><td title="{"Aktion" if "ohne_aktionen" in aenderung else "Stornieren" if gewaehlt else "Bestellen"}" onclick="klick(this)">●</td></tr></table></td>')
+                       f'<table><tr><td title="{"Aktion" if "ohne_aktionen" in aenderung or tag in ohne_knopf else "Stornieren" if gewaehlt else "Bestellen"}" onclick="klick(this)">●</td></tr></table></td>')
         self._senden(200, f"""<!doctype html><html><body>
             <form method="get" action="/PlanForm.aspx">
               <button id="btnZurueck" name="woche" value="{start - timedelta(days=7)}">Zurück</button>
@@ -234,6 +236,10 @@ class LesedienstGegenTestportal(unittest.TestCase):
         kurz = patch.object(mensamax, "NACH_KLICK_SEKUNDEN", 3.0)
         kurz.start()
         self.addCleanup(kurz.stop)
+        heute = patch.object(mensamax, "berliner_datum", lambda: self.heute)  # die Beispielwochen liegen immer in der Zukunft
+        heute.start()
+        self.addCleanup(heute.stop)
+        self.heute = MO - timedelta(days=1)
         self.portal = Portal()
         handler = type("PortalAnfrage", (Anfrage,), {"portal": self.portal})
         self.web = ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -538,6 +544,52 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.portal.aenderung_je.clear()  # wieder vollständig: die Pause endet mit dem nächsten Abruf
         abruf.seite_pruefen(speicher, self.lesen([ANNA, BEN], [MO]), JETZT)
         self.assertIsNone(automatik.pause_grund(speicher))
+
+    def test_woche_ohne_aktionen_pausiert_nicht_wenn_eine_andere_woche_desselben_kindes_sie_anbietet(self):
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, _ = speicher_mit_zwei_kindern(self)
+        naechste = MO + timedelta(days=7)
+        self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(7)}
+        self.portal.ohne_knopf["ben-test"] = self.portal.ohne_knopf["anna-test"]
+        gelesen = self.lesen([ANNA, BEN], [MO, naechste])
+        for kind in ("anna", "ben"):
+            woche = gelesen[kind]["wochen"][MO]
+            self.assertIsInstance(woche, dict, woche)
+            self.assertEqual(woche["tage"][1]["status"], regeln.NICHT_BESTELLT)  # der Stand bleibt lesbar
+        abruf.seite_pruefen(speicher, gelesen, JETZT)
+        self.assertIsNone(automatik.pause_grund(speicher))
+        eine_woche = self.lesen([ANNA, BEN], [MO])  # ohne Beleg aus einer anderen Woche bleibt es bei der Pause, mit Woche
+        abruf.seite_pruefen(speicher, eine_woche, JETZT)
+        self.assertIn("Woche ab 07.12.2026", automatik.pause_grund(speicher))
+
+    def test_bestellen_in_einer_woche_ohne_aktionen_sendet_nichts_und_stoppt_andere_wochen_nicht(self):
+        naechste = MO + timedelta(days=7)
+        tag, spaeter = MO + timedelta(days=1), naechste + timedelta(days=1)
+        self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(7)}
+        gesendet = []
+        ergebnis = mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {tag: PREIS}, naechste: {spaeter: PREIS}}}, "bestellen",
+                                   lambda kind, t: gesendet.append(t), browser_kanal(), start_url=self.start_url)["anna"]["wochen"]
+        self.assertEqual(gesendet, [spaeter])
+        self.assertEqual(ergebnis[MO]["tage"][tag], {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": mensamax.WOCHE_OHNE_AKTIONEN})
+        self.assertIsInstance(ergebnis[MO]["woche"], dict)
+        self.assertEqual(ergebnis[naechste]["tage"][spaeter]["ergebnis"], "bestaetigt")
+        self.assertEqual(self.portal.bestellt["anna-test"], {spaeter})
+
+    def test_letzten_aenderbaren_tag_nach_fristende_abbestellen_ist_keine_seitenaenderung(self):
+        freitag = MO + timedelta(days=4)
+        self.heute = MO + timedelta(days=3)
+
+        def abbestellen(trotz_frist):
+            self.portal.bestellt["anna-test"] = {freitag}
+            self.portal.ohne_knopf["anna-test"] = {MO + timedelta(days=i) for i in range(4)}
+            return mensamax.buchen([ANNA], self.geheim, {"anna": {MO: {freitag: PREIS}}}, "abbestellen",
+                                   lambda kind, t: self.portal.ohne_knopf["anna-test"].add(freitag),
+                                   browser_kanal(), start_url=self.start_url, trotz_frist=trotz_frist)["anna"]["wochen"][MO]
+
+        wert = abbestellen(frozenset({freitag}))
+        self.assertIsInstance(wert["woche"], dict, wert["woche"])
+        self.assertEqual(wert["tage"][freitag]["ergebnis"], "bestaetigt")
+        self.assertTrue(seitencheck.ist_seitenfehler(abbestellen(frozenset())["woche"]))  # ohne Fristende bleibt es eine Seitenänderung
 
     def test_gesperrte_woche_ohne_aktionen_ist_beim_abruf_keine_seitenaenderung(self):
         auswertung = {"tage": [], "aktionen_sichtbar": None}

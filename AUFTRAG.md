@@ -1,4 +1,11 @@
-# Aktueller Auftrag: Farbe und Foto je Kind einstellbar
+# Aktueller Auftrag: Kein Fehlalarm der Seitenprüfung in der Weihnachtswoche
+
+**23.12.2026** · homebase meldete „MensaMax hat seine Seite geändert“ und sperrte Bestellen, Abbestellen und Automatik für alle Wochen, vermutlich nur weil
+die Weihnachtswoche keine Knöpfe mehr zeigt. Vergangene Tage zählen nicht mehr mit, eine einzelne Woche ohne Knöpfe sperrt nicht mehr alles, und die Meldung
+nennt die Woche. Bei einer echten Seitenänderung bleibt der Stopp. Gemeinsamer Kern (1.7.1), homebase übernimmt ihn danach. Nur Simulator und erfundene
+Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Farbe und Foto je Kind einstellbar, erledigt (PR #51)
 
 **23.12.2026** · Der Nutzer möchte die Kinder leichter unterscheiden und je Kind eine Farbe und ein Foto einstellen, in LunchLoop und in homebase. In
 LunchLoop stehen beide unter Einstellungen → Kinder und bleiben auf dem PC der Familie. Prüfung, Zeichen und Felder liegen im gemeinsamen Kern (1.7.0),
