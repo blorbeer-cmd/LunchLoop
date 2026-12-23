@@ -549,6 +549,9 @@ def ist_fristmeldung(text: str) -> bool:
     """True nur für genau FRIST_WORTLAUT (Leerraum vereinheitlicht; Fenstertitel „Meldung“ und Knöpfe „Ja“/„Nein“ dürfen dabeistehen)."""
     return _meldungskern(text) == FRIST_WORTLAUT
 # Grund, wenn LunchLoop diese Meldung mit „Nein“ geschlossen hat; die Oberfläche bietet daran „Trotzdem abbestellen“ an.
+NICHT_ERREICHBAR = "MensaMax nicht eindeutig erreichbar."
+SCHON_NICHT_BESTELLT = "MensaMax zeigt schon „nicht bestellt“ – nichts gesendet."
+TAG_UNKLAR = "Der Stand dieses Tages ist in MensaMax unklar – nichts gesendet. Bitte in MensaMax prüfen."
 SCHON_BESTELLT = "MensaMax zeigt schon „bestellt“ – nichts gesendet."  # beim Bestellen: Tag war schon bestellt (Durchgang: übersprungen)
 FRIST_NEIN = ("Bestellfrist in MensaMax abgelaufen: Nach dem Abbestellen ist kein erneutes Bestellen für diesen Tag möglich. "
               f"{_APP.name} hat nichts gelöscht. Trotzdem abbestellen: {_APP.trotz_frist_weg}.")
@@ -702,9 +705,13 @@ class Portal:
     def _aktionen_in_nachbarwoche(self, start: date, gelesen: dict[date, bool | str | None] | None = None, abbruch=None) -> bool | None:
         """Bietet eine Woche danach oder davor (nie eine vergangene) „Bestellen“ oder „Stornieren“ an? Dann ist der Aufbau der Seite bekannt,
         und nur einzelne Wochen sind nicht änderbar. Gesucht wird in jeder Richtung Woche für Woche, höchstens NACHSEHEN_WOCHEN voraus; eine
-        nicht lesbare Woche beendet die Richtung. Liest nur. None: abgebrochen (abbruch() wird vor jeder Woche gefragt), nichts entschieden.
-        gelesen: aktionen_sichtbar schon gelesener Wochen (Montag -> Wert, nicht lesbar: Text); hier gelesene kommen hinzu."""
+        nicht lesbare Woche beendet die Richtung. Liest nur. None: nichts entschieden, weil abgebrochen wurde (abbruch() wird vor jeder Woche
+        gefragt) oder MensaMax beim Nachsehen nicht erreichbar war.
+        gelesen: aktionen_sichtbar schon gelesener Wochen (Montag -> Wert, nicht lesbar: Fehlertext); hier gelesene kommen hinzu."""
+        from playwright.sync_api import Error as BrowserFehler
+
         gelesen = {} if gelesen is None else gelesen
+        ergebnis: bool | None = False
         erste = montag(berliner_datum())
         letzte = erste + timedelta(weeks=NACHSEHEN_WOCHEN)
         for schritt in (timedelta(weeks=1), timedelta(weeks=-1)):
@@ -715,14 +722,28 @@ class Portal:
                         return None
                     try:
                         gelesen[woche] = self._schnappschuss(woche)[1]["aktionen_sichtbar"]
-                    except Exception:  # noqa: BLE001 - z. B. Woche im Portal nicht verfügbar
-                        gelesen[woche] = "nicht lesbar"
+                    except MensaMaxFehler as fehler:  # z. B. Woche im Portal nicht verfügbar
+                        gelesen[woche] = str(fehler)
+                    except BrowserFehler:
+                        gelesen[woche] = NICHT_ERREICHBAR
                 if gelesen[woche] is True:
                     return True
                 if isinstance(gelesen[woche], str):
+                    if gelesen[woche] == NICHT_ERREICHBAR:
+                        ergebnis = None
                     break
                 woche += schritt
-        return False
+        return ergebnis
+
+    def _grund_ohne_aktionen(self, tag: date, schnappschuss: dict, vorher: dict, menue: str, ziel: str) -> str:
+        """Warum ein Tag in einer Woche ohne Knöpfe nicht gesendet wird: zuerst der gelesene Stand (unklar, Ziel schon erreicht)."""
+        gelesen = next((t for t in vorher["tage"] if t["datum"] == tag), None)
+        if gelesen and (gelesen["status"] is None or any(a.get("stand") is None for a in gelesen["angebote"])):
+            return TAG_UNKLAR
+        zellen = [i for i in schnappschuss["items"] if str(i.get("id", "")).startswith(f"td{tag:%Y%m%d}_") and i.get("category") == menue]
+        if gelesen and len(zellen) == 1 and tag_auswerten(tag, schnappschuss["items"], menue)["status"] == ziel:
+            return SCHON_BESTELLT if ziel == regeln.BESTELLT else SCHON_NICHT_BESTELLT
+        return WOCHE_OHNE_AKTIONEN
 
     def seitenmeldung_schliessen(self, trotz_frist: bool = False) -> dict | None:
         """Steht eine Meldung mit Rückfrage im Fenster der Seite, wird sie beantwortet: „Nein“, außer mit trotz_frist bei genau dem
@@ -936,8 +957,12 @@ class Portal:
         schnappschuss, vorher = self._schnappschuss(start)
         fehlt = seitencheck.aktionen(schnappschuss, self.menue, berliner_datum())
         if fehlt:  # vor dem ersten Klick stoppen: nur diese Woche ist nicht änderbar, oder der Aufbau der Aktionen ist unbekannt
-            if self._aktionen_in_nachbarwoche(start):
-                return {"woche": vorher, "tage": {tag: {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": WOCHE_OHNE_AKTIONEN} for tag in tage}}
+            belegt = self._aktionen_in_nachbarwoche(start)
+            if belegt:
+                return {"woche": vorher, "tage": {tag: {"gesendet": False, "ergebnis": "nicht_gebucht", "grund": self._grund_ohne_aktionen(
+                    tag, schnappschuss, vorher, (menues or {}).get(tag, self.menue), ziel)} for tag in tage}}
+            if belegt is None:
+                raise MensaMaxFehler(NICHT_ERREICHBAR)
             raise SeitenFehler(fehlt, woche=montag(start))
         je_tag = {t["datum"]: t for t in vorher["tage"]}
         ergebnis: dict[date, dict] = {}
@@ -1072,7 +1097,7 @@ class Portal:
                     # Der Tagesstand ist unbekannt (z. B. unbekannte Markierung am Standardmenü oder an irgendeinem anderen Mittagsmenü
                     # des Tages): Eine bestehende Bestellung in einer anderen Menüzeile lässt sich dann nicht ausschließen, auch nicht
                     # beim Klick auf ein anderes Menü.
-                    nein(tag, "Der Stand dieses Tages ist in MensaMax unklar – nichts gesendet. Bitte in MensaMax prüfen.")
+                    nein(tag, TAG_UNKLAR)
                     continue
                 # Der Stand des Tages gilt für das Menü dieses Tages (ohne Wahl: das Standardmenü des Kindes).
                 heute = tag_auswerten(tag, schnappschuss["items"], menue_tag) if tag in je_tag else None
@@ -1083,7 +1108,7 @@ class Portal:
                     continue
                 zelle = zellen[0]
                 if heute["status"] == ziel:
-                    nein(tag, SCHON_BESTELLT if bestellen else "MensaMax zeigt schon „nicht bestellt“ – nichts gesendet.")
+                    nein(tag, SCHON_BESTELLT if bestellen else SCHON_NICHT_BESTELLT)
                     continue
                 if heute["status"] != erwartet:
                     nein(tag, "Der Stand in MensaMax hat sich geändert oder ist unklar – nichts gesendet. Bitte in MensaMax prüfen.")
@@ -1281,16 +1306,19 @@ WOCHE_OHNE_AKTIONEN = "MensaMax bietet in dieser Woche keine Änderung an (weder
 def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Portal, abbruch=None) -> None:
     """Wochen eines Kindes, in denen „Bestellen“ und „Stornieren“ fehlen, sind eine Seitenänderung (Pause der Automatik vor dem ersten
     Klick), außer eine andere Woche bietet sie an: Dann ist der Aufbau bekannt und nur diese Woche nicht änderbar. Belegt keine Woche des
-    Abrufs das (z. B. weil nur eine gelesen wird), wird in den Nachbarwochen nachgesehen. Wird dabei abgebrochen, bleibt es offen: keine
-    neue Pause, aber eine bestehende wegen fehlender Aktionen endet auch nicht (abruf.py). Vor einem Klick prüft buchen_woche ohnehin selbst.
+    Abrufs das (z. B. weil nur eine gelesen wird), wird in den Nachbarwochen nachgesehen. Wird dabei abgebrochen oder ist
+    MensaMax nicht erreichbar, bleibt es offen (aktionen_offen): keine neue Pause, aber eine bestehende wegen fehlender Aktionen endet auch
+    nicht, selbst wenn ein anderes Kind Knöpfe hat (abruf.py). Vor einem Klick prüft buchen_woche ohnehin selbst.
     Belegt wird nur mit Wochen desselben Kindes, weil sich die Seite eines anderen Kontos unterscheiden kann."""
     if any(isinstance(w, dict) and w.get("aktionen_sichtbar") for w in wochen_ergebnis.values()):
         return
     ohne = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict) and wert.get("aktionen_sichtbar") is False]
-    gelesen = {montag(w): wert.get("aktionen_sichtbar") if isinstance(wert, dict) else "nicht lesbar" for w, wert in wochen_ergebnis.items()}
+    gelesen = {montag(w): wert.get("aktionen_sichtbar") if isinstance(wert, dict) else wert for w, wert in wochen_ergebnis.items()}
     for start in ohne:
         belegt = sitzung._aktionen_in_nachbarwoche(start, gelesen, abbruch)
         if belegt is None:
+            for w in ohne:
+                wochen_ergebnis[w]["aktionen_offen"] = True
             return
         if belegt:
             wochen_ergebnis[start]["aktionen_sichtbar"] = True  # für dieses Konto belegt: hebt auch eine bestehende Pause auf (abruf.py)
@@ -1340,7 +1368,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                     except (MensaMaxFehler, BrowserFehler) as fehler:
                         if abbruch and abbruch():
                             continue  # abgebrochen während der Anmeldung: nichts gelesen, kein Fehler für die ungelesenen Wochen
-                        meldung = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
+                        meldung = str(fehler) if isinstance(fehler, MensaMaxFehler) else NICHT_ERREICHBAR
                         for w in wochen:
                             wochen_ergebnis[w] = meldung
                         continue
@@ -1352,7 +1380,7 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                         try:
                             wochen_ergebnis[w] = sitzung.woche_lesen(w)
                         except (MensaMaxFehler, BrowserFehler) as fehler:
-                            wochen_ergebnis[w] = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
+                            wochen_ergebnis[w] = str(fehler) if isinstance(fehler, MensaMaxFehler) else NICHT_ERREICHBAR
                     _ohne_aktionen_melden(wochen_ergebnis, sitzung, abbruch)
                 finally:
                     _schliessen(kontext)
@@ -1410,7 +1438,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                     try:
                         sitzung = portal(kontext.new_page(), konto, kennwort, start_url, menue_von(menue, konto.kind))
                     except (MensaMaxFehler, BrowserFehler) as fehler:
-                        meldung = str(fehler) if isinstance(fehler, MensaMaxFehler) else "MensaMax nicht eindeutig erreichbar."
+                        meldung = str(fehler) if isinstance(fehler, MensaMaxFehler) else NICHT_ERREICHBAR
                         if isinstance(fehler, SeitenFehler):
                             seitenstopp = meldung
                         for w in wochen:
@@ -1436,7 +1464,7 @@ def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None
                             if isinstance(fehler, SeitenFehler):
                                 seitenstopp = je_woche[w]  # geänderte Seite: auch die übrigen Wochen und Kinder nicht mehr anfassen
                         except BrowserFehler:
-                            je_woche[w] = "MensaMax nicht eindeutig erreichbar. Nichts gesendet."
+                            je_woche[w] = f"{NICHT_ERREICHBAR} Nichts gesendet."
                     gestoppt = _stopp_text(sitzung) if sitzung.unbekannte_frage else None
                 finally:
                     _schliessen(kontext)
