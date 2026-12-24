@@ -373,7 +373,7 @@ class Hintergrund(unittest.TestCase):
         self.assertNotIn("abgearbeitet", benachrichtigung.TEXTE["aufgegeben"])
 
     def test_wartezeit_deckt_alle_geplanten_wiederholungen_ab(self):
-        from lunchloop import automatik
+        from lunchloop.bestellkern import automatik
         self.assertGreaterEqual(start.HINTERGRUND_MAX, automatik.VERSUCHE * automatik.PAUSE.total_seconds())
 
     def test_geaenderte_seite_wird_gemeldet(self):

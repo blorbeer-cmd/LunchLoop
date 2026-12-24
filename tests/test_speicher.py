@@ -5,8 +5,8 @@ import unittest
 from contextlib import closing
 from datetime import date, timedelta
 
-from lunchloop import abruf, mensamax, regeln
-from lunchloop.konto import MensaMaxKonto
+from lunchloop.bestellkern import abruf, mensamax, regeln
+from lunchloop.bestellkern.konto import MensaMaxKonto
 from lunchloop.speicher import DatenFehler, Speicher
 
 from .kern.hilfen import ANNA, BEN, JETZT, speicher_mit_zwei_kindern
