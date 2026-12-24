@@ -4076,6 +4076,28 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#bestaetigen")).to_contain_text("20 Essen bestellen")
         self.assertFalse(self.anbieter.gesendet)
 
+    def test_zu_grosse_auswahl_nennt_bestelltes_menue_und_bekanntes_gericht(self):
+        # Review PR #58, Runde 2: Das Fenster zum Verkleinern behauptete für jeden Tag das Standardmenü und „Gericht nicht bekannt“.
+        self.menues_bestellen()
+        for aktion, tage, hinweise in (("abbestellen", ("anna|2026-12-07", "ben|2026-12-07"), ["Ben Mo 7.: Allergikeressen · Seelachs"]),
+                                       ("bestellen", ("anna|2026-12-09", "ben|2026-12-08"), ["Anna Mi 9.: Allergikeressen · Seelachs"])):
+            with self.subTest(aktion=aktion):
+                seite = self.seite("pc")
+                seite.route("**/api/vorschau", lambda route: route.fulfill(status=400, content_type="application/json", body='{"fehler": "zu viele", "max_essen": 1}'))
+                if aktion == "bestellen":
+                    seite.locator('[data-menue-wahl="anna|2026-12-09"]').click()
+                    self.menue_uebernehmen(seite, "Allergikeressen")
+                for schluessel in tage:
+                    seite.locator(f'[id="w-{schluessel}"]').check()
+                seite.locator("#aktion").click()
+                teil = seite.locator("#wochen-kuerzen")
+                expect(teil.locator(".v-hinweise li")).to_have_text(hinweise)
+                teil.locator(".block-kopf").click()
+                expect(teil.locator(".einzelheiten")).to_contain_text("Nudeln")
+                expect(teil.locator(".einzelheiten")).to_contain_text("Seelachs")
+                expect(teil).not_to_contain_text("Gericht nicht bekannt")
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_mehr_als_200_tage_werden_mit_klarer_meldung_abgelehnt(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
