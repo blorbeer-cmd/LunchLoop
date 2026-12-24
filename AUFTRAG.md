@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Doppeltes nach dem gemeinsamen Kern entfernen (Arbeitspaket 6)
+# Aktueller Auftrag: Kompakte Bestellvorschau
+
+**24.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Vorschau zum Bestellen soll kompakter und übersichtlicher sein. Er hat Entwurf B gewählt: dieselbe
+Wochenliste wie in der Übersicht, nur mit den gewählten Tagen, dazu Kosten, Guthaben und Abweichungen (Kern 1.11.0). homebase übernimmt den Kern danach. Nur
+Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Doppeltes nach dem gemeinsamen Kern entfernen (Arbeitspaket 6), erledigt (PR #57)
 
 **24.12.2026** · Letztes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md), nachdem der Nutzer das Entfernen der
 alten Essen-Ansicht in homebase freigegeben hat. Die Weiterleitungen auf den alten Pfaden (`lunchloop/mensamax.py`, `buchen.py` …) und der Vergleich mit homebase
