@@ -17,13 +17,21 @@ export function abrufstandText(abruf) {
   return zustand.abrufAbgelehnt || abrufText(abruf) + (zustand.abrufTeil || "");
 }
 
-/* Kurzform für die Kopfzeile am Handy. null: Der ganze Text gehört auf den Bildschirm (Fehler, Ablehnung, Abbruch, nur ein Teil gelesen, noch nie abgerufen).
+/* Kurzform für die Kopfzeile am Handy. null: Der ganze Text gehört auf den Bildschirm (Fehler, Ablehnung, Abbruch, nur ein Teil des
+   angezeigten Zeitraums oder nur ein Kind gelesen, noch nie abgerufen).
    Ein Abruf von einem anderen Tag nennt das Datum, sonst wirkte er wie von heute. */
 export function abrufstandKurz(a) {
   if (a && a.zustand === "laeuft") return "Wird gelesen …";
-  if (!a || a.zustand !== "fertig" || !a.beendet || zustand.abrufAbgelehnt || zustand.abrufTeil) return null;
+  if (!a || a.zustand !== "fertig" || !a.beendet || zustand.abrufAbgelehnt || zustand.abrufTeil || !zeitraumGelesen(a)) return null;
   const [datum, uhr] = zeit(a.beendet).split(", ");
   return "Stand " + (tagIso(a.beendet) === heuteIso() ? uhr : `${datum.slice(0, 6)}, ${uhr}`);
+}
+/* Hat dieser Abruf alle angezeigten Wochen gelesen, die sich abrufen lassen? Sonst wirkte seine Uhrzeit wie der Stand für alles, was zu sehen ist (Review PR #54). */
+function zeitraumGelesen(a) {
+  if (a.kind || !Array.isArray(a.wochen) || !zustand.spanne) return false;
+  const heute = montagVon(heuteIso()), von = zustand.von || fensterVon(), grenze = zustand.status.abrufbar_bis;
+  const abrufbar = Array.from({length: zustand.spanne}, (_, w) => isoPlus(von, 7 * w)).filter((m) => m >= heute && (!grenze || m <= grenze));
+  return abrufbar.length > 0 && abrufbar.every((m) => a.wochen.includes(m));
 }
 const tagIso = (iso) => new Date(iso).toLocaleDateString("sv-SE", {timeZone: "Europe/Berlin"});
 
