@@ -37,7 +37,7 @@ Entscheidungen des Nutzers vom 08.12.2026:
 | Oberfläche | Deutlich moderner als der Windows-Prototyp von homebase. |
 | Änderungen bei Mensahaus | Die App erkennt sie und meldet sie. |
 | Handy | Bedienbar im heimischen WLAN, zunächst ohne HTTPS. |
-| Verhältnis zu homebase | Nicht weit auseinanderlaufen lassen; wie eng, hängt an der Entwicklung von homebase. |
+| Verhältnis zu homebase | Gemeinsamer Bestellkern (Entscheidung vom 20.12.2026): Er wird in LunchLoop gepflegt, homebase übernimmt ihn unverändert (Abschnitt 5). |
 | Betrieb des Projekts | Nur nebenher; Wartung so gering wie möglich. |
 
 Daraus folgen diese Grenzen:
@@ -103,7 +103,8 @@ anmelden, vor jedem Klick „gesendet“ speichern, nach dem Klick neu lesen und
 
 ## 5. Übernahme aus homebase
 
-Der MensaMax-Kern wird kopiert. homebase bleibt unverändert.
+Heute gibt es einen gemeinsamen Kern, der nur in LunchLoop geändert wird (siehe „Ein gemeinsamer Kern“ am Ende dieses Abschnitts). Die folgende
+Tabelle zeigt die ursprüngliche Übernahme aus homebase in Etappe 2 (08.12.2026).
 
 | Teil in homebase | In LunchLoop | Anpassung |
 |---|---|---|
@@ -216,4 +217,4 @@ Jede Etappe ist ein eigener PR mit Tests gegen den Simulator. Insgesamt etwa M b
 
 - Ergebnis des Tests der Mensahaus-Dauerbestellung.
 - Gespräch mit der Kita vor der Weitergabe.
-- Ob homebase später den Kern aus LunchLoop bezieht.
+- Entschieden am 20.12.2026: homebase bezieht den Kern aus LunchLoop (Abschnitt 5).
