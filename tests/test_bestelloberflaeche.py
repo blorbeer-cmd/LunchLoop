@@ -516,6 +516,28 @@ class NurWochenliste(Bestellansicht):
         zeile = seite.locator("#wochenkarte").bounding_box()
         self.assertGreaterEqual(erste.bounding_box()["y"], zeile["y"] + zeile["height"])
 
+    def test_zeitraumzeile_nennt_die_zahl_der_wochen(self):
+        # Wunsch des Nutzers vom 24.12.2026: am Handy ohne Antippen sehen, wie viele Wochen gezeigt werden.
+        self.kinder_anlegen()
+        seite = self.liste()
+        zahl = seite.locator(".wochenzahl")
+        for breite in (320, 390):
+            seite.set_viewport_size({"width": breite, "height": 700})
+            for wochen in (12, 4):
+                with self.subTest(breite=breite, wochen=wochen):
+                    seite.locator("#filter-umschalten").click()
+                    seite.locator(f'#zeitraum-wahl input[value="{wochen}"]').check()
+                    seite.locator("#filter-umschalten").click()
+                    expect(zahl).to_be_visible()
+                    expect(zahl).to_have_text(f" · {wochen} Wochen")
+                    zeile = seite.locator("#wochenkarte").bounding_box()
+                    self.assertLessEqual(zeile["height"], 48)  # die Zeile bleibt flach
+                    innen, mitte = zahl.bounding_box(), seite.locator(".wochenwahl-mitte").bounding_box()
+                    self.assertGreaterEqual(innen["x"], mitte["x"])
+                    self.assertLessEqual(innen["x"] + innen["width"], mitte["x"] + mitte["width"])
+        seite.set_viewport_size({"width": 1200, "height": 800})  # am PC steht die Wahl offen daneben
+        expect(zahl).to_be_hidden()
+
     def test_niedriges_fenster_filterfeld_und_aktionsmenue_ganz_erreichbar(self):
         # Review PR #55: Wischen im Filterfeld bewegte die Seite nicht weiter, und die stehende Zeile verdeckte das Aktionsmenü.
         self.anbieter.bestellt.add(("anna", MONTAG + rahmen.timedelta(days=7)))
