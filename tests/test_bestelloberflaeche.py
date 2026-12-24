@@ -303,6 +303,8 @@ class NurWochenliste(Bestellansicht):
                     seite.set_viewport_size({"width": groesse[0], "height": groesse[1]})
                 kurz, stand, kopf = seite.locator("#stand-kurz"), seite.locator("#abrufstand"), seite.locator(".seitenkopf")
                 heute = seite.evaluate("zustand.status.jetzt.slice(0, 10)")
+                montage = seite.evaluate(self.MONTAGE)
+                fertig["wochen"] = montage
                 hoehe = lambda ort: ort.bounding_box()["height"]  # noqa: E731
                 zeigen = lambda abruf: seite.evaluate("(a) => { zustand.status.abruf = a; abrufstandZeigen(a); }", abruf)  # noqa: E731
                 zeigen({**fertig, "beendet": f"{heute}T06:56:10+01:00"})
@@ -326,11 +328,18 @@ class NurWochenliste(Bestellansicht):
                 zeigen({"zustand": "laeuft"})
                 expect(kurz).to_have_text("Wird gelesen …")
                 for abruf in ({"zustand": "fehler", "text": "Abruf um 07:10 Uhr mit Problemen (Stand unbekannt).", "beendet": fertig["beendet"]},
-                              {"zustand": "abgebrochen", "text": "Abruf abgebrochen.", "beendet": fertig["beendet"]}, {"zustand": "leer"}, {"zustand": "fertig", "text": ganz}):
+                              {"zustand": "abgebrochen", "text": "Abruf abgebrochen.", "beendet": fertig["beendet"]}, {"zustand": "leer"}, {"zustand": "fertig", "text": ganz},
+                              {**fertig, "wochen": montage[:1]}, {**fertig, "wochen": montage[1:]}, {**fertig, "kind": "anna"}):
                     zeigen(abruf)
                     expect(kurz).to_be_hidden()
                     self.assertGreater(hoehe(stand), 10)  # ohne Antippen lesbar
                 self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                # Weitergeblättert: Die neu gezeigte Woche hat dieser Abruf nicht gelesen (Review PR #54).
+                self.assertEqual(len(montage), 4)
+                zeigen(fertig)
+                expect(kurz).to_be_visible()
+                seite.evaluate("() => { zustand.von = isoPlus(zustand.von, 7); abrufstandZeigen(zustand.status.abruf); }")
+                expect(kurz).to_be_hidden()
 
     def test_kalender_springt_zu_einer_woche_und_heute_zurueck(self):
         self.kinder_anlegen()
