@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Kurzer Abrufstand in der Kopfzeile am Handy
+# Aktueller Auftrag: Flachere Bedienung am Handy
+
+**24.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Aktionsleiste ist zu groß, der Zeitraum soll dort weg und oben stehen bleiben, „noch nicht
+bestellbar“ entfällt, und alle Knöpfe werden kleiner (Entwurf „Stufe 2“, Zahlen je Kind bleiben). Hier der gemeinsame Teil (Kern 1.10.0), homebase übernimmt
+ihn danach zusammen mit den kleineren Größen. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Kurzer Abrufstand in der Kopfzeile am Handy, erledigt (PR #54)
 
 **24.12.2026** · In homebase bekommen alle Bereiche am Handy dieselbe flache Kopfzeile (Rückmeldung und Freigabe des Entwurfs durch den Nutzer). In der gemeinsamen
 Bestelloberfläche steht deshalb neben „Essen“ nur noch „Stand 06:56“, Antippen zeigt den ganzen Text, Fehler stehen immer ausgeschrieben da (Kern 1.9.0). Das gilt
