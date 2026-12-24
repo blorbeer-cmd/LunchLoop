@@ -214,3 +214,13 @@ Kompakte Bestellvorschau (Entscheidung des Nutzers vom 24.12.2026). Nur Oberflä
 - Das Guthaben je Kind ist ein flacher Block mit Zahl der Essen, Kosten und geschätztem Rest. Der Hinweis auf zu wenig Guthaben ist kürzer.
 - Neues Modul `static/bestellung/vorschauwochen.js`; eine App mit eigener Dateiliste (Service Worker) nimmt es auf. Die Tabellen `.vorschau-tabelle` und
   `#lesen-tabelle` entfallen.
+
+## 1.12.0
+
+Zeitraum durch Wischen blättern (Wunsch des Nutzers vom 24.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Mit dem Finger nach links wischen zeigt den nächsten, nach rechts den vorherigen Zeitraum, um dieselbe Länge wie die Pfeile. Der Inhalt folgt dem Finger,
+  gleitet hinaus, und der neue kommt von der anderen Seite herein; zu kurz gezogen federt er zurück. „Bewegung reduzieren“ blendet nur über.
+- Gewischt wird auf der Wochenliste und der Zeile mit dem Zeitraum, mit Detailtafel auf der Tafel. Häkchen bleiben erhalten.
+- Zwei Finger, eine vergrößerte Seite und eine Tafel, die breiter als ihr Rahmen ist, blättern nicht: Dort verschiebt der Finger den Ausschnitt.
+- Neues Modul `static/bestellung/wischen.js`; eine App mit eigener Dateiliste (Service Worker) nimmt es auf. Ihr Hauptbereich braucht `overflow-x: clip`.

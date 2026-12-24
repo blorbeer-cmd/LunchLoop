@@ -5,6 +5,7 @@ import json
 import re
 import time
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 from lunchloop.bestellkern import mensamax
@@ -19,6 +20,10 @@ ORDNER = STATISCH / "bestellung"
 
 def ohne_kommentare(text: str) -> str:
     return re.sub(r"(^|\s)//[^\n]*", r"\1", re.sub(r"/\*.*?\*/", "", text, flags=re.S))
+
+
+def tage_spaeter(iso: str, tage: int) -> str:
+    return (date.fromisoformat(iso) + timedelta(days=tage)).isoformat()
 
 
 class Ordnergrenzen(unittest.TestCase):
@@ -630,6 +635,199 @@ class NurWochenliste(Bestellansicht):
             try { verbinden({...app, menuewahl: true}); return ""; } catch (e) { return e.message; }
         }""")
         self.assertIn("Menüwahl", fehler)
+
+
+class Wischen(Bestellansicht):
+    """Zeitraum mit dem Finger blättern (wischen.js), mit echten Berührungen des Browsers: touch-action und abgebrochene Gesten wirken wie am Handy."""
+
+    ANGABEN, zur_woche, liste = NurWochenliste.ANGABEN, NurWochenliste.zur_woche, NurWochenliste.liste
+
+    def finger(self, seite):
+        kanal = seite.context.new_cdp_session(seite)
+        kanal.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+
+        def wischen(ort, dx, dy=0, loslassen=True, x=None):
+            b = seite.locator(ort).first.bounding_box()
+            x0, y0 = (b["x"] + b["width"] / 2 if x is None else x), b["y"] + min(b["height"] / 2, 150)
+            kanal.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x0, "y": y0}]})
+            for n in range(1, 9):
+                seite.wait_for_timeout(16)  # Abstand zweier Bilder: Tempo und Richtung wie bei einem Finger
+                kanal.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x0 + dx * n / 8, "y": y0 + dy * n / 8}]})
+            if loslassen:
+                self.loslassen()
+        self.loslassen = lambda art="touchEnd": kanal.send("Input.dispatchTouchEvent", {"type": art, "touchPoints": []})
+        return wischen
+
+    def ruhe(self, seite):
+        seite.wait_for_function("() => document.getAnimations().length === 0")
+
+    def lage(self, seite, ort=".wochenliste"):
+        return seite.locator(ort).evaluate("(f) => [f.style.translate, f.style.opacity, f.getAnimations().length]")
+
+    def test_links_blaettert_weiter_rechts_zurueck_und_die_auswahl_bleibt(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        seite.locator('[data-quadrat="anna|2026-12-07"]').click()
+        expect(seite.locator("#auswahlzahl")).to_have_text("1 gewählt")
+        wischen('[data-quadrat="ben|2026-12-08"]', -150)  # beginnt auf einem wählbaren Tag: wählt ihn nicht
+        expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
+        self.assertIn("animate", seite.evaluate("document.querySelector('.wochenliste').getAnimations().length ? 'animate' : ''"))  # der neue Inhalt kommt herein
+        self.assertLessEqual(seite.evaluate("Math.max(...document.getAnimations().map((a) => a.effect.getTiming().duration))"), 500)  # DESIGN.md, Bewegungen
+        self.ruhe(seite)
+        self.assertEqual(self.lage(seite), ["", "", 0])
+        self.assertEqual(seite.evaluate("document.documentElement.scrollWidth"), 375)
+        wischen(".wochenwahl-mitte", 150)
+        expect(erste).to_have_attribute("data-montag", start)
+        self.ruhe(seite)
+        expect(seite.locator("#auswahlzahl")).to_have_text("1 gewählt")
+        expect(seite.locator('[data-quadrat="anna|2026-12-07"]')).to_have_attribute("aria-pressed", "true")
+        wischen(".wochenliste", 150)  # auch vor die aktuelle Woche, wie der Pfeil
+        expect(erste).to_have_attribute("data-montag", tage_spaeter(start, -28))
+
+    def test_inhalt_folgt_dem_finger_und_federt_zurueck(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        seite.evaluate("() => { window.geladen = 0; const alt = fetch; window.fetch = (...a) => { if (String(a[0]).includes('uebersicht')) window.geladen += 1; return alt(...a); }; }")
+        wischen(".wochenliste", -30, loslassen=False)
+        seite.wait_for_function("() => document.querySelector('.wochenliste').style.translate === '-30px'")
+        self.assertEqual(seite.evaluate("document.documentElement.scrollWidth"), 375)
+        seite.wait_for_timeout(100)  # langsam: kein Schwung
+        self.loslassen("touchCancel")
+        self.ruhe(seite)
+        self.assertEqual(self.lage(seite), ["", "", 0])
+        for ort, dx, dy, x in ((".wochenliste", -40, -160, None), (".wochenliste", 150, 0, 8), (".auswahlleiste", -150, 0, None)):  # senkrecht, vom Bildschirmrand, auf der Aktionsleiste
+            with self.subTest(ort=ort, dx=dx, dy=dy):
+                wischen(ort, dx, dy, x=x)
+                self.ruhe(seite)
+                self.assertEqual(self.lage(seite), ["", "", 0])
+        expect(erste).to_have_attribute("data-montag", start)
+        self.assertEqual(seite.evaluate("window.geladen"), 0)
+
+    def punkte(self, seite, *schritte):
+        """Freie Folge von Berührungen, je Schritt (Art, Punkte der Finger)."""
+        kanal = seite.context.new_cdp_session(seite)
+        kanal.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        for art, *finger in schritte:
+            kanal.send("Input.dispatchTouchEvent", {"type": art, "touchPoints": [{"x": x, "y": y, "id": n} for n, (x, y) in enumerate(finger)]})
+            seite.wait_for_timeout(16)
+
+    def test_bogen_nach_oben_und_zweiter_finger_blaettern_nicht(self):
+        # Review PR #59: Beide Gesten beginnen seitlich und sprangen beim Loslassen um vier Wochen.
+        self.kinder_anlegen()
+        bogen = [("touchStart", (250, 600)), *(("touchMove", (250 - 8 * n, 600 - 3 * n)) for n in range(1, 4)),
+                 *(("touchMove", (226 - 3.5 * n, 591 - 20 * n)) for n in range(1, 20)), ("touchEnd",)]
+        zwei = [("touchStart", (120, 400)), *(("touchMove", (120 + 7 * n, 400)) for n in range(1, 4)), ("touchStart", (141, 400), (330, 500)),
+                *(("touchMove", (141 + 11 * n, 400), (330 - 3 * n, 500)) for n in range(1, 12)), ("touchEnd",)]
+        for name, schritte in (("bogen", bogen), ("zwei Finger", zwei)):
+            with self.subTest(name):
+                seite = self.liste()
+                erste = seite.locator("[data-montag]").first
+                start = erste.get_attribute("data-montag")
+                seite.evaluate("() => { window.geladen = 0; const alt = fetch; window.fetch = (...a) => { if (String(a[0]).includes('uebersicht')) window.geladen += 1; return alt(...a); }; }")
+                seite.evaluate("() => { window.gezogen = false; new MutationObserver(() => { window.gezogen = true; }).observe(document.querySelector('.wochenliste'), {attributeFilter: ['style']}); }")
+                self.punkte(seite, *schritte)
+                self.ruhe(seite)
+                self.assertTrue(seite.evaluate("window.gezogen"))  # die Geste hat wirklich als Wischen begonnen
+                self.assertEqual(self.lage(seite), ["", "", 0])
+                self.assertEqual(seite.evaluate("window.geladen"), 0)
+                expect(erste).to_have_attribute("data-montag", start)
+
+    def test_vergroesserte_seite_verschiebt_der_finger_statt_zu_blaettern(self):
+        # Review PR #59: Bei 200 % war die rechte Hälfte der Liste mit einem Finger nicht mehr erreichbar.
+        self.kinder_anlegen()
+        seite = self.liste()
+        kanal, erste = seite.context.new_cdp_session(seite), seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        kanal.send("Emulation.setDeviceMetricsOverride", {"width": 375, "height": 760, "deviceScaleFactor": 1, "mobile": True})
+        kanal.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 2})
+        seite.wait_for_function("() => visualViewport.scale === 2 && document.documentElement.classList.contains('vergroessert')")
+        zug = [("touchStart", (300, 400)), *(("touchMove", (300 - 22 * n, 400)) for n in range(1, 10)), ("touchEnd",)]
+        self.punkte(seite, *zug)
+        seite.wait_for_function("() => visualViewport.offsetLeft > 50")
+        self.ruhe(seite)
+        expect(erste).to_have_attribute("data-montag", start)
+        kanal.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 1})
+        seite.wait_for_function("() => !document.documentElement.classList.contains('vergroessert')")
+        self.punkte(seite, *zug)  # wieder in normaler Größe: blättert
+        expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
+
+    def test_langsames_laden_zeigt_den_bisherigen_inhalt_wieder(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        wischen, wartend, erste = self.finger(seite), [], seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        seite.route("**/api/uebersicht*", lambda route: wartend.append(route))
+        wischen(".wochenliste", -150)
+        seite.wait_for_function("() => { const f = document.querySelector('.wochenliste'); return !f.getAnimations().length && document.querySelector('#aktion').disabled; }")
+        self.assertEqual(seite.locator(".wochenliste").evaluate("(f) => getComputedStyle(f).opacity"), "1")
+        wischen(".wochenliste", -150)  # solange geladen wird, blättert nichts doppelt
+        self.assertEqual(len(wartend), 1)
+        wartend.pop().continue_()
+        expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
+
+    def test_ladefehler_nennt_den_grund_und_nichts_bleibt_verschoben(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        seite.route("**/api/uebersicht*", lambda route: route.abort())
+        self.finger(seite)(".wochenliste", -150)
+        expect(seite.get_by_role("button", name="Erneut laden")).to_be_visible()
+
+    def test_bewegung_reduzieren_blendet_nur_ueber(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        seite.emulate_media(reduced_motion="reduce")
+        wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        seite.evaluate("""() => { window.schritte = []; const alt = Element.prototype.animate;
+          Element.prototype.animate = function (...a) { window.schritte.push(JSON.stringify(a[0])); return alt.apply(this, a); }; }""")
+        wischen(".wochenliste", -150, loslassen=False)
+        self.assertEqual(self.lage(seite)[0], "")
+        self.loslassen()
+        expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
+        self.assertNotIn("translate", " ".join(seite.evaluate("window.schritte")))
+
+
+class WischenTafel(Bestellansicht):
+    """Dasselbe mit Detailtafel (LunchLoop): Bewegt wird die Tafel, die Übersicht darunter bleibt stehen."""
+
+    def test_tafel_blaettert_um_eine_woche(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        tag = seite.locator("[data-zeile]").first
+        start = tag.get_attribute("data-zeile")
+        seite.evaluate("scrollTo(0, 0)")
+        Wischen.finger(self, seite)(".tafel-rahmen", -150)
+        expect(tag).to_have_attribute("data-zeile", start.split("|")[0] + "|" + tage_spaeter(start.split("|")[1], 7))
+        Wischen.ruhe(self, seite)
+        self.assertEqual(Wischen.lage(self, seite, ".tafel-rahmen"), ["", "", 0])
+        self.assertEqual(seite.evaluate("document.documentElement.scrollWidth"), 375)
+
+    def test_zu_breite_tafel_scrollt_seitlich_statt_zu_blaettern(self):
+        # Review PR #59: Mit vier Kindern war der Status des letzten Kindes quer am Handy nicht mehr erreichbar.
+        self.kinder_anlegen()
+        for kind in ("carla", "david"):
+            self.dienst.kind_speichern({"kind": kind, "name": kind.title(), "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": f"{kind}-test", "kennwort": f"kennwort-{kind}"})
+        rahmen.abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), rahmen.JETZT, None, [MONTAG])
+        seite = self.seite("handy")
+        seite.set_viewport_size({"width": 667, "height": 1400})  # hoch genug, dass die Tafel ganz zu sehen ist
+        tafel, tag = seite.locator(".tafel-rahmen"), seite.locator("[data-zeile]").first
+        expect(tafel).to_have_class(re.compile(r"\bbreit\b"))
+        start = tag.get_attribute("data-zeile")
+        seite.evaluate("scrollTo(0, 0)")
+        wischen = Wischen.finger(self, seite)
+        wischen(".tafel-rahmen", -150)
+        seite.wait_for_function("() => document.querySelector('.tafel-rahmen').scrollLeft > 10")
+        Wischen.ruhe(self, seite)
+        expect(tag).to_have_attribute("data-zeile", start)
+        seite.set_viewport_size({"width": 375, "height": 1400})  # passt wieder in den Rahmen: blättert
+        expect(tafel).not_to_have_class(re.compile(r"\bbreit\b"))
+        seite.evaluate("scrollTo(0, 0)")
+        wischen(".tafel-rahmen", -150)
+        expect(tag).to_have_attribute("data-zeile", start.split("|")[0] + "|" + tage_spaeter(start.split("|")[1], 7))
 
 
 class Planhinweis(Bestellansicht):
