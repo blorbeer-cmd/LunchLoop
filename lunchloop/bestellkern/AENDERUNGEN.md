@@ -222,4 +222,5 @@ Zeitraum durch Wischen blättern (Wunsch des Nutzers vom 24.12.2026). Nur Oberfl
 - Mit dem Finger nach links wischen zeigt den nächsten, nach rechts den vorherigen Zeitraum, um dieselbe Länge wie die Pfeile. Der Inhalt folgt dem Finger,
   gleitet hinaus, und der neue kommt von der anderen Seite herein; zu kurz gezogen federt er zurück. „Bewegung reduzieren“ blendet nur über.
 - Gewischt wird auf der Wochenliste und der Zeile mit dem Zeitraum, mit Detailtafel auf der Tafel. Häkchen bleiben erhalten.
+- Zwei Finger, eine vergrößerte Seite und eine Tafel, die breiter als ihr Rahmen ist, blättern nicht: Dort verschiebt der Finger den Ausschnitt.
 - Neues Modul `static/bestellung/wischen.js`; eine App mit eigener Dateiliste (Service Worker) nimmt es auf. Ihr Hauptbereich braucht `overflow-x: clip`.

@@ -82,7 +82,8 @@ Zeitraum-Markierung und am Handy Fenster als Blatt von unten, das sich am Kopf w
 
 Mit dem Finger lässt sich der Zeitraum blättern (`wischen.js`): nach links wischen weiter, nach rechts zurück, in derselben Schrittweite wie die Pfeile. Der
 Inhalt folgt dem Finger und gleitet hinaus (0,14 s), danach lädt die Oberfläche den neuen Zeitraum wie bei den Pfeilen. Die App schneidet am Rand ab, was
-hinausgleitet: Ihr Hauptbereich braucht `overflow-x: clip` (kein Scrollcontainer, sonst haftet die Zeile mit dem Zeitraum nicht mehr).
+hinausgleitet: Ihr Hauptbereich braucht `overflow-x: clip` (kein Scrollcontainer, sonst haftet die Zeile mit dem Zeitraum nicht mehr). Nicht geblättert wird
+mit zwei Fingern, auf einer vergrößerten Seite und auf einer Tafel, die breiter als ihr Rahmen ist: Dort verschiebt der Finger wie gewohnt den Ausschnitt.
 
 ## Pfade der API
 
