@@ -126,9 +126,8 @@ eine Absprache (`AGENTS.md`). Das Menü ist frei einstellbar, falls Mensahaus di
 Freitag) ersetzen Wochenrhythmus und Kalender. Der Lauf der Automatik (Wiederholungen, Wartezeiten, Nachbereitung, in homebase
 `server.py`) kommt mit der Oberfläche in Etappe 4.
 
-**Nah an homebase bleiben:** Jede übernommene Datei trägt einen Herkunftsvermerk (homebase-Commit); Dateien, die homebase aus LunchLoop übernommen hat (`seitencheck.py`, `bestandsvergleich.py`), einen Gegenstück-Vermerk.
-Eine Prüfung in der CI (`scripts/homebase_vergleich.py`, Ablauf „Vergleich mit homebase“) vergleicht die Kerndateien mit
-homebase `main` und meldet Abweichungen: bei PRs als Warnung, wöchentlich und auf Knopfdruck als Fehler. Nach der geplanten Umstellung bezieht Homebase eine gezielt freigegebene Version aus LunchLoop.
+**Ein gemeinsamer Kern (Stand 24.12.2026, Paket 6):** Geändert wird der Kern nur in LunchLoop. homebase übernimmt freigegebene Versionen (Tag
+`kern-vX.Y.Z`) byte-gleich und prüft das in seiner CI. Der frühere Vergleich mit homebase `main` und die Weiterleitungen auf den alten Pfaden sind entfallen.
 
 **Stand Paket 2 (gemeinsamer Bestellkern):** Die Kerndateien liegen in `lunchloop/bestellkern/` mit Version und Änderungsliste;
 gemeinsame Tests in `tests/kern/`. Ungelesene Tage (seit Kern 1.1.0 in einem Durchgang: je Woche lesen und gleich bestellen, Preisabweichungen werden danach gemeldet) und die kombinierte Aktion (erst abbestellen, dann

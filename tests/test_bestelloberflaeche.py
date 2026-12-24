@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from lunchloop import mensamax
+from lunchloop.bestellkern import mensamax
 
 from . import test_oberflaeche as rahmen
 from .kern.hilfen import expect, sync_playwright
