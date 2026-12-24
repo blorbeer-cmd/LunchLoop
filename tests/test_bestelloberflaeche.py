@@ -516,6 +516,31 @@ class NurWochenliste(Bestellansicht):
         zeile = seite.locator("#wochenkarte").bounding_box()
         self.assertGreaterEqual(erste.bounding_box()["y"], zeile["y"] + zeile["height"])
 
+    def test_niedriges_fenster_filterfeld_und_aktionsmenue_ganz_erreichbar(self):
+        # Review PR #55: Wischen im Filterfeld bewegte die Seite nicht weiter, und die stehende Zeile verdeckte das Aktionsmenü.
+        self.anbieter.bestellt.add(("anna", MONTAG + rahmen.timedelta(days=7)))
+        self.kinder_anlegen()
+        seite = self.liste()
+        seite.set_viewport_size({"width": 320, "height": 400})
+        seite.locator("#filter-umschalten").click()
+        feld = seite.locator("#filterfeld")
+        kasten = feld.bounding_box()
+        seite.mouse.move(kasten["x"] + 40, kasten["y"] + 40)
+        for _ in range(6):
+            seite.mouse.wheel(0, 200)
+            seite.wait_for_timeout(120)  # ein neuer Zug: Erst nach einer Pause geht das Scrollen vom Feld auf die Seite über
+        tag, leiste = seite.locator('.chip:has([data-wochentag="fr"])').bounding_box(), seite.locator(".navigation").bounding_box()
+        self.assertLessEqual(tag["y"] + tag["height"], leiste["y"])
+        seite.keyboard.press("Escape")
+        seite.set_viewport_size({"width": 320, "height": 340})
+        seite.evaluate("scrollTo(0, 500)")
+        seite.locator("#aktion-menue").click()
+        seite.wait_for_function("() => document.getAnimations().length === 0")
+        zeile, menue = seite.locator("#wochenkarte").bounding_box(), seite.locator("#aktionsmenue").bounding_box()
+        self.assertLess(menue["y"], zeile["y"] + zeile["height"])  # sonst prüft der Test nichts
+        x, y = menue["x"] + 30, max(menue["y"], zeile["y"]) + 6
+        self.assertTrue(seite.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('#aktionsmenue')", [x, y]))
+
     def test_heute_erscheint_sobald_die_zeitraumzeile_die_woche_verdeckt(self):
         self.kinder_anlegen()
         seite = self.liste()
