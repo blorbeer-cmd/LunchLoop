@@ -52,7 +52,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 400 var(--t
 .darstellung { padding: 0 var(--space-3); justify-content: space-between; }
 .darstellung select { min-height: var(--knopf); padding: 0 var(--space-2); border: 1px solid var(--field-edge); border-radius: var(--radius-s); background: var(--sheet); }
 .spalte { margin-left: var(--seitenleiste); min-width: 0; }
-main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; gap: var(--space-4); }
+main { overflow-x: clip; max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; gap: var(--space-4); }
 .banner { padding: var(--space-3) var(--space-6); background: var(--apricot); color: var(--alert); border-bottom: 1px solid var(--edge); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .banner.fehler { background: var(--rose); color: var(--berry); }
 #ergebnis-hinweis { position: sticky; top: 0; z-index: 2; }  /* bleibt beim Scrollen sichtbar: Bestellen geht am Handy von jeder Stelle der Seite */
