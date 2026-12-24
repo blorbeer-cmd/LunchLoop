@@ -1,4 +1,9 @@
-# Aktueller Auftrag: Kompakte Bestellvorschau
+# Aktueller Auftrag: Zeitraum durch Wischen blättern
+
+**24.12.2026** · Wunsch des Nutzers: In der Essen-Übersicht soll Wischen nach links und rechts den Zeitraum weiter- oder zurückblättern, mit Animation (Kern
+1.12.0, baut auf PR #58 auf). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Kompakte Bestellvorschau, umgesetzt (PR #58)
 
 **24.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Vorschau zum Bestellen soll kompakter und übersichtlicher sein. Er hat Entwurf B gewählt: dieselbe
 Wochenliste wie in der Übersicht, nur mit den gewählten Tagen, dazu Kosten, Guthaben und Abweichungen (Kern 1.11.0). homebase übernimmt den Kern danach. Nur

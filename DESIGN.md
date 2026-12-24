@@ -23,7 +23,8 @@ Hier stehen die Werte und der Rahmen der App. Die Regeln der Bestellansicht und 
 ## Bewegungen
 
 Kurz (höchstens eine halbe Sekunde) und nur nach einer Bedienung: Markierungen laufen beim Wählen mehrerer Tage nacheinander durch, Anzahl und Betrag rollen
-zum neuen Wert, der Bestätigungsknopf füllt sich, das Aktionsmenü wächst aus dem Pfeil, die Zeitraum-Markierung gleitet, und Fenster kommen am Handy von
+zum neuen Wert, der Bestätigungsknopf füllt sich, das Aktionsmenü wächst aus dem Pfeil, die Zeitraum-Markierung gleitet, der Zeitraum lässt sich mit dem Finger
+seitlich weiter- und zurückblättern (der Inhalt folgt dem Finger, zu kurz gezogen federt er zurück), und Fenster kommen am Handy von
 unten (am Kopf nach unten wegziehen schließt sie). Am PC bleiben Fenster in der Mitte. Der Haken wird erst im Ergebnis neben bestätigten Tagen gezeichnet.
 Automatisches Aktualisieren bewegt nichts, „Bewegung reduzieren“ lässt nur Überblenden übrig, vibriert wird nie. Regeln: `lunchloop/static/bestellung/README.md`.
 
