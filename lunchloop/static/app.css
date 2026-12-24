@@ -71,7 +71,7 @@ main { max-width: 72rem; padding: var(--space-5) var(--space-6); display: grid; 
   .navigation a[aria-current="page"] { background: none; }
   .navigation a .symbol { width: 22px; height: 22px; }
   .plakette { position: absolute; top: 0; left: calc(50% + 6px); margin: 0; }
-  .bestellung { --leiste-unten: var(--tabbar); }  /* so viel verdeckt die Navigation unten (bestellung.css) */
+  .bestellung { --leiste-unten: var(--tabbar); --leiste-oben: calc(var(--knopf) + 2 * var(--space-2) + 1px); }  /* so viel verdecken Navigation unten und Kopfzeile oben (bestellung.css) */
   .spalte { margin-left: 0; padding-bottom: var(--tabbar); }
   #ergebnis-hinweis { top: calc(var(--knopf) + 2 * var(--space-2) + 1px); }  /* unter der festen Kopfzeile */
   main { padding: var(--space-4); }
