@@ -53,7 +53,10 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Bei Bedarf stehen die Zahlen je Kind in einer zweiten Zeile. Damit die Tabelle beim Wechsel der Aktion ruhig bleibt, berücksichtigt die Leiste bei gemischter Auswahl auch den Platz für „abbestellen“. Gewählte, aber gerade
        nicht angezeigte Tage (anderer Zeitraum, Wochentag) meldet der Chip „⇱ n außerhalb“. Er öffnet dieselbe Vorschau wie der Hauptknopf.
        Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand, nur die Liste scrollt. Tage außerhalb der Ansicht sind markiert. Nicht zur Aktion passende Tage außerhalb
-       stehen getrennt als unverändert da. Kästchen gibt es je Tag, je Kalenderwoche im jeweiligen Abschnitt und für alle Tage außerhalb.
+       stehen getrennt als unverändert da. Die Tage stehen als Wochenliste da wie in der Übersicht: ein Quadrat je Kind und Tag, darüber Kalenderwoche, Zahl der Essen
+       und Kosten. Abwählen lässt sich ein Tag über sein Quadrat, die Woche eines Kindes über dessen Zeichen, die Woche aller Kinder über das Kästchen am Kopf
+       und alles außerhalb gemeinsam. Zeichen und Name jedes Kindes, Standardmenü und üblicher Preis stehen einmal je Abschnitt. Was davon abweicht (Menü, Preis, nicht erkennbarer Preis, abgelaufene Frist, „Nichts tun“
+       mit Grund, außerhalb), steht immer sichtbar unter der Woche; Gericht und Preis je Tag klappt der Kopf der Woche auf.
        Ohne manuelle Auswahl schlägt die Vorschau die passenden Tage des Zeitraums vor. In der Wochenansicht bleiben alle Kästchen leer,
        bis man eine geänderte Auswahl ausdrücklich übernimmt oder die Aktion bestätigt. Abbrechen ohne Änderung lässt die ursprüngliche Auswahl bestehen.
        Die Häkchen ändern zunächst nur die Vorschau. Abgewählte Einträge bleiben zum erneuten Anhaken sichtbar. Der Dienst berechnet Beträge und Hinweise neu.

@@ -376,28 +376,115 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#auto-wochen").fill("1")
         self.kein_seitwaerts_scrollen(seite)
 
-    def test_vorschau_richtet_spalten_oben_aus_zeigt_preis_rechts_und_haelt_abstand_zu_den_knoepfen(self):
-        # Bastian: Die Zeilen der Bestellvorschau waren uneinheitlich ausgerichtet, die Knöpfe klebten an der Tabelle.
+    def test_vorschau_ist_eine_wochenliste_mit_kosten_und_nennt_nur_abweichungen(self):
+        # Wunsch vom 24.12.2026: ein Quadrat je Kind und Tag wie in der Übersicht, Wiederholtes nur einmal, Abweichungen ohne Aufklappen sichtbar.
         self.anbieter.zeilen = {"Allergikeressen": ("Seelachs", 420)}
+        self.anbieter.preise = {MONTAG + timedelta(days=9): 450}
         self.kinder_anlegen()
-        seite = self.seite("pc")
-        seite.locator('[data-menue-wahl="anna|2026-12-08"]').click()
-        self.menue_uebernehmen(seite, "Allergikeressen")
-        seite.locator('[id="w-anna|2026-12-08"]').check()
-        seite.locator('[id="w-ben|2026-12-07"]').check()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG, MONTAG + timedelta(days=7)])
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                self.eigener_zeitraum(seite, "2026-12-07", "2026-12-18")
+                seite.locator('[data-menue-wahl="anna|2026-12-08"]').click()
+                self.menue_uebernehmen(seite, "Allergikeressen")
+                self.offene_waehlen(seite)
+                seite.locator("#aktion").click()
+                fenster = seite.locator("dialog[open]")
+                expect(fenster.locator("[data-tag]")).to_have_count(20)
+                seite.wait_for_function("() => document.getAnimations().length === 0")
+                expect(fenster.locator(".v-grund")).to_have_text("Tagesessen Kita · je 3,80 €")
+                expect(fenster.locator(".v-hinweise li")).to_have_text(["Anna Di 8.: Allergikeressen · Seelachs · 4,20 €", "Anna Mi 16.; Ben Mi 16.: 4,50 € statt sonst 3,80 €"])
+                expect(fenster.locator(".v-summe")).to_have_text(["10 Essen · 38,40 €", "10 Essen · 39,40 €"])
+                expect(fenster.locator(".einzelheiten:visible")).to_have_count(0)
+                self.assertLess(fenster.locator(".wochenblock").first.bounding_box()["height"], 210)
+                if breite != "pc":
+                    self.assertTrue(fenster.locator("[data-tag], .v-kindwoche").evaluate_all("f => f.every((q) => q.getBoundingClientRect().height >= 44)"))
+                    self.assertTrue(fenster.locator("[data-tag]").evaluate_all("f => f.every((q) => q.getBoundingClientRect().width >= 44)"))
+                self.assertTrue(fenster.locator(".v-liste").evaluate("l => l.scrollWidth <= l.clientWidth"))
+
+                # Ein Tipp auf das Quadrat wählt den Tag ab, einer auf das Zeichen die ganze Woche des Kindes; Zahl und Summe folgen.
+                tag = fenster.locator('[data-tag="ben|2026-12-07"]')
+                tag.click()
+                expect(tag.locator("input")).not_to_be_checked()
+                expect(tag.locator(".wahl-marke")).to_be_hidden()
+                fenster.locator(".v-kindwoche").nth(2).click()
+                expect(fenster.locator(".v-summe")).to_have_text(["9 Essen · 34,60 €", "5 Essen · 19,70 €"])
+                expect(seite.locator("#bestaetigen")).to_have_text("14 Essen bestellen (54,30 €)")
+                self.assertTrue(fenster.get_by_role("checkbox", name="KW 50 · bestellen").evaluate("k => k.indeterminate"))
+
+                kopf = fenster.get_by_role("button", name="KW 50, 07.12. bis 11.12.: 9 Essen, 34,60 €. Einzelheiten")
+                kopf.click()
+                expect(kopf).to_have_attribute("aria-expanded", "true")
+                liste = fenster.locator(".einzelheiten").first
+                expect(liste.locator('[data-einzel="anna|2026-12-08"]')).to_have_text("Anna: Seelachs · Allergikeressen4,20 €")
+                expect(liste.locator('[data-einzel="ben|2026-12-07"]')).to_contain_text("abgewählt")
+                expect(liste.locator('[data-einzel="anna|2026-12-09 ben|2026-12-09"]')).to_contain_text("3,80 €")
+                tag.click()  # wieder angewählt: die offenen Einzelheiten folgen
+                expect(liste).not_to_contain_text("abgewählt")
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_vorschau_zeigt_tage_ohne_aktion_gesperrt_mit_grund(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+
+        def frist(route):  # die Frist lief ab, während das Fenster offen war
+            antwort = route.fetch()
+            daten = antwort.json()
+            daten["kinder"][0]["tage"][0].update(art="pruefen", text="Bestellfrist abgelaufen")
+            daten["kinder"][1]["tage"][0].update(text="noch kein Gericht angezeigt, Bestellen möglich")
+            route.fulfill(response=antwort, json=daten)
+        seite.route("**/api/vorschau", frist)
+        for kind in ("anna", "ben"):
+            seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
         seite.locator("#aktion").click()
-        seite.get_by_role("button", name="2 Essen bestellen").wait_for()
-        tabelle = seite.locator("dialog .vorschau-tabelle")
-        self.assertEqual(tabelle.locator("thead th").all_inner_texts(), ["Kind", "Tag", "Aktion", "Preis"])
-        for zeile in tabelle.locator("tbody tr[data-tag]").all():
-            oben = [z.bounding_box()["y"] for z in zeile.locator("td").all()]
-            self.assertLess(max(oben) - min(oben), 2, "alle Spalten einer Zeile beginnen oben")
-        rahmen = tabelle.bounding_box()
-        for preis in tabelle.locator("tbody .v-preis").all():
-            box = preis.bounding_box()
-            self.assertAlmostEqual(box["x"] + box["width"], rahmen["x"] + rahmen["width"], delta=1)  # Preise stehen rechtsbündig in einer Spalte
-        knoepfe = seite.locator("dialog .zeile").bounding_box()
-        self.assertGreaterEqual(knoepfe["y"] - (rahmen["y"] + rahmen["height"]), 8)  # Abstand zwischen Tabelle und Knöpfen
+        fenster = seite.locator("dialog[open]")
+        expect(fenster.locator(".v-hinweise li")).to_have_text(["Anna Mo 7.: Nichts tun: Bestellfrist abgelaufen", "Ben Mo 7.: noch kein Gericht angezeigt, Bestellen möglich"])
+        self.assertNotIn("gewaehlt", fenster.locator('[data-tag="anna|2026-12-07"]').get_attribute("class").split())
+        expect(fenster.locator('[data-tag="anna|2026-12-07"] .wahl-marke')).to_have_count(0)
+        expect(fenster.locator(".v-summe")).to_have_text("1 Essen · 3,80 €")
+
+    def test_vorschau_nennt_die_kinder_auch_bei_gleichem_buchstaben_und_ungelesenen_tagen(self):
+        # Review PR #58: In den Zeilen steht nur ein Buchstabe, und ohne Guthabenblock stand kein Name im Fenster.
+        self.kinder_anlegen()
+        self.dienst.kind_speichern({"kind": "ben", "name": "Anton", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test",
+                                    "zuordnung": self.dienst.speicher.mensamax_zuordnungen()["ben"]})
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite, "2026-12-14")
+                for kind in ("anna", "ben"):
+                    seite.locator(f'[id="w-{kind}|2026-12-14"]').check()
+                seite.locator("#aktion").click()
+                legende = seite.locator("#wochen-lesen .v-legende > span")
+                expect(legende).to_have_text(["AAnna", "AAnton"])
+                zeichen = seite.locator("#wochen-lesen .v-kindwoche .kuerzel")
+                self.assertEqual(legende.locator(".kuerzel").evaluate_all("z => z.map((k) => getComputedStyle(k).backgroundColor)"),
+                                 zeichen.evaluate_all("z => z.map((k) => getComputedStyle(k).backgroundColor)"))
+                self.assertTrue(seite.locator(".v-liste").evaluate("l => l.scrollWidth <= l.clientWidth"))
+
+    def test_vorschau_beim_abbestellen_nennt_gericht_menue_und_fehlenden_preis(self):
+        # Review PR #58: Das Gericht ist aus der Übersicht bekannt, das Standardmenü steht nur bei Kindern mit einem Tag damit, ein fehlender Preis nennt Kind und Tag.
+        self.menues_bestellen()
+        seite = self.seite("handy")
+
+        def ohne_preis(route):
+            antwort = route.fetch()
+            daten = antwort.json()
+            daten["kinder"][0]["tage"][1]["preis_cent"] = None
+            daten["ohne_preis"] = 1
+            route.fulfill(response=antwort, json=daten)
+        seite.route("**/api/vorschau", ohne_preis)
+        for schluessel in ("anna|2026-12-07", "anna|2026-12-08", "ben|2026-12-07"):
+            seite.locator(f'[id="w-{schluessel}"]').check()
+        seite.locator("#aktion").click()
+        teil = seite.locator("#wochen-abbestellen")
+        expect(teil.locator(".v-grund")).to_have_text("Anna: Tagesessen Kita · je 3,80 €")
+        expect(teil.locator(".v-hinweise li")).to_have_text(["Ben Mo 7.: Allergikeressen · Seelachs · 4,20 €", "Anna Di 8.: Preis nicht erkennbar"])
+        teil.locator(".block-kopf").click()
+        expect(teil.locator('[data-einzel="anna|2026-12-07"]')).to_contain_text("Nudeln")
+        expect(teil.locator('[data-einzel="ben|2026-12-07"]')).to_contain_text("Seelachs")
+        expect(teil).not_to_contain_text("Gericht nicht bekannt")
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_vorschau_beide_einstiege_feste_aktionen_und_klick_daneben(self):
         self.kinder_anlegen()
@@ -408,12 +495,11 @@ class Oberflaeche(unittest.TestCase):
                 self.offene_waehlen(seite)
                 seite.locator('[data-montag="2026-12-14"]').first.click()
                 seite.locator("#auswahlliste").wait_for()
-                if breite == "handy":
-                    seite.set_viewport_size({"width": 320, "height": 568})
+                seite.set_viewport_size({"width": 320, "height": 420} if breite == "handy" else {"width": 1280, "height": 300})  # so niedrig, dass die Liste scrollt
                 for einstieg in ("#aktion", "#auswahlliste"):
                     seite.locator(einstieg).click()
                     liste = seite.locator("dialog[open] .v-liste")
-                    expect(liste.locator("tr[data-tag]")).to_have_count(10)
+                    expect(liste.locator("[data-tag]")).to_have_count(10)
                     seite.wait_for_function("() => document.getAnimations().length === 0")  # das Fenster steht (am Handy gleitet es von unten herein)
                     self.assertTrue(liste.evaluate("l => l.scrollWidth <= l.clientWidth && l.scrollHeight > l.clientHeight"))
                     knoepfe = seite.locator(".v-aktionen")
@@ -464,9 +550,9 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[id="w-anna|2026-12-14"]').check()
         seite.locator('[id="w-ben|2026-12-07"]').check()
         seite.locator("#aktion").click()
-        seite.locator("#lesen-tabelle .v-abwahl").click()
+        seite.locator("#wochen-lesen .v-abwahl").click()
         expect(seite.locator("#bestaetigen")).to_have_text("1 Essen bestellen (3,80 €)")
-        expect(seite.locator("#lesen-tabelle .v-abwahl")).not_to_be_checked()
+        expect(seite.locator("#wochen-lesen .v-abwahl")).not_to_be_checked()
         seite.locator(".v-abwahl:checked").uncheck()
         expect(seite.locator("#bestaetigen")).to_have_text("Keine Tage gewählt")
         expect(seite.locator("#bestaetigen")).to_be_disabled()
@@ -687,8 +773,9 @@ class Oberflaeche(unittest.TestCase):
                 anna = seite.locator('dialog [data-guthaben-warnung="anna"]')
                 ben = seite.locator('dialog [data-guthaben-warnung="ben"]')
                 expect(anna).to_contain_text("08.12.")
-                expect(anna).to_contain_text("zuletzt abgerufene Guthaben")
-                expect(ben).to_contain_text("kein ausgewähltes Essen")
+                expect(anna).to_contain_text("Guthaben (Stand 0")
+                expect(anna).to_contain_text("voraussichtlich nur bis einschließlich Di., 08.12. MensaMax")
+                expect(ben).to_contain_text("voraussichtlich für kein ausgewähltes Essen. MensaMax")
                 self.assertEqual(self.anbieter.gesendet, [])
                 self.kein_seitwaerts_scrollen(seite)
                 seite.get_by_role("button", name="Abbrechen").click()
@@ -799,7 +886,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator('[data-menue-kopf="anna"]').text_content(), "Tagesessen Kita")
         seite.locator('[id="w-ben|2026-12-07"]').check()
         seite.locator("#aktion").click()
-        self.assertEqual(seite.locator('dialog [data-vorschau-menue="ben"]').text_content(), "Vegetarische Alternative")
+        expect(seite.locator("dialog .v-grund")).to_contain_text("Vegetarische Alternative")
 
     @staticmethod
     def menue_uebernehmen(seite, name):
@@ -875,8 +962,8 @@ class Oberflaeche(unittest.TestCase):
                 self.kein_seitwaerts_scrollen(seite)
                 seite.locator("#aktion").click()
                 seite.locator("#bestaetigen").wait_for()
-                self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
-                self.assertEqual(seite.locator('dialog [data-vorschau-gericht="anna"]').text_content(), "Seelachs")  # das Gericht steht vor dem Senden da
+                expect(seite.locator("dialog .v-hinweise")).to_have_text("Anna Mo 7.: Allergikeressen · Seelachs · 4,20 €")  # das Gericht steht vor dem Senden da
+                expect(seite.locator("dialog .v-grund")).to_have_count(0)  # das Standardmenü wird hier gar nicht bestellt
                 self.assertIn("(4,20", seite.locator("#bestaetigen").text_content())
                 self.assertEqual(self.anbieter.gesendet, [])  # die Vorschau sendet nichts
                 seite.locator("#bestaetigen").click()
@@ -925,7 +1012,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertIn("Seelachs", zelle.text_content())
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
-        self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
+        expect(seite.locator("dialog .v-hinweise")).to_contain_text("Anna Mo 7.: Allergikeressen · Seelachs")
         seite.locator("#bestaetigen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         self.assertEqual(self.anbieter.menue_gesendet[("anna", MONTAG)], "Allergikeressen")
@@ -1160,7 +1247,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_text("4 gewählt").wait_for()
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
-        self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').all_text_contents(), ["Allergikeressen", "Tagesessen Kita"])
+        expect(seite.locator("dialog .v-hinweise li")).to_have_text(["Anna Mo 7.: Allergikeressen · Seelachs · 4,20 €"])  # nur Montag weicht ab
         self.assertIn("(15,60", seite.locator("#bestaetigen").text_content())  # 4,20 € + 3 × 3,80 €
 
     def test_zeitraum_rechnet_schon_gewaehlte_tagesmenues_mit_ihrem_preis(self):
@@ -1514,7 +1601,7 @@ class Oberflaeche(unittest.TestCase):
         fenster = seite.locator("dialog[open]")
         expect(fenster).to_contain_text("bei dieser Aktion unverändert")
         expect(fenster).to_contain_text("Anna Mo., 07.12. · bestellt")
-        expect(fenster.locator('[data-tag="anna|2026-12-08"] .v-aktion')).to_contain_text("Bestellen")
+        expect(fenster.get_by_role("checkbox", name="Anna Di., 08.12. · bestellen")).to_be_checked()
         expect(fenster.locator("#bestaetigen")).to_contain_text("9 Essen bestellen")
 
     def test_fenster_ausserhalb_nennt_nach_einem_abruffehler_keine_alten_aktionen(self):
@@ -1526,11 +1613,11 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#auswahlliste").wait_for()
         seite.locator("#auswahlliste").click()
         fenster = seite.locator("dialog[open]")
-        expect(fenster.locator(".v-aktion").first).to_contain_text("Bestellen")
+        expect(fenster.locator("#wochen-bestellen .v-abwahl").first).to_be_checked()
         seite.route("**/api/uebersicht**", lambda route: route.fulfill(status=500, content_type="application/json", body='{"fehler": "MensaMax nicht erreichbar."}'))  # der Abruf bleibt kaputt, auch beim Schließen
         seite.evaluate("zeilenUnbekannt()")  # der Abruf scheitert: die alten Status gelten nicht mehr, auch nicht im offenen Fenster
         expect(fenster).to_contain_text("Stand unbekannt")
-        expect(fenster.locator("#bestaetigen, .v-aktion")).to_have_count(0)
+        expect(fenster.locator("#bestaetigen, .v-abwahl")).to_have_count(0)
         with seite.expect_response("**/api/uebersicht**"):
             seite.mouse.click(2, 2)
         expect(seite.get_by_role("button", name="Erneut laden")).to_be_visible()  # die Ansicht zeigt den Fehler statt eines alten Stands
@@ -1709,7 +1796,7 @@ class Oberflaeche(unittest.TestCase):
         fenster.get_by_role("heading", name="Abbestellen (1 Tag)", exact=True).wait_for()
         fenster.get_by_role("heading", name="Bestellen (1 Tag)", exact=True).wait_for()
         self.assertLess(fenster.locator("#vorschau-abbestellen").bounding_box()["y"], fenster.locator("#vorschau-bestellen").bounding_box()["y"])  # erst abbestellen
-        self.assertEqual(fenster.locator(".vorschau-tabelle").count(), 2)
+        self.assertEqual(fenster.locator(".v-wochen").count(), 2)
         self.assertEqual(self.anbieter.gesendet, [])  # die Vorschau sendet nichts
         with seite.expect_request(lambda a: a.url.endswith("/api/bestellen/beides")):  # ein Auftrag, die Reihenfolge prüft der Dienst
             fenster.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
@@ -3147,7 +3234,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").wait_for()
         self.assertEqual(seite.locator("dialog[open]").text_content(), ohne_vorschau)  # gleiche Vorschau mit Menü und Preis
-        self.assertEqual(seite.locator('dialog [data-vorschau-menue="anna"]').text_content(), "Allergikeressen")
+        expect(seite.locator("dialog .v-hinweise")).to_contain_text("Anna Mo 7.: Allergikeressen · Seelachs")
         self.assertIn("4,20", ohne_vorschau)
 
     def menues_bestellen(self):
@@ -3329,7 +3416,7 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#aktion")).to_be_enabled()  # ohne die Merkung wäre „Bestellen“ gesperrt
         self.assertIn("1 nach dem Lesen bestellen", seite.locator("#aktion").get_attribute("aria-label"))
         seite.locator("#aktion").click()
-        seite.locator('#lesen-tabelle [data-lesen="anna|2026-12-14"]').wait_for()  # die Vorschau nennt den Tag zum Lesen und Bestellen
+        seite.locator('#wochen-lesen [data-tag="anna|2026-12-14"]').wait_for()  # die Vorschau nennt den Tag zum Lesen und Bestellen
         self.assertEqual(self.anbieter.gesendet, [])
         seite.locator("#bestaetigen").click()  # und nach dem Lesen wird er auch wirklich bestellt, obwohl er außerhalb des geladenen Fensters liegt
         seite.get_by_role("heading", name="Ergebnis").wait_for()
@@ -3362,7 +3449,7 @@ class Oberflaeche(unittest.TestCase):
         self.aktion_waehlen(seite, "beides")
         seite.locator("#aktion").click()
         seite.locator("#vorschau-abbestellen").wait_for()
-        self.assertEqual(seite.locator("#lesen-tabelle").count(), 0)  # der ungelesene Tag steht in keinem Teil
+        self.assertEqual(seite.locator("#wochen-lesen").count(), 0)  # der ungelesene Tag steht in keinem Teil
         self.assertNotIn("14.12.", seite.locator("#fenster").inner_text())
 
     def test_ungelesene_tage_werden_in_einem_durchgang_gelesen_und_bestellt(self):
@@ -3379,7 +3466,7 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#lesen-hinweis")).to_contain_text("Bei dieser Auswahl gilt für alle Tage der Preis, den MensaMax beim Klick zeigt, auch wenn er höher oder unbekannt ist.")
         expect(seite.locator("#vorschau-sicher")).to_have_text("Sicher (1 Tag)")
         expect(seite.locator("#vorschau-lesen")).to_have_text("Lesen und gleich bestellen (2 Tage)")
-        expect(seite.locator("#lesen-tabelle")).to_contain_text("Preis laut MensaMax")
+        expect(seite.locator("#wochen-lesen")).to_contain_text("Preis laut MensaMax")
         expect(seite.locator("#bestaetigen")).to_have_text("1 bestellen + 2 lesen und bestellen")
         self.assertEqual(self.anbieter.gesendet, [])  # die Vorschau sendet nichts
         gelesen = len(self.anbieter.lesen_aufrufe)  # die Vorschau liest nichts
@@ -3493,9 +3580,9 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#fenster")).to_contain_text("Ein anderer MensaMax-Abruf läuft gerade.")
         self.assertEqual(abgelehnt[0]["lesen"], [{"kind": "anna", "datum": "2026-12-14"}])
         self.assertEqual([t["datum"] for t in abgelehnt[0]["tage"]], ["2026-12-07"])
-        expect(seite.locator("#lesen-tabelle .v-abwahl")).to_be_enabled()
+        expect(seite.locator("#wochen-lesen .v-abwahl")).to_be_enabled()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 2)
-        seite.locator("#lesen-tabelle .v-abwahl").uncheck()
+        seite.locator("#wochen-lesen .v-abwahl").uncheck()
         expect(seite.locator("#bestaetigen")).to_have_text("1 Essen bestellen (3,80 €)")
         seite.locator("#bestaetigen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
@@ -3988,6 +4075,28 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         expect(seite.locator("#bestaetigen")).to_contain_text("20 Essen bestellen")
         self.assertFalse(self.anbieter.gesendet)
+
+    def test_zu_grosse_auswahl_nennt_bestelltes_menue_und_bekanntes_gericht(self):
+        # Review PR #58, Runde 2: Das Fenster zum Verkleinern behauptete für jeden Tag das Standardmenü und „Gericht nicht bekannt“.
+        self.menues_bestellen()
+        for aktion, tage, hinweise in (("abbestellen", ("anna|2026-12-07", "ben|2026-12-07"), ["Ben Mo 7.: Allergikeressen · Seelachs"]),
+                                       ("bestellen", ("anna|2026-12-09", "ben|2026-12-08"), ["Anna Mi 9.: Allergikeressen · Seelachs"])):
+            with self.subTest(aktion=aktion):
+                seite = self.seite("pc")
+                seite.route("**/api/vorschau", lambda route: route.fulfill(status=400, content_type="application/json", body='{"fehler": "zu viele", "max_essen": 1}'))
+                if aktion == "bestellen":
+                    seite.locator('[data-menue-wahl="anna|2026-12-09"]').click()
+                    self.menue_uebernehmen(seite, "Allergikeressen")
+                for schluessel in tage:
+                    seite.locator(f'[id="w-{schluessel}"]').check()
+                seite.locator("#aktion").click()
+                teil = seite.locator("#wochen-kuerzen")
+                expect(teil.locator(".v-hinweise li")).to_have_text(hinweise)
+                teil.locator(".block-kopf").click()
+                expect(teil.locator(".einzelheiten")).to_contain_text("Nudeln")
+                expect(teil.locator(".einzelheiten")).to_contain_text("Seelachs")
+                expect(teil).not_to_contain_text("Gericht nicht bekannt")
+        self.assertEqual(self.anbieter.gesendet, [])
 
     def test_mehr_als_200_tage_werden_mit_klarer_meldung_abgelehnt(self):
         self.kinder_anlegen()
