@@ -19,11 +19,16 @@ export function eintraegeAus(v, trotz) {
   }));
 }
 
-/* Tage ohne gelesenen Stand oder ohne Prüfung (Auswahl über der Grenze): nur Kind, Tag und gewähltes Menü. */
+/* Tage ohne Prüfung des Dienstes: noch nicht gelesen, oder die Auswahl ist zu groß. Was die Übersicht zu einem gelesenen Tag weiß (bestelltes Menü, Gericht), steht dabei. */
 export function eintraegeOffen(tage, kinder) {
   const namen = new Map((kinder || []).map((k) => [k.id, k.name]));
-  return tage.map((t) => ({tag: t.kind + "|" + t.datum, kind: t.kind, name: namen.get(t.kind) || t.kind, datum: t.datum, tut: true, preis: null,
-    menue: t.menue || menueDe(t.kind) || "", gericht: "", hinweis: ""}));
+  return tage.map((t) => {
+    const tag = t.kind + "|" + t.datum, stand = tagZu(tag), gelesen = stand && stand.status !== "unbekannt" ? stand : null;
+    const anzeige = gelesen && tagAnzeige(t.kind, gelesen);
+    return {tag, kind: t.kind, name: namen.get(t.kind) || t.kind, datum: t.datum, tut: true, preis: null, hinweis: "",
+      menue: (gelesen?.status === "bestellt" && gelesen.bestellt_menue) || t.menue || menueDe(t.kind) || "",
+      gericht: anzeige && (t.menue || null) === anzeige.menue ? anzeige.gericht : ""};
+  });
 }
 
 function anderesMenue(e) { const standard = menueDe(e.kind); return e.menue && standard && e.menue !== standard ? e.menue : ""; }
