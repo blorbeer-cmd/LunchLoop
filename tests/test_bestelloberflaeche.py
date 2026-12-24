@@ -467,7 +467,7 @@ class NurWochenliste(Bestellansicht):
                 knopf.click()
                 seite.evaluate("scrollTo(0, document.body.scrollHeight)")
                 unten = feld.bounding_box()
-                self.assertLessEqual(unten["y"] + unten["height"], seite.locator(".auswahlleiste").bounding_box()["y"])  # auch bei einer Woche ganz erreichbar
+                self.assertLessEqual(unten["y"] + unten["height"], seite.locator(".navigation").bounding_box()["y"])  # ganz erreichbar, über der Aktionsleiste
                 seite.locator('#zeitraum-wahl input[value="4"]').check()
                 expect(seite.locator("[data-montag]")).to_have_count(4)
                 seite.locator("#eigener-zeitraum").click()
@@ -485,6 +485,73 @@ class NurWochenliste(Bestellansicht):
                 seite.keyboard.press("Tab")
                 expect(feld).to_be_hidden()  # der Fokus liegt nie verdeckt unter dem Feld
                 expect(knopf).to_have_attribute("aria-expanded", "false")
+
+    def test_zeitraum_bleibt_oben_stehen_und_leiste_ist_flach(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        seite.locator("#filter-umschalten").click()
+        seite.locator('#zeitraum-wahl input[value="12"]').check()
+        expect(seite.locator("[data-montag]")).to_have_count(12)
+        punkt = "getComputedStyle(document.querySelector('#filter-umschalten'), '::after').content"
+        self.assertEqual(seite.evaluate(punkt), "none")
+        seite.locator('[data-wochentag="fr"]').uncheck()
+        self.assertEqual(seite.evaluate(punkt), '""')  # etwas ist ausgeblendet
+        seite.locator("#filter-umschalten").click()
+        for breite in (320, 390):
+            with self.subTest(breite=breite):
+                seite.set_viewport_size({"width": breite, "height": 700})
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                seite.evaluate("scrollTo(0, 900)")
+                zeile, kopf = seite.locator("#wochenkarte").bounding_box(), seite.locator(".leiste").bounding_box()
+                self.assertAlmostEqual(zeile["y"], kopf["y"] + kopf["height"] + 4, delta=2)
+                self.assertLessEqual(zeile["height"], 50)
+                self.assertLessEqual(seite.locator("#auswahlzahl").bounding_box()["width"], 1)  # der Zeitraum steht nur noch oben, dem Vorleser sagt ihn die Leiste weiter
+                expect(seite.locator("#auswahlsumme")).to_contain_text("A ")
+                expect(seite.locator(".gesperrt-zahl")).to_be_hidden()
+        self.assertLessEqual(seite.locator(".auswahlleiste").bounding_box()["height"], 52)
+        # Weiterblättern mitten in der Liste: Der neue Zeitraum beginnt oben mit seiner ersten Woche.
+        seite.get_by_role("button", name="12 Wochen weiter").click()
+        erste = seite.locator('[data-montag="2027-02-22"]')
+        expect(erste).to_be_in_viewport()
+        zeile = seite.locator("#wochenkarte").bounding_box()
+        self.assertGreaterEqual(erste.bounding_box()["y"], zeile["y"] + zeile["height"])
+
+    def test_niedriges_fenster_filterfeld_und_aktionsmenue_ganz_erreichbar(self):
+        # Review PR #55: Wischen im Filterfeld bewegte die Seite nicht weiter, und die stehende Zeile verdeckte das Aktionsmenü.
+        self.anbieter.bestellt.add(("anna", MONTAG + rahmen.timedelta(days=7)))
+        self.kinder_anlegen()
+        seite = self.liste()
+        seite.set_viewport_size({"width": 320, "height": 400})
+        seite.locator("#filter-umschalten").click()
+        feld = seite.locator("#filterfeld")
+        kasten = feld.bounding_box()
+        seite.mouse.move(kasten["x"] + 40, kasten["y"] + 40)
+        for _ in range(6):
+            seite.mouse.wheel(0, 200)
+            seite.wait_for_timeout(120)  # ein neuer Zug: Erst nach einer Pause geht das Scrollen vom Feld auf die Seite über
+        tag, leiste = seite.locator('.chip:has([data-wochentag="fr"])').bounding_box(), seite.locator(".navigation").bounding_box()
+        self.assertLessEqual(tag["y"] + tag["height"], leiste["y"])
+        seite.keyboard.press("Escape")
+        seite.set_viewport_size({"width": 320, "height": 340})
+        seite.evaluate("scrollTo(0, 500)")
+        seite.locator("#aktion-menue").click()
+        seite.wait_for_function("() => document.getAnimations().length === 0")
+        zeile, menue = seite.locator("#wochenkarte").bounding_box(), seite.locator("#aktionsmenue").bounding_box()
+        self.assertLess(menue["y"], zeile["y"] + zeile["height"])  # sonst prüft der Test nichts
+        x, y = menue["x"] + 30, max(menue["y"], zeile["y"]) + 6
+        self.assertTrue(seite.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('#aktionsmenue')", [x, y]))
+
+    def test_heute_erscheint_sobald_die_zeitraumzeile_die_woche_verdeckt(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        block, zeile = seite.locator('.wochenblock:has([data-montag="2026-11-30"])'), seite.locator("#wochenkarte")
+        rest = """([b, frei]) => { const z = document.querySelector("#wochenkarte").getBoundingClientRect().bottom; scrollBy(0, b.getBoundingClientRect().bottom - z - frei); }"""
+        seite.evaluate("scrollTo(0, 60)")
+        seite.evaluate(rest, [block.element_handle(), 60])
+        expect(seite.locator("#heute-sprung")).to_be_hidden()
+        seite.evaluate(rest, [block.element_handle(), 20])
+        expect(seite.locator("#heute-sprung")).to_be_visible()
+        expect(zeile).to_be_in_viewport()
 
     def test_liste_geht_mit_der_neuen_woche_mit(self):
         self.kinder_anlegen()
@@ -1033,7 +1100,7 @@ class HandyKompakt(Bestellansicht):
                 self.assertEqual(seite.evaluate(zu_klein, "#filterfeld"), [])  # es liegt über dem übrigen Inhalt
 
     GEKUERZT = """() => [...document.querySelectorAll(".auswahl-text, .auswahl-text *, .gericht-zeile, .gericht-je-kind")]
-        .filter((e) => e.checkVisibility() && !e.closest(".nur-vorleser") && ((e.id !== "auswahlsumme" && e.scrollWidth > e.clientWidth + 1) || e.scrollHeight > e.clientHeight + 4) && getComputedStyle(e).overflow !== "visible")
+        .filter((e) => e.checkVisibility() && !e.closest(".nur-vorleser, .zeitraum") && ((e.id !== "auswahlsumme" && e.scrollWidth > e.clientWidth + 1) || e.scrollHeight > e.clientHeight + 4) && getComputedStyle(e).overflow !== "visible")
         .map((e) => e.id || e.className)"""
 
     def mit_uebersicht(self, aendern):
@@ -1093,7 +1160,7 @@ class HandyKompakt(Bestellansicht):
         const funde = new Set(), lauf = document.createTreeWalker(document.querySelector("#inhalt"), NodeFilter.SHOW_TEXT);
         while (lauf.nextNode()) {
             const e = lauf.currentNode.parentElement;
-            if (!lauf.currentNode.textContent.trim() || !e.checkVisibility({visibilityProperty: true}) || e.closest(".nur-vorlesen, .nur-vorleser, .status-text, .chip-wort, dialog") || getComputedStyle(e).fontSize === "0px") continue;
+            if (!lauf.currentNode.textContent.trim() || !e.checkVisibility({visibilityProperty: true}) || e.closest(".nur-vorlesen, .nur-vorleser, .zeitraum, .status-text, .chip-wort, dialog") || getComputedStyle(e).fontSize === "0px") continue;
             const bereich = document.createRange(); bereich.selectNodeContents(lauf.currentNode);
             const feld = (e.closest(".wochenwahl-mitte, button, label, th, td, .auswahl-text, .karte") || document.body).getBoundingClientRect();
             for (const r of bereich.getClientRects()) if (r.width && (r.left < feld.left - 1 || r.right > feld.right + 1 || r.top < feld.top - 3 || r.bottom > feld.bottom + 3 || r.right > innerWidth)) funde.add(lauf.currentNode.textContent.trim());
