@@ -13,7 +13,8 @@ from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
 
-from lunchloop import abruf, geheim, mensamax, server, speicher
+from lunchloop import geheim, server, speicher
+from lunchloop.bestellkern import abruf, mensamax
 from lunchloop.dienst import Dienst
 
 from .kern.hilfen import JETZT, browser_starten, expect, sync_playwright

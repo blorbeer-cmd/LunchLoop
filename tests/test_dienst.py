@@ -10,10 +10,11 @@ from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
 
-from lunchloop import abruf, automatik as automatik_modul, buchen as buchen_modul, einstellungen, geheim, mensamax
+from lunchloop import einstellungen, geheim
+from lunchloop.bestellkern import abruf, automatik as automatik_modul, buchungen as buchen_modul, mensamax
 from lunchloop.bestellkern import steuerung
 from lunchloop.dienst import Dienst
-from lunchloop.konto import MensaMaxKonto
+from lunchloop.bestellkern.konto import MensaMaxKonto
 
 from .kern.hilfen import JETZT
 from .kern.test_buchen import Anbieter, MONTAG, DIENSTAG

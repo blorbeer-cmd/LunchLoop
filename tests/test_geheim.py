@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from lunchloop import geheim
-from lunchloop.konto import KontoFehler, MensaMaxKonto, pruefen
+from lunchloop.bestellkern.konto import KontoFehler, MensaMaxKonto, pruefen
 
 
 class Ablage(unittest.TestCase):

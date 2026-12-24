@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Zahl der Wochen in der Zeile mit dem Zeitraum
+# Aktueller Auftrag: Doppeltes nach dem gemeinsamen Kern entfernen (Arbeitspaket 6)
+
+**24.12.2026** · Letztes der sechs Arbeitspakete aus dem [gemeinsamen Bestellprozess](docs/gemeinsamer-bestellprozess.md), nachdem der Nutzer das Entfernen der
+alten Essen-Ansicht in homebase freigegeben hat. Die Weiterleitungen auf den alten Pfaden (`lunchloop/mensamax.py`, `buchen.py` …) und der Vergleich mit homebase
+`main` samt GitHub-Ablauf entfallen; App und Tests nutzen den Kern direkt. Kern und Verhalten bleiben unverändert (1.10.1). Kein Merge durch Claude.
+
+## Früherer Auftrag: Zahl der Wochen in der Zeile mit dem Zeitraum, erledigt (PR #56)
 
 **24.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Größen passen. In der Zeile mit dem Zeitraum soll klein stehen, wie viele Wochen gerade
 gezeigt werden (Kern 1.10.1). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.

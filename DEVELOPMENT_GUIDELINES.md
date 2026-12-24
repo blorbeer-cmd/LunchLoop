@@ -11,7 +11,7 @@ Code im selben Arbeitspaket in Einklang bringen oder die Abweichung melden.
    nur, wenn Mensahaus ihn beim erneuten Lesen zeigt, je Kind und Tag.
 3. **Einfache Bedienung:** Installieren, MensaMax-Daten eingeben, bestellen, ohne Erklärung.
 4. **Schlanke Wartbarkeit:** LunchLoop wird nebenher von einer Person betreut. Wenig Abhängigkeiten,
-   wenig eigener Code neben dem Kern aus homebase.
+   wenig eigener Code neben dem Bestellkern.
 
 Bei Zielkonflikten gewinnt die weiter oben stehende Priorität.
 
@@ -26,7 +26,7 @@ Bei Zielkonflikten gewinnt die weiter oben stehende Priorität.
 | Oberfläche | modern, deutlich über dem Windows-Prototyp von homebase | HTML, CSS, JavaScript ohne Framework nach dem Design von homebase, geöffnet per `msedge --app` | – |
 | Handy | im heimischen WLAN, ohne HTTPS (Entscheidung des Nutzers vom 08.12.2026), Kopplung per QR-Code | – | unterwegs |
 | Auslieferung | – | Installer (Inno Setup) ohne Admin-Rechte mit eingebautem Python; Updates als GitHub-Release dieses Repos | Code-Signatur |
-| MensaMax-Kern | aus homebase kopiert, nah an homebase halten (Nutzer, 08.12.2026) | Herkunftsvermerk je Datei, CI-Vergleich mit homebase `main` | gemeinsames Paket |
+| MensaMax-Kern | gemeinsamer Bestellkern `lunchloop/bestellkern/`, hier gepflegt; homebase übernimmt freigegebene Versionen (Nutzer, 20.12.2026) | – | – |
 
 Neue Plattformen, Frameworks oder größere Abhängigkeiten nur mit Nutzen, Folgenabschätzung und
 Zustimmung des Nutzers.
@@ -68,6 +68,5 @@ Zustimmung des Nutzers.
 ## 6. Zusätzliche Definition of Done
 
 - Nichts, was echte Familien betrifft, ohne Hinweis in den Release-Notizen.
-- Änderungen am MensaMax-Kern nennen im PR den Stand von homebase, mit dem verglichen wurde. Der Ablauf „Vergleich mit homebase“
-  (`scripts/homebase_vergleich.py`) meldet, wenn sich eine übernommene Datei (Herkunftsvermerk) oder ein von homebase übernommenes Gegenstück (Gegenstück-Vermerk) in homebase seit dem Vermerk geändert hat.
-  Nach dem Abgleich den Vermerk mit `python3 scripts/homebase_vergleich.py --uebernommen <Datei>` auf den neuen Stand setzen.
+- Der Bestellkern (`lunchloop/bestellkern/`, `lunchloop/static/bestellung/`, `tests/kern/`) wird nur hier geändert, mit neuer `VERSION` und Eintrag in
+  `AENDERUNGEN.md`. homebase übernimmt ihn byte-gleich aus dem Tag `kern-vX.Y.Z` und prüft die Gleichheit in seiner CI.

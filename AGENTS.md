@@ -4,7 +4,7 @@ Verbindlicher Einstiegspunkt für Coding-Agents (Claude Code, Codex und andere) 
 LunchLoop. LunchLoop ist eine kostenlose Windows-App, mit der Eltern das Kita-Essen bei Mensahaus
 (MensaMax) für mehrere Kinder und lange Zeiträume bestellen, auf Wunsch automatisch einmal je Woche.
 Jede Familie betreibt sie selbst auf dem eigenen PC. Der MensaMax-Kern stammt aus homebase, der
-App des Home-Labs für den Familienalltag; beide sollen nicht weit auseinanderlaufen.
+App des Home-Labs für den Familienalltag. Gepflegt wird er hier; homebase übernimmt ihn unverändert.
 
 ## Pflichtlektüre
 
@@ -34,16 +34,14 @@ bei jedem PR aus.
   `vorschau.py` (Vorschau, Fristtexte, Plan-Haken), `ablauf.py` (Prüfung bestätigter Bestellungen), `automatik.py` (Regeln der
   Wochenbestellung), `abruf.py` (Lesen und Speichern), `seitencheck.py`, `bestandsvergleich.py`, `regeln.py`, `konto.py`, `kinderzeichen.py` (Farbe und Foto), `sim.py`
   (Simulator), `steuerung.py` (Steuerung der Aufträge, von `Dienst` und homebase geerbt, Paket 3); Verträge zur App in `app.py` (Texte), `anbieter.py` (Mensahaus, Menüs) und `schnittstellen.py` (Speicher,
-  Anmeldespeicher). Der Kern importiert nichts aus der App. Die alten Pfade (`lunchloop/mensamax.py`, `buchen.py`, `ansicht.py`,
-  `mensamax_sim.py` …) sind Weiterleitungen auf dieselben Module und entfallen in Paket 6.
+  Anmeldespeicher). Der Kern importiert nichts aus der App.
 - `lunchloop/`: App: `geheim.py` (Windows-Anmeldespeicher), `speicher.py` (SQLite), `einstellungen.py` (Anbieter und Menü).
-  Jede aus homebase übernommene Datei hat einen Herkunftsvermerk (homebase-Commit) und nennt ihre Anpassungen im Kopf; `seitencheck.py` und
-  `bestandsvergleich.py` tragen einen Gegenstück-Vermerk (homebase hat sie übernommen).
+  Vermerke „Herkunft“ und „Gegenstück“ im Kopf einer Datei nennen nur noch ihren Ursprung; geändert wird der Kern nur hier, homebase übernimmt ihn.
 - `tests/`: Tests gegen Simulator und erfundene lokale Seiten (Browsertests mit Microsoft Edge); `tests/kern/`: gemeinsame Tests des
   Bestellkerns, alle Dateien außer `tests/kern/app.py` (Anbindung an die App) gleich in homebase
 - `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`)
-- `scripts/`: Prüfbefehl, `homebase_vergleich.py` (Vergleich der übernommenen Dateien mit homebase `main`), `kern_tag.sh` (Tag für die Kernversion)
-- `.github/`: CI (`qa.yml`, `homebase-vergleich.yml`), PR-Vorlage; `kern-tag.yml` setzt nach dem Merge einer neuen `lunchloop/bestellkern/VERSION` den Tag
+- `scripts/`: Prüfbefehl, `kern_tag.sh` (Tag für die Kernversion)
+- `.github/`: CI (`qa.yml`), PR-Vorlage; `kern-tag.yml` setzt nach dem Merge einer neuen `lunchloop/bestellkern/VERSION` den Tag
   `kern-vX.Y.Z` von selbst (Entscheidung des Nutzers vom 22.12.2026). **Achtung:** Der Merge gibt diesen Stand damit für homebase frei.
 - `lunchloop/fenster.py`, `benachrichtigung.py`, `aufgabe.py`, `update.py` (Edge-App-Fenster, Windows-Benachrichtigung, Aufgabenplanung, Update-Hinweis), `installer/lunchloop.iss`, `scripts/windows_bauen.py`, `.github/workflows/windows-paket.yml` (Etappe 5)
 - `lunchloop/dienst.py` (Abruf, Vorschau, Bestellen, Automatik-Lauf), `lunchloop/server.py` (lokale API auf 127.0.0.1 mit Token), `lunchloop/static/` (Oberfläche; Rahmen der App in `app.js` und `app.css`, gemeinsame Bestelloberfläche in `bestellung/`, siehe unten), `lunchloop/__main__.py` (Start: `python -m lunchloop`) und `DESIGN.md`: Etappe 4; Installer ab Etappe 5 (`KONZEPT.md`, Abschnitt 8)
@@ -89,7 +87,7 @@ Antworten auf Deutsch. Priorität P0 (kritisch) bis P3 (gering).
   - Zugriff auf die Oberfläche aus dem WLAN ohne gekoppeltes Gerät.
 - **P2 – melden:** fehlende Tests für geänderte Regeln (Fristen, Status, Automatik, Zeitzone
   Europe/Berlin), Verstöße gegen den Design-Mindeststandard, Widersprüche zwischen `KONZEPT.md`,
-  Doku und Code, unbemerkte Abweichung des MensaMax-Kerns von homebase.
+  Doku und Code, Änderungen am Bestellkern ohne neue `VERSION` und Eintrag in `AENDERUNGEN.md`.
 - **Nur für das Codex-Review auf GitHub (`@codex review`):** Es meldet nur P0 und P1. Die
   P2-Punkte dort deshalb als P1 melden und im Text mit „(P2)“ kennzeichnen. Alle anderen Reviews
   behalten die Einstufung oben.
