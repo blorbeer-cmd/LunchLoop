@@ -9,9 +9,8 @@ from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
 
-from lunchloop import abruf
 from lunchloop import dienst as dienst_modul
-from lunchloop.bestellkern import ablauf, buchungen, seitencheck
+from lunchloop.bestellkern import ablauf, abruf, buchungen, seitencheck
 
 from .test_dienst import JETZT, DienstBasis
 from .kern.test_buchen import MONTAG, DIENSTAG
@@ -1131,7 +1130,7 @@ class Beides(DienstBasis):
 
 
 def automatik_pause(dienst):
-    from lunchloop import automatik
+    from lunchloop.bestellkern import automatik
     return automatik.pause_grund(dienst.speicher)
 
 

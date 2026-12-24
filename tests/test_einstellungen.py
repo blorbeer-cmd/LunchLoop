@@ -2,7 +2,8 @@
 
 import unittest
 
-from lunchloop import einstellungen, mensamax
+from lunchloop import einstellungen
+from lunchloop.bestellkern import mensamax
 from lunchloop.einstellungen import Anbieter, EinstellungFehler
 
 
