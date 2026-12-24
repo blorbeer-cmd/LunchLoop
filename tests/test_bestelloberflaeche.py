@@ -288,7 +288,49 @@ class NurWochenliste(Bestellansicht):
                                                                     if r.request.method == "POST" else r.fallback()))
         seite.locator("#abrufen").click()
         expect(seite.locator("#abrufstand")).to_have_text("Gerade nicht.")
+        expect(seite.locator("#stand-kurz")).to_be_hidden()  # am Handy steht die Ablehnung ausgeschrieben da
+        self.assertGreater(seite.locator("#abrufstand").bounding_box()["height"], 10)
         self.assertEqual(gesendet, [{"datum": "2026-11-30", "wochen": 4}])
+
+    def test_kopfzeile_am_handy_zeigt_den_stand_kurz_und_fehler_ganz(self):
+        self.kinder_anlegen()
+        ganz = "MensaMax um 06:56 Uhr abgerufen für 4 Wochen ab 30.11.2026 (Kinder: 2)."
+        fertig = {"zustand": "fertig", "text": ganz, "beendet": "2026-12-02T06:56:10+01:00"}
+        for breite, groesse in (("handy", None), ("handy", (320, 700)), ("pc", None)):
+            with self.subTest(breite=breite, groesse=groesse):
+                seite = self.liste(breite)
+                if groesse:
+                    seite.set_viewport_size({"width": groesse[0], "height": groesse[1]})
+                kurz, stand, kopf = seite.locator("#stand-kurz"), seite.locator("#abrufstand"), seite.locator(".seitenkopf")
+                heute = seite.evaluate("zustand.status.jetzt.slice(0, 10)")
+                hoehe = lambda ort: ort.bounding_box()["height"]  # noqa: E731
+                zeigen = lambda abruf: seite.evaluate("(a) => { zustand.status.abruf = a; abrufstandZeigen(a); }", abruf)  # noqa: E731
+                zeigen({**fertig, "beendet": f"{heute}T06:56:10+01:00"})
+                expect(stand).to_have_text(ganz)
+                if breite == "pc":
+                    expect(kurz).to_be_hidden()
+                    self.assertGreater(hoehe(stand), 10)
+                    continue
+                expect(kurz).to_have_text("Stand 06:56")
+                self.assertLessEqual(hoehe(kopf), 48)  # eine Zeile
+                self.assertLessEqual(hoehe(stand), 1)
+                self.assertGreaterEqual(hoehe(kurz), 44)
+                kurz.click()
+                expect(kurz).to_have_attribute("aria-expanded", "true")
+                self.assertGreater(hoehe(stand), 10)
+                self.assertGreaterEqual(stand.bounding_box()["y"], kurz.bounding_box()["y"] + 44)
+                kurz.click()
+                self.assertLessEqual(hoehe(stand), 1)
+                zeigen({**fertig, "beendet": "2026-11-20T23:30:00+00:00"})  # in Berlin schon der 21.
+                expect(kurz).to_have_text("Stand 21.11., 00:30")
+                zeigen({"zustand": "laeuft"})
+                expect(kurz).to_have_text("Wird gelesen …")
+                for abruf in ({"zustand": "fehler", "text": "Abruf um 07:10 Uhr mit Problemen (Stand unbekannt).", "beendet": fertig["beendet"]},
+                              {"zustand": "abgebrochen", "text": "Abruf abgebrochen.", "beendet": fertig["beendet"]}, {"zustand": "leer"}, {"zustand": "fertig", "text": ganz}):
+                    zeigen(abruf)
+                    expect(kurz).to_be_hidden()
+                    self.assertGreater(hoehe(stand), 10)  # ohne Antippen lesbar
+                self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_kalender_springt_zu_einer_woche_und_heute_zurueck(self):
         self.kinder_anlegen()

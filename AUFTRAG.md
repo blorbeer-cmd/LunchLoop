@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Zeitraum in der Wochenliste wählen
+# Aktueller Auftrag: Kurzer Abrufstand in der Kopfzeile am Handy
+
+**24.12.2026** · In homebase bekommen alle Bereiche am Handy dieselbe flache Kopfzeile (Rückmeldung und Freigabe des Entwurfs durch den Nutzer). In der gemeinsamen
+Bestelloberfläche steht deshalb neben „Essen“ nur noch „Stand 06:56“, Antippen zeigt den ganzen Text, Fehler stehen immer ausgeschrieben da (Kern 1.9.0). Das gilt
+auch für LunchLoop am Handy. homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Zeitraum in der Wochenliste wählen, erledigt (PR #53)
 
 **23.12.2026** · Rückmeldung des Nutzers zur Wochenliste in homebase: Mehrere Wochen lassen sich nur einzeln wählen, und „Heute“ fehlt. Entscheidung: Bedienung
 wie vorher mit Kalender, Wochenzahl, Pfeilen, „Heute“ und Filtern, nur ohne Detailtafel (Kern 1.8.0). Ohne Haken gelten wieder alle offenen Tage des
