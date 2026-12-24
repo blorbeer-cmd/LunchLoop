@@ -673,7 +673,6 @@ class Wischen(Bestellansicht):
         expect(seite.locator("#auswahlzahl")).to_have_text("1 gewählt")
         wischen('[data-quadrat="ben|2026-12-08"]', -150)  # beginnt auf einem wählbaren Tag: wählt ihn nicht
         expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
-        self.assertIn("animate", seite.evaluate("document.querySelector('.wochenliste').getAnimations().length ? 'animate' : ''"))  # der neue Inhalt kommt herein
         self.assertLessEqual(seite.evaluate("Math.max(...document.getAnimations().map((a) => a.effect.getTiming().duration))"), 500)  # DESIGN.md, Bewegungen
         self.ruhe(seite)
         self.assertEqual(self.lage(seite), ["", "", 0])
@@ -727,14 +726,13 @@ class Wischen(Bestellansicht):
                 seite = self.liste()
                 erste = seite.locator("[data-montag]").first
                 start = erste.get_attribute("data-montag")
-                seite.evaluate("() => { window.geladen = 0; const alt = fetch; window.fetch = (...a) => { if (String(a[0]).includes('uebersicht')) window.geladen += 1; return alt(...a); }; }")
                 seite.evaluate("() => { window.gezogen = false; new MutationObserver(() => { window.gezogen = true; }).observe(document.querySelector('.wochenliste'), {attributeFilter: ['style']}); }")
                 self.punkte(seite, *schritte)
                 self.ruhe(seite)
                 self.assertTrue(seite.evaluate("window.gezogen"))  # die Geste hat wirklich als Wischen begonnen
                 self.assertEqual(self.lage(seite), ["", "", 0])
-                self.assertEqual(seite.evaluate("window.geladen"), 0)
                 expect(erste).to_have_attribute("data-montag", start)
+                self.assertFalse(seite.evaluate("async () => (await import('/bestellung/index.js')).zustand.laedt"))
 
     def test_vergroesserte_seite_verschiebt_der_finger_statt_zu_blaettern(self):
         # Review PR #59: Bei 200 % war die rechte Hälfte der Liste mit einem Finger nicht mehr erreichbar.
@@ -755,19 +753,86 @@ class Wischen(Bestellansicht):
         self.punkte(seite, *zug)  # wieder in normaler Größe: blättert
         expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
 
-    def test_langsames_laden_zeigt_den_bisherigen_inhalt_wieder(self):
+    def angehalten(self, seite, wartend):
+        """Wartet, bis genau eine Anfrage an die Übersicht angehalten ist."""
+        bis = time.monotonic() + 8
+        while not wartend and time.monotonic() < bis:
+            seite.wait_for_timeout(16)
+        self.assertEqual(len(wartend), 1)
+
+    NACHBAR = """() => { const n = document.querySelector('.nachbar'), f = document.querySelector('.wochenliste'); if (!n) return null;
+      return {abstand: Math.round(n.getBoundingClientRect().left - f.getBoundingClientRect().right), text: n.innerText, quadrate: n.querySelectorAll('.sq').length, inert: n.inert}; }"""
+
+    def test_nachbar_kommt_beim_ziehen_mit_herein_und_stoert_den_abgleich_nicht(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        wochen = seite.locator("[data-montag]").count()
+        wischen(".wochenliste", -150, loslassen=False)
+        seite.wait_for_function("() => document.querySelector('.wochenliste').style.translate === '-150px'")
+        nachbar = seite.evaluate(self.NACHBAR)
+        self.assertEqual((nachbar["abstand"], nachbar["inert"]), (16, True))
+        self.assertIn("KW 53", nachbar["text"])  # der nächste Zeitraum steht schon da, ohne dass etwas geladen wird
+        # Er ist nur ein Bild: Kennungen gibt es weiter nur einmal, und der Abgleich sieht keine Abweichung.
+        self.assertEqual(seite.locator("[data-montag]").count(), wochen)
+        self.assertEqual(seite.evaluate("(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id); return ids.length - new Set(ids).size; })()"), 0)
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))
+        self.assertEqual(seite.evaluate("async () => (await import('/bestellung/index.js')).zustand.von"), start)
+        # Baut ein Abgleich die Ansicht unter dem Finger neu auf, hängt der Nachbar gleich wieder daneben.
+        seite.evaluate("neuLaden()")
+        self.loslassen("touchCancel")
+        self.ruhe(seite)
+        expect(seite.locator(".nachbar")).to_have_count(0)
+        expect(erste).to_have_attribute("data-montag", start)
+
+    def test_gescrollte_liste_steht_nach_dem_blaettern_an_der_stelle_des_nachbarn(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        seite.evaluate("scrollTo(0, 420)")
+        wischen(".wochenblock:nth-child(3)", -150, loslassen=False)
+        seite.wait_for_function("() => document.querySelector('.wochenliste').style.translate === '-150px'")
+        oben = seite.evaluate("document.querySelector('.nachbar .wochenblock').getBoundingClientRect().top")
+        self.loslassen()
+        expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
+        self.ruhe(seite)
+        self.assertAlmostEqual(seite.evaluate("document.querySelector('.wochenliste .wochenblock').getBoundingClientRect().top"), oben, delta=1)
+
+    def test_nachbar_ausserhalb_des_geladenen_fensters_zeigt_erst_nach_der_antwort_einen_stand(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        wischen, wartend, erste = self.finger(seite), [], seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        seite.route("**/api/uebersicht*", lambda route: wartend.append(route))
+        wischen(".wochenliste", 150, loslassen=False)
+        expect(seite.locator(".nachbar")).to_have_text("02.11. bis 27.11. wird geladen …")
+        self.angehalten(seite, wartend)
+        self.assertEqual(seite.evaluate(self.NACHBAR)["quadrate"], 0)
+        wartend.pop().continue_()
+        expect(seite.locator(".nachbar .wochenblock")).to_have_count(4)
+        self.loslassen()
+        self.angehalten(seite, wartend)
+        wartend.pop().continue_()
+        expect(erste).to_have_attribute("data-montag", tage_spaeter(start, -28))
+        expect(seite.locator(".nachbar")).to_have_count(0)
+
+    def test_langsames_laden_laesst_den_nachbarn_stehen(self):
         self.kinder_anlegen()
         seite = self.liste()
         wischen, wartend, erste = self.finger(seite), [], seite.locator("[data-montag]").first
         start = erste.get_attribute("data-montag")
         seite.route("**/api/uebersicht*", lambda route: wartend.append(route))
         wischen(".wochenliste", -150)
-        seite.wait_for_function("() => { const f = document.querySelector('.wochenliste'); return !f.getAnimations().length && document.querySelector('#aktion').disabled; }")
-        self.assertEqual(seite.locator(".wochenliste").evaluate("(f) => getComputedStyle(f).opacity"), "1")
-        wischen(".wochenliste", -150)  # solange geladen wird, blättert nichts doppelt
+        self.angehalten(seite, wartend)
+        seite.wait_for_function("() => document.querySelector('#aktion').disabled && !document.querySelector('.nachbar').getAnimations().length")
+        self.assertEqual(seite.evaluate("Math.round(document.querySelector('.nachbar').getBoundingClientRect().left)"), 16)  # eingerastet, wo gleich die Liste steht
+        wischen(".wochenwahl-mitte", -150)  # solange geladen wird, blättert nichts doppelt
         self.assertEqual(len(wartend), 1)
         wartend.pop().continue_()
         expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
+        expect(seite.locator(".nachbar")).to_have_count(0)
 
     def test_ladefehler_nennt_den_grund_und_nichts_bleibt_verschoben(self):
         self.kinder_anlegen()
@@ -775,6 +840,7 @@ class Wischen(Bestellansicht):
         seite.route("**/api/uebersicht*", lambda route: route.abort())
         self.finger(seite)(".wochenliste", -150)
         expect(seite.get_by_role("button", name="Erneut laden")).to_be_visible()
+        expect(seite.locator(".nachbar")).to_have_count(0)
 
     def test_bewegung_reduzieren_blendet_nur_ueber(self):
         self.kinder_anlegen()
@@ -800,7 +866,11 @@ class WischenTafel(Bestellansicht):
         tag = seite.locator("[data-zeile]").first
         start = tag.get_attribute("data-zeile")
         seite.evaluate("scrollTo(0, 0)")
-        Wischen.finger(self, seite)(".tafel-rahmen", -150)
+        seite.locator('input[id^="w-"]').first.check()
+        Wischen.finger(self, seite)(".tafel-rahmen", -150, loslassen=False)
+        expect(seite.locator(".nachbar .tafel-rahmen")).to_have_count(1)
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))
+        self.loslassen()
         expect(tag).to_have_attribute("data-zeile", start.split("|")[0] + "|" + tage_spaeter(start.split("|")[1], 7))
         Wischen.ruhe(self, seite)
         self.assertEqual(Wischen.lage(self, seite, ".tafel-rahmen"), ["", "", 0])
