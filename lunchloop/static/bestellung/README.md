@@ -37,7 +37,8 @@ Beim Start ruft sie einmal `einrichten({...})` auf. Fehlt eine Angabe oder ist e
 
 Reihenfolge beim Start: `einrichten()`, dann den Status laden und mit `statusUebernehmen(daten)` übergeben, dann `ansicht(ziel)`. Die Ansicht braucht
 aus dem Status das heutige Datum (`jetzt`, ISO-Zeit in Europe/Berlin). Fehlt es, ruft sie selbst `statusLaden()` auf; gelingt auch das nicht, zeigt sie
-eine Meldung mit „Erneut laden“ statt der Tafel.
+eine Meldung mit „Erneut laden“ statt der Tafel. Aus `abruf` nutzt die Kopfzeile am Handy `zustand` und `beendet` (ISO-Zeit) für den kurzen Stand; ohne
+`beendet` steht dort der ganze Text.
 
 Nach jeder Statusabfrage ruft die App `statusUebernehmen(daten)` auf (ohne gültige Antwort mit `null`). In regelmäßigen Abständen und nach dem Schließen
 von `#fenster` folgt `ansichtAbgleichen(ok)`, solange die Bestellansicht sichtbar ist. Eine eigene Sperre braucht die App dafür nicht: Unter einem offenen

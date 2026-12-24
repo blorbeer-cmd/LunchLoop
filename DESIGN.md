@@ -35,6 +35,8 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
 - **Essen** (von oben nach unten):
   - **Kopf:** „Essen“, Abrufstand und „MensaMax abrufen“ als Symbolknopf mit Tooltip (liest nur den angezeigten Zeitraum, bei einer Woche also eine Woche). Zu erledigen steht nur, was eine Entscheidung braucht:
     Tage mit „Stand unbekannt“ („Jetzt nachsehen“) und ein Guthaben, das für die Auswahl nicht reicht. Ohne gültigen Stand ist die Zeile ausgeblendet.
+    Am Handy (bis 759 px) ist der Kopf eine flache Zeile: „Essen“, „Stand 06:56“ (bei einem Abruf von einem anderen Tag mit Datum, während des Abrufs „Wird gelesen …“) und der
+    Abrufknopf. Antippen zeigt den ganzen Abrufstand darunter; Fehler, Ablehnung, Abbruch und ein nur teilweise gelesener Zeitraum stehen dort immer ausgeschrieben.
   - **Eine Ansicht für Woche und Zeitraum** (ein Rahmen, von oben nach unten):
     1. *Blättern und Kinder:* Pfeile (Tooltip „Eine Woche zurück/weiter“, bei mehreren Wochen „4 Wochen zurück/weiter“) springen um die Länge des
        Zeitraums; die Mitte nennt „Diese Woche · KW 50 · 07.12. bis 11.12.“ bzw. „KW 49–52“ mit Datum; „Heute“ springt zur heutigen Woche und
