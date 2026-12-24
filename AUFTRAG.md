@@ -1,4 +1,9 @@
-# Aktueller Auftrag: Flachere Bedienung am Handy
+# Aktueller Auftrag: Zahl der Wochen in der Zeile mit dem Zeitraum
+
+**24.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Größen passen. In der Zeile mit dem Zeitraum soll klein stehen, wie viele Wochen gerade
+gezeigt werden (Kern 1.10.1). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Flachere Bedienung am Handy, erledigt (PR #55)
 
 **24.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Aktionsleiste ist zu groß, der Zeitraum soll dort weg und oben stehen bleiben, „noch nicht
 bestellbar“ entfällt, und alle Knöpfe werden kleiner (Entwurf „Stufe 2“, Zahlen je Kind bleiben). Hier der gemeinsame Teil (Kern 1.10.0), homebase übernimmt
