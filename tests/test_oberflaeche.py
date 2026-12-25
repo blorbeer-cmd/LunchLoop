@@ -1586,6 +1586,21 @@ class Oberflaeche(unittest.TestCase):
                 self.assertEqual(seite.evaluate("zustand.auswahl.size"), 5)
                 self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_haekchen_der_leiste_steht_nur_neben_einer_gueltigen_auswahl(self):
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                stand, haken = seite.locator(".auswahl-stand"), seite.locator(".auswahl-stand .symbol")
+                expect(haken).to_be_hidden()  # ohne Auswahl
+                for kind in ("anna", "ben"):
+                    seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
+                expect(haken).to_be_visible()
+                seite.route("**/api/status", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
+                seite.evaluate("statusLaden().then((ok) => ok || zeilenUnbekannt())")
+                expect(stand).to_have_text("Stand unbekannt")
+                expect(haken).to_be_hidden()  # nie ein Haken neben einem ungültigen Stand
+
     def test_vorschau_nennt_nach_einem_abruffehler_keine_alten_aktionen(self):
         self.kinder_anlegen()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG + timedelta(days=7 * i) for i in range(1, 4)])
