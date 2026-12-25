@@ -270,8 +270,7 @@ class NurWochenliste(Bestellansicht):
         self.kinder_anlegen()
         seite = self.liste()
         seite.locator('button.wochenwahl[data-kind="ben"][data-woche="2026-12-07"]').click()
-        expect(seite.locator("#auswahlzahl")).to_have_text("5 gewählt")
-        expect(seite.locator("#auswahlliste")).to_have_count(0)
+        expect(seite.locator("#auswahlzahl")).to_have_text("5")
         seite.locator('[data-quadrat="ben|2026-12-08"]').click()
         seite.locator("#filter-umschalten").click()
         seite.locator('[data-wochentag="mo"]').uncheck()
@@ -280,7 +279,7 @@ class NurWochenliste(Bestellansicht):
         expect(montag).to_have_attribute("aria-pressed", "true")
         seite.locator('#zeitraum-wahl input[value="1"]').check()
         expect(seite.locator("[data-montag]")).to_have_count(1)
-        expect(seite.locator("#auswahlliste")).to_contain_text("4 außerhalb")  # die Auswahl bleibt und wird genannt
+        expect(seite.locator("#auswahlzahl")).to_have_text("4 (4)")  # die Auswahl bleibt und wird genannt
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").click()
         expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
@@ -675,7 +674,7 @@ class Wischen(Bestellansicht):
         wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
         start = erste.get_attribute("data-montag")
         seite.locator('[data-quadrat="anna|2026-12-07"]').click()
-        expect(seite.locator("#auswahlzahl")).to_have_text("1 gewählt")
+        expect(seite.locator("#auswahlzahl")).to_have_text("1")
         wischen('[data-quadrat="ben|2026-12-08"]', -150)  # beginnt auf einem wählbaren Tag: wählt ihn nicht
         expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
         self.assertLessEqual(seite.evaluate("Math.max(...document.getAnimations().map((a) => a.effect.getTiming().duration))"), 500)  # DESIGN.md, Bewegungen
@@ -685,7 +684,7 @@ class Wischen(Bestellansicht):
         wischen(".wochenwahl-mitte", 150)
         expect(erste).to_have_attribute("data-montag", start)
         self.ruhe(seite)
-        expect(seite.locator("#auswahlzahl")).to_have_text("1 gewählt")
+        expect(seite.locator("#auswahlzahl")).to_have_text("1")
         expect(seite.locator('[data-quadrat="anna|2026-12-07"]')).to_have_attribute("aria-pressed", "true")
         wischen(".wochenliste", 150)  # auch vor die aktuelle Woche, wie der Pfeil
         expect(erste).to_have_attribute("data-montag", tage_spaeter(start, -28))
@@ -1448,7 +1447,6 @@ class HandyKompakt(Bestellansicht):
                 seite = self.schmal(breite)
                 seite.locator('[id="w-anna|2026-12-07"]').check()
                 self.zur_woche(seite, "2026-12-14")
-                seite.locator("#auswahlliste").wait_for()
                 self.assertGreater(seite.locator("#inhalt .gruppenkasten").count(), 5)
                 self.assertGreater(seite.locator(".menue-chip").count(), 5)
                 self.assertIn("Menü", seite.locator(".menue-name").first.evaluate("(e) => getComputedStyle(e, '::before').content"))  # das Kürzel ist erklärt

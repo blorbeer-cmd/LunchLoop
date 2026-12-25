@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Karussell beim Wischen
+# Aktueller Auftrag: Vorschau ohne „außerhalb“, kürzere Leiste
+
+**25.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Vorschau soll nicht unterscheiden, ob gewählte Tage gerade zu sehen sind, und der Hinweis
+„außerhalb“ in der Auswahlleiste ist missverständlich. Die Unterscheidung in der Vorschau entfällt; in der Leiste steht „✓ 10 (3)“, die Zahlen je Kind
+bleiben (Kern 1.14.0). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Karussell beim Wischen, erledigt (PR #60)
 
 **25.12.2026** · Entscheidung des Nutzers unter drei Animationen: Beim Wischen in der Essen-Übersicht dreht sich der nächste Zeitraum wie auf einem Würfel
 schon beim Ziehen mit herein (Kern 1.13.0, baut auf PR #59 auf). homebase übernimmt den Kern danach und bekommt dieselbe Animation in Tag, Woche und
