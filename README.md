@@ -7,7 +7,8 @@ Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 > (Installer, Aufgabenplanung, Benachrichtigung) sind gebaut und gegen einen Simulator getestet; der Test mit
 > echten Konten und auf echten PCs läuft noch. Was geplant ist, steht in [`KONZEPT.md`](KONZEPT.md).
 
-**Neu in der nächsten Version** – Über „außerhalb“ und den Bestellknopf öffnest du dieselbe Vorschau.
+**Neu in der nächsten Version** – Der Bestellknopf öffnet die Vorschau mit allen gewählten Tagen, egal welche Woche gerade zu sehen ist.
+Die Leiste zeigt dazu „✓ 10 (3)“: 10 Tage gewählt, 3 davon gerade nicht zu sehen.
 Öffnest du die Vorschau für einen Zeitraum ohne eigene Häkchen, bleibt die Liste beim Abbrechen unverändert.
 Mit den Häkchen kannst du Tage abwählen und wieder auswählen. Beim Bestellen gilt die Auswahl in der Vorschau.
 Schließt du die Vorschau vorher, fragt LunchLoop, ob du die abgewählten Tage aus der Auswahl entfernen möchtest.

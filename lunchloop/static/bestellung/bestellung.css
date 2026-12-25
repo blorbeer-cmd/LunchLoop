@@ -300,7 +300,7 @@
   .auswahl-text strong { font-size: var(--text-l); }
   .auswahl-stand { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
   .auswahl-stand .symbol { flex: none; width: 1rem; height: 1rem; stroke-width: 3; color: var(--plum); }
-  .auswahlleiste:not(.aktiv) .auswahl-stand .symbol { display: none; }  /* ohne Auswahl steht dort der Zeitraum */
+  #auswahl-wort:empty + .symbol { display: none; }  /* der Haken steht nur neben einer Zahl, nie neben Zeitraum oder „Stand unbekannt“ */
   /* Rollende Ziffern (bewegung.js): Der neue Wert (.wert) bleibt als Text stehen, die sichtbare Walze darüber besteht nur aus CSS-Inhalt. */
   .zahl { position: relative; white-space: nowrap; }
   .wert { opacity: 0; }
