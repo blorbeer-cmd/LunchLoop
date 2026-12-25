@@ -1,9 +1,15 @@
-# Aktueller Auftrag: Zeitraum durch Wischen blättern
+# Aktueller Auftrag: Kürzerer Guthaben-Kasten und rollende Zahlen in der Bestellvorschau
+
+**25.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Der Kasten zum Guthaben enthält zu viel Text. Er soll so knapp sein wie die Auswahlleiste; der Satz
+„Erst abbestellen, dann bestellen“ und die Gesamtsumme entfallen. Beim An- und Abwählen in der Vorschau sollen die Zahlen rollen wie in der Leiste (Kern 1.12.1). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene
+Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Zeitraum durch Wischen blättern, erledigt (PR #59)
 
 **24.12.2026** · Wunsch des Nutzers: In der Essen-Übersicht soll Wischen nach links und rechts den Zeitraum weiter- oder zurückblättern, mit Animation (Kern
 1.12.0, baut auf PR #58 auf). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
 
-## Früherer Auftrag: Kompakte Bestellvorschau, umgesetzt (PR #58)
+## Früherer Auftrag: Kompakte Bestellvorschau, erledigt (PR #58)
 
 **24.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Vorschau zum Bestellen soll kompakter und übersichtlicher sein. Er hat Entwurf B gewählt: dieselbe
 Wochenliste wie in der Übersicht, nur mit den gewählten Tagen, dazu Kosten, Guthaben und Abweichungen (Kern 1.11.0). homebase übernimmt den Kern danach. Nur
