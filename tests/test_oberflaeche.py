@@ -1775,7 +1775,13 @@ class Oberflaeche(unittest.TestCase):
                     expect(seite.locator("#aktion")).to_contain_text("· " + saldo)
                     seite.locator("#aktion").click()
                     expect(seite.locator("#bestaetigen")).to_contain_text("(" + saldo + ")")
-                    expect(seite.locator('[data-konto="anna"]')).to_contain_text("danach ca. 3,80 €")
+                    # Eine Zeile je Kind wie in der Auswahlleiste, ohne Überschrift, Reihenfolge und Gesamtsumme (die nennt der Knopf).
+                    konten_kasten = seite.locator(".v-konten")
+                    expect(konten_kasten.locator('[data-konto="anna"] [aria-hidden]')).to_have_text("1 / 2")
+                    expect(konten_kasten.locator('[data-konto="anna"] .nur-vorleser')).to_have_text("1 zu bestellen, 2 abzubestellen")
+                    expect(konten_kasten.locator('[data-konto="anna"]')).to_contain_text("· +3,80 €")
+                    expect(konten_kasten.locator('[data-konto="anna"]')).to_contain_text("danach ca. 3,80 €")
+                    self.assertEqual(konten_kasten.locator(":scope > *").count(), 2 if saldo == "0,00 €" else 1)
                     self.assertEqual(seite.locator('[data-guthaben-warnung="anna"]').count(), 0)
                     if saldo == "0,00 €":
                         expect(seite.locator('[data-guthaben-warnung="ben"]')).to_be_visible()
