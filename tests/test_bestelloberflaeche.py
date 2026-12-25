@@ -661,8 +661,13 @@ class Wischen(Bestellansicht):
     def ruhe(self, seite):
         seite.wait_for_function("() => document.getAnimations().length === 0")
 
+    def gezogen(self, seite, dx, ort=".wochenliste"):
+        """Wartet, bis der Finger angekommen ist: Der Inhalt ist dann im selben Anteil gedreht, wie der Finger über die Breite gezogen hat."""
+        seite.wait_for_function("""([ort, dx]) => { const f = document.querySelector(ort), w = /rotateY\\((-?[\\d.]+)deg/.exec(f.style.transform);
+          return w && Math.abs(w[1] / 58 * (f.offsetWidth + 12) - dx) < 0.5; }""", arg=[ort, dx])
+
     def lage(self, seite, ort=".wochenliste"):
-        return seite.locator(ort).evaluate("(f) => [f.style.translate, f.style.opacity, f.getAnimations().length]")
+        return seite.locator(ort).evaluate("(f) => [f.style.transform, f.style.opacity, f.getAnimations().length]")
 
     def test_links_blaettert_weiter_rechts_zurueck_und_die_auswahl_bleibt(self):
         self.kinder_anlegen()
@@ -692,7 +697,7 @@ class Wischen(Bestellansicht):
         start = erste.get_attribute("data-montag")
         seite.evaluate("() => { window.geladen = 0; const alt = fetch; window.fetch = (...a) => { if (String(a[0]).includes('uebersicht')) window.geladen += 1; return alt(...a); }; }")
         wischen(".wochenliste", -30, loslassen=False)
-        seite.wait_for_function("() => document.querySelector('.wochenliste').style.translate === '-30px'")
+        self.gezogen(seite, -30)
         self.assertEqual(seite.evaluate("document.documentElement.scrollWidth"), 375)
         seite.wait_for_timeout(100)  # langsam: kein Schwung
         self.loslassen("touchCancel")
@@ -770,9 +775,10 @@ class Wischen(Bestellansicht):
         start = erste.get_attribute("data-montag")
         wochen = seite.locator("[data-montag]").count()
         wischen(".wochenliste", -150, loslassen=False)
-        seite.wait_for_function("() => document.querySelector('.wochenliste').style.translate === '-150px'")
+        self.gezogen(seite, -150)
         nachbar = seite.evaluate(self.NACHBAR)
-        self.assertEqual((nachbar["abstand"], nachbar["inert"]), (16, True))
+        self.assertTrue(nachbar["inert"])
+        self.assertTrue(0 <= nachbar["abstand"] <= 16, nachbar)  # Kante an Kante auf der Trommel
         self.assertIn("KW 53", nachbar["text"])  # der nächste Zeitraum steht schon da, ohne dass etwas geladen wird
         # Er ist nur ein Bild: Kennungen gibt es weiter nur einmal, und der Abgleich sieht keine Abweichung.
         self.assertEqual(seite.locator("[data-montag]").count(), wochen)
@@ -793,8 +799,10 @@ class Wischen(Bestellansicht):
         start = erste.get_attribute("data-montag")
         seite.evaluate("scrollTo(0, 420)")
         wischen(".wochenblock:nth-child(3)", -150, loslassen=False)
-        seite.wait_for_function("() => document.querySelector('.wochenliste').style.translate === '-150px'")
-        oben = seite.evaluate("document.querySelector('.nachbar .wochenblock').getBoundingClientRect().top")
+        self.gezogen(seite, -150)
+        oben = seite.evaluate("""() => { const n = document.querySelector('.nachbar'), gedreht = n.style.transform;
+          n.style.transform = '';  // Platz ohne die Drehung: dort steht er nach dem Einrasten
+          try { return n.querySelector('.wochenblock').getBoundingClientRect().top; } finally { n.style.transform = gedreht; } }""")
         self.loslassen()
         expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
         self.ruhe(seite)
