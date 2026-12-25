@@ -915,6 +915,23 @@ class Einreihen(DienstBasis):
         self.fertig()
         self.assertEqual(self.aendern(ben)[0], HTTPStatus.OK)
 
+    def test_bestellung_ohne_bestaetigten_tag_kommt_nicht_in_die_reihe(self):
+        # Review PR #65, Runde 6: Die kombinierte legte bestellungen() und status() lahm, die einzelne stand unsichtbar in der Reihe.
+        self.anbieter.bestellt = {("ben", MONTAG)}
+        self.abrufen()
+        self.erste_und()
+        for bestaetigte in ([], [{"kind": "ben", "datum": (MONTAG + timedelta(days=2)).isoformat()}]):  # nichts oder nur ein Tag außerhalb der Auswahl
+            ab, be = Beides.teil(self, "abbestellen", ("ben", MONTAG)), Beides.teil(self, "bestellen", ("ben", DIENSTAG))
+            for teil in (ab, be):
+                teil["bestaetigt"]["tage"] = bestaetigte
+            for status, daten in (self.dienst.beides({"anfrage_id": "auftrag-leer-beides", "abbestellen": ab, "bestellen": be}),
+                                  self.dienst.bestellen({"anfrage_id": "auftrag-leer-eins", "aktion": "bestellen", **be})):
+                self.assertEqual(status, HTTPStatus.BAD_REQUEST, daten)
+                self.assertIn("kein bestätigter Tag", daten["fehler"])
+        self.assertEqual([b["id"] for b in self.dienst.bestellungen()["laufend"]], ["auftrag-eins"])
+        self.fertig()
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG)])
+
     def test_kind_mit_wartender_bestellung_laesst_sich_nicht_entfernen(self):
         # Review PR #65, Runde 4: Danach verfiel die ganze wartende Bestellung, auch Annas Tag.
         self.erste_und(("auftrag-zwei", ("anna", DIENSTAG), ("ben", MONTAG)))
@@ -931,7 +948,7 @@ class Einreihen(DienstBasis):
         self.erste_und(*[(f"auftrag-w{nr}", ("ben", MONTAG + timedelta(days=nr))) for nr in range(3)])
         self.weiter.set()
         self.bis(lambda: "auftrag-eins" in self.antworten)
-        self.assertEqual(self.bestellen(("anna", DIENSTAG), kennung="auftrag-voll"), (HTTPStatus.CONFLICT, {"fehler": warteschlange.VOLL_ANGEHALTEN}))
+        self.assertEqual(self.bestellen(("ben", MONTAG + timedelta(days=3)), kennung="auftrag-voll"), (HTTPStatus.CONFLICT, {"fehler": warteschlange.VOLL_ANGEHALTEN}))
         for nr in range(3):
             self.dienst.bestellung_abbrechen(f"auftrag-w{nr}")
         self.fertig()
