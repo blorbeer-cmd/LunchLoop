@@ -4,6 +4,9 @@ import {
   $, ansicht as bestellansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlVerwerfen, datumKurz, einrichten, el, ergebnisListe, ergebnisZeigen, euro,
   fensterOeffnen, kinderzeichen, kinderzeichenFelder, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
 } from "./bestellung/index.js";
+import {montagVon} from "./bestellung/grund.js";
+import {heuteIso} from "./bestellung/zustand.js";
+import {WOCHEN_MAX} from "./bestellung/zeitraum.js";
 import {pruefzugang} from "./pruefzugang.js";
 
 /* Zustand außerhalb der Bestelloberfläche (deren Zustand ist zustand aus bestellung/). */
@@ -437,6 +440,30 @@ const ANSICHTEN = {woche: bestellansicht, kinder: ansichtKinder, automatik: ansi
 /* Ist „Essen“ die gezeigte Seite? Ohne Adresse zeigt der Router „Essen“, sobald ein Kind angelegt ist. */
 function essenSichtbar() { return (location.hash || "#/woche").startsWith("#/woche"); }
 
+/* Zeitraum, Kinder und Wochentage überstehen das Neuladen der Seite (Rückmeldung des Nutzers vom 25.12.2026), nur in diesem Fenster. Der Speicher des
+   Browsers genügt dafür: Beim Neuladen bleibt der Port gleich, nach einem neuen Start gilt wieder die Vorgabe. Angehakte Tage gehören nicht dazu. */
+const WAHL_SCHLUESSEL = "lunchloop-essen-wahl";
+function wahlSpeichern() {
+  const {von, laufendeWoche, spanne, eigen, kinderAus, wochentageAus} = zustand;
+  try {
+    if (!von) sessionStorage.removeItem(WAHL_SCHLUESSEL);
+    else sessionStorage.setItem(WAHL_SCHLUESSEL, JSON.stringify({von, laufendeWoche, spanne, eigen, kinderAus: [...kinderAus], wochentageAus: [...wochentageAus]}));
+  } catch (_) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ }
+}
+function wahlLaden() {
+  let wahl = null;
+  try { wahl = JSON.parse(sessionStorage.getItem(WAHL_SCHLUESSEL) || "null"); } catch (_) { /* nicht lesbar: Vorgabe */ }
+  const tag = (wert) => typeof wert === "string" && /^\d{4}-\d{2}-\d{2}$/.test(wert) && !Number.isNaN(Date.parse(wert));
+  if (!wahl || !tag(wahl.von) || !tag(wahl.laufendeWoche) || !Number.isInteger(wahl.spanne) || wahl.spanne < 1 || wahl.spanne > WOCHEN_MAX) return;
+  if (!Array.isArray(wahl.kinderAus) || !Array.isArray(wahl.wochentageAus)) return;
+  let {von, laufendeWoche, spanne, eigen} = wahl;
+  if (eigen && !(tag(eigen.von) && tag(eigen.bis) && eigen.von <= eigen.bis)) return;
+  // Lag das Fenster seit der letzten Woche offen, beginnt ein inzwischen vergangener Zeitraum wieder mit der laufenden. Selbst zurückgeblättert bleibt.
+  const heute = heuteIso(), woche = montagVon(heute);
+  if (eigen ? eigen.bis < heute : von >= laufendeWoche && von < woche) { von = woche; eigen = null; }
+  Object.assign(zustand, {von, laufendeWoche: woche, spanne, eigen: eigen || null, kinderAus: new Set(wahl.kinderAus), wochentageAus: new Set(wahl.wochentageAus)});
+}
+
 let ladekette = Promise.resolve();
 function neuLaden() {
   // Nacheinander: Ein langsamer früherer Aufruf überschreibt nie die Ansicht eines späteren (die Adresse wird erst beim Ausführen gelesen).
@@ -474,6 +501,9 @@ pruefzugang({statusLaden, neuLaden, kuerzelAus});
 (async () => {
   const ok = await statusLaden();
   if (!ok) { $("#inhalt").replaceChildren(el("p", {klasse: "meldung schlecht"}, "LunchLoop ist nicht verbunden. Bitte LunchLoop über das Symbol neu öffnen.")); return; }
+  wahlLaden();
+  window.addEventListener("pagehide", wahlSpeichern);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) wahlSpeichern(); });  // bevor das Handy die Seite im Hintergrund verwirft
   await neuLaden();
   darstellungWaehler();
   setInterval(async () => {
