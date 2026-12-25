@@ -119,6 +119,7 @@ class Dienst(steuerung.Bestellsteuerung):
         self._letzte_meldung: str | None = None
         self._beenden = threading.Event()
         self._automatik_wartet_laden()
+        self.wartende_abschliessen()  # nie nachholen, was beim Ende noch wartete; ein zweiter Prozess im selben Ordner startet nicht (__main__)
 
     # --- Zeit, Einstellungen, Zugangsdaten ------------------------------------------------------------------------
     def jetzt(self) -> datetime:

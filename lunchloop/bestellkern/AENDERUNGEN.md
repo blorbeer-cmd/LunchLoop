@@ -278,3 +278,20 @@ Fortschritt und Abbrechen auch bei geschlossenem Fenster (Entscheidung des Nutze
 - Ein Häkchen gilt nur für die Aktion, die der Tag beim Ankreuzen anbot. Wird er woanders bestellt oder abbestellt, entfällt es, statt die Gegenaktion
   anzubieten.
 - Scheitert „Abbrechen“ in der Leiste, bleibt der Grund dort stehen, bis man es erneut versucht oder der Auftrag endet.
+
+## 1.16.0
+
+Weitere Bestellungen einreihen (Entscheidung des Nutzers vom 25.12.2026).
+
+- Neu `warteschlange.py`: Bestellungen von Hand laufen nacheinander in der Reihenfolge der Bestätigung, höchstens drei warten. Bisher lehnte der Dienst
+  eine zweite Bestellung ab, solange die erste lief. Eine kombinierte Aktion belegt einen Platz. Auf eine sendende Automatik wird ebenfalls gewartet.
+- Alle Prüfungen (Vorschau, Konto, Pause, Frist) laufen erst, wenn die Bestellung an der Reihe ist. Hat sich etwas geändert, wird nichts gesendet.
+- Fehlt der vorigen Bestellung eine Bestätigung von MensaMax, hält die Reihe an, bis jemand sie fortsetzt (`bestellung_fortsetzen`) oder abbricht.
+- Wartende Bestellungen lassen sich einzeln abbrechen. Nach einem Neustart werden sie nie nachgeholt, sondern als „nicht gesendet“ gemeldet
+  (`wartende_abschliessen`).
+- `bestellungen()` nennt je Auftrag zusätzlich `wartet`, `kosten` (noch nicht bestätigte Kosten je Kind) und beim ersten wartenden `angehalten` (Grund).
+- Neu für die App: Speicher mit `warteschlange_laden` und `warteschlange_setzen`, Weg `POST bestellen/fortsetzen`, einmal `wartende_abschliessen()` nach dem
+  Start und `BELEGT`, falls `browser_belegen()` eine andere Ausnahme als `Belegt` meldet.
+- Oberfläche: Die Leiste zeigt „Bestellung wartet“ mit „Abbrechen“ und bei angehaltener Reihe „Fortsetzen“. Das Bestellfenster sagt vor und nach dem
+  Bestätigen, dass eingereiht wird. „danach ca.“ und die Warnung zum Guthaben ziehen laufende und wartende Bestellungen ab.
+- Lädt eine fertige Bestellung weitere Wochen nach, kehrt kein Häkchen mehr auf einen Tag zurück, an dem noch eine andere Bestellung arbeitet.

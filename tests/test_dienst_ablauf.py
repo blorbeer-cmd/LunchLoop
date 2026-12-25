@@ -4,13 +4,14 @@ Mensahaus wird simuliert, nie angesprochen. Erfundene Daten für zwei Kinder."""
 
 import sqlite3
 import threading
+import time
 import unittest
 from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
 
 from lunchloop import dienst as dienst_modul
-from lunchloop.bestellkern import ablauf, abruf, buchungen, seitencheck
+from lunchloop.bestellkern import ablauf, abruf, buchungen, seitencheck, warteschlange
 
 from .test_dienst import JETZT, DienstBasis
 from .kern.test_buchen import MONTAG, DIENSTAG
@@ -596,7 +597,217 @@ class DurchgangRegeln(unittest.TestCase):
             self.assertFalse(ablauf.beides_weiter({liste: [{"kind": "anna"}]}))
 
 
+class Einreihen(DienstBasis):
+    """Kern 1.16.0 (Wunsch des Nutzers vom 25.12.2026): Weitere Bestellungen warten, bis die vorige fertig ist, und werden dann neu geprüft."""
+
+    def setUp(self):
+        super().setUp()
+        self.abrufen()
+        self.weiter, self.begonnen = threading.Event(), threading.Event()
+        self.antworten, self.faeden = {}, []
+        self.addCleanup(self.aufraeumen)
+
+        def buchen(*angaben, **weitere):  # der Browserlauf der ersten Bestellung hängt vor dem ersten Klick (ohne Schreibsperre)
+            if not self.begonnen.is_set():
+                self.begonnen.set()
+                self.weiter.wait(20)
+            return self.anbieter(*angaben, **weitere)
+        self.dienst.buchen_fn = buchen
+
+    def aufraeumen(self):
+        self.weiter.set()
+        for faden in self.faeden:
+            faden.join(20)
+
+    def starten(self, kennung, senden):
+        """Schickt eine Bestellung ab wie eine Seite und merkt den Ausgang wie der Server."""
+        def lauf():
+            status, daten = senden()
+            self.dienst.abschluss_merken(kennung, status, daten)
+            self.antworten[kennung] = (status, daten)
+        faden = threading.Thread(target=lauf)
+        self.faeden.append(faden)
+        faden.start()
+
+    def eine(self, kennung, *paare, aktion="bestellen"):
+        self.starten(kennung, lambda: self.bestellen(*paare, aktion=aktion, kennung=kennung))
+
+    def bis(self, bedingung):
+        ende = time.monotonic() + 15
+        while not bedingung():
+            self.assertLess(time.monotonic(), ende, self.dienst.bestellungen())
+            time.sleep(0.01)
+
+    def wartende(self):
+        return [b["id"] for b in self.dienst.bestellungen()["laufend"] if b["wartet"]]
+
+    def erste_und(self, *weitere):
+        """Startet auftrag-eins (Anna, Montag) und reiht die weiteren nacheinander ein."""
+        self.eine("auftrag-eins", ("anna", MONTAG))
+        self.assertTrue(self.begonnen.wait(15))
+        for nr, (kennung, *paare) in enumerate(weitere, 1):
+            self.eine(kennung, *paare)
+            self.bis(lambda: len(self.wartende()) == nr)
+
+    def fertig(self):
+        self.weiter.set()
+        for faden in self.faeden:
+            faden.join(20)
+            self.assertFalse(faden.is_alive())
+
+    def test_weitere_bestellungen_laufen_nacheinander_in_ihrer_reihenfolge(self):
+        self.erste_und(("auftrag-zwei", ("ben", MONTAG)), ("auftrag-drei", ("anna", DIENSTAG), ("ben", DIENSTAG)))
+        stand = self.dienst.bestellungen()["laufend"]
+        self.assertEqual([(b["id"], b["wartet"], b["kosten"], b["gesamt"], b["bearbeitet"]) for b in stand],
+                         [("auftrag-eins", False, {"anna": 380}, 1, 0), ("auftrag-zwei", True, {"ben": 380}, 1, 0),
+                          ("auftrag-drei", True, {"anna": 380, "ben": 380}, 2, 0)])
+        self.assertFalse(any("angehalten" in b for b in stand))
+        self.assertEqual(self.dienst.laufende_tage()[("ben", MONTAG.isoformat())], "bestellen")
+        self.assertIsNotNone(self.dienst.beenden_anfordern())  # auch eine wartende Bestellung hält das Beenden auf
+        self.assertEqual(self.dienst.auftrag_status("auftrag-zwei")[1], {"status": "laeuft"})  # Nachlesen verwirft sie nicht
+        self.fertig()
+        self.assertEqual([a[0] for a in self.antworten.values()], [HTTPStatus.CREATED] * 3)
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG), ("ben", MONTAG), ("anna", DIENSTAG), ("ben", DIENSTAG)])
+        self.assertEqual({f["id"] for f in self.dienst.bestellungen()["fertig"]}, {"auftrag-eins", "auftrag-zwei", "auftrag-drei"})
+        self.assertEqual(self.dienst.speicher.warteschlange_laden(), [])
+
+    def test_wartende_bestellung_laesst_sich_einzeln_abbrechen(self):
+        self.erste_und(("auftrag-zwei", ("ben", MONTAG)), ("auftrag-drei", ("ben", DIENSTAG)))
+        self.assertEqual(self.dienst.bestellung_abbrechen("auftrag-zwei"), (HTTPStatus.OK, {"abgebrochen": True}))
+        self.bis(lambda: "auftrag-zwei" in self.antworten)  # sofort, nicht erst nach der ersten
+        self.assertEqual(self.antworten["auftrag-zwei"], (HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True}))
+        self.assertEqual(self.wartende(), ["auftrag-drei"])
+        self.fertig()
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("ben", DIENSTAG)})
+        self.assertEqual(self.bestellen(("ben", MONTAG), kennung="auftrag-zwei")[0], HTTPStatus.CONFLICT)  # verworfen, nie nachgeholt
+        self.assertNotIn(("ben", MONTAG), self.anbieter.bestellt)
+
+    def test_abbruch_der_ersten_laesst_die_naechste_starten(self):
+        self.erste_und(("auftrag-zwei", ("ben", MONTAG)))
+        self.dienst.bestellung_abbrechen("auftrag-eins")
+        self.fertig()
+        self.assertEqual(self.anbieter.bestellt, {("ben", MONTAG)})
+
+    def test_waehrend_eines_klicks_der_vorigen_gilt_eine_neue_bestellung_schon_als_wartend(self):
+        self.dienst.buchen_fn = self.anbieter  # hier hängt der Klick selbst, er hält die Schreibsperre
+        self.anbieter.beim_klick = lambda kind, tag: (self.begonnen.set(), self.weiter.wait(20)) if kind == "anna" else None
+        self.erste_und(("auftrag-zwei", ("ben", MONTAG)))
+        self.fertig()
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("ben", MONTAG)})
+
+    def test_dieselben_tage_werden_vor_dem_start_neu_geprueft_und_nie_doppelt_bestellt(self):
+        self.erste_und(("auftrag-zwei", ("anna", MONTAG), ("ben", MONTAG)))
+        self.fertig()
+        self.assertEqual(self.antworten["auftrag-zwei"][0], HTTPStatus.CONFLICT)
+        self.assertIn("Stand hat sich seit der Vorschau geändert", self.antworten["auftrag-zwei"][1]["fehler"])
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG)])
+        self.assertEqual([a["id"] for a in self.dienst.abschluesse()], ["auftrag-zwei"])  # der Grund erscheint als Hinweis
+
+    def test_fehlende_bestaetigung_haelt_die_reihe_an_bis_jemand_fortsetzt(self):
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        self.erste_und(("auftrag-zwei", ("ben", MONTAG)), ("auftrag-drei", ("ben", DIENSTAG)))
+        self.assertEqual(self.dienst.bestellung_fortsetzen("auftrag-zwei"), (HTTPStatus.OK, {"fortgesetzt": False}))  # nichts angehalten
+        self.weiter.set()
+        self.bis(lambda: "auftrag-eins" in self.antworten)
+        stand = self.dienst.bestellungen()["laufend"]
+        self.assertEqual([(b["id"], b.get("angehalten")) for b in stand], [("auftrag-zwei", warteschlange.ANGEHALTEN), ("auftrag-drei", None)])
+        time.sleep(0.7)  # länger als zwei Prüfungen der Reihe: Es gibt kein Ereignis dafür, dass nichts geschieht
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", MONTAG)])
+        self.assertEqual(self.dienst.bestellung_fortsetzen("auftrag-fremd")[1], {"fortgesetzt": False})
+        self.assertEqual(self.dienst.bestellung_fortsetzen("auftrag-zwei")[1], {"fortgesetzt": True})
+        self.fertig()
+        self.assertEqual({("ben", MONTAG), ("ben", DIENSTAG)} - self.anbieter.bestellt, set())
+        self.assertEqual(self.dienst.bestellung_fortsetzen(None)[0], HTTPStatus.BAD_REQUEST)
+
+    def test_angehaltene_reihe_endet_mit_ihrer_letzten_bestellung(self):
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        self.erste_und(("auftrag-zwei", ("ben", MONTAG)))
+        self.weiter.set()
+        self.bis(lambda: "auftrag-eins" in self.antworten)
+        self.dienst.bestellung_abbrechen("auftrag-zwei")
+        self.fertig()
+        self.assertEqual(self.bestellen(("ben", DIENSTAG))[0], HTTPStatus.CREATED)  # eine neue Bestellung wartet nicht
+
+    def test_kombinierte_aktion_wartet_als_ganzes_und_nichts_laeuft_dazwischen(self):
+        self.anbieter.bestellt = {("ben", MONTAG)}
+        self.abrufen()
+        self.eine("auftrag-eins", ("anna", MONTAG))
+        self.assertTrue(self.begonnen.wait(15))
+        self.starten("auftrag-beides-1", lambda: Beides.beides_von(self, "auftrag-beides-1", ("ben", MONTAG), ("ben", DIENSTAG)))
+        self.bis(lambda: self.wartende() == ["auftrag-beides-1"])
+        self.assertEqual(self.dienst.laufende_tage()[("ben", MONTAG.isoformat())], "abbestellen")
+        self.eine("auftrag-drei", ("anna", DIENSTAG))
+        self.bis(lambda: len(self.wartende()) == 2)
+        self.fertig()
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "bestellen"), ("ben", MONTAG, "abbestellen"), ("ben", DIENSTAG, "bestellen"),
+                                                  ("anna", DIENSTAG, "bestellen")])
+
+    def test_wartende_kombinierte_aktion_abbrechen_sendet_keinen_teil(self):
+        self.anbieter.bestellt = {("ben", MONTAG)}
+        self.abrufen()
+        self.eine("auftrag-eins", ("anna", MONTAG))
+        self.assertTrue(self.begonnen.wait(15))
+        self.starten("auftrag-beides-1", lambda: Beides.beides_von(self, "auftrag-beides-1", ("ben", MONTAG), ("ben", DIENSTAG)))
+        self.bis(lambda: self.wartende() == ["auftrag-beides-1"])
+        self.dienst.bestellung_abbrechen("auftrag-beides-1")
+        self.bis(lambda: "auftrag-beides-1" in self.antworten)
+        self.assertEqual(self.antworten["auftrag-beides-1"], (HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True}))
+        self.fertig()
+        self.assertEqual(self.anbieter.gesendet, [("anna", MONTAG, "bestellen")])
+
+    def test_ungelesene_tage_warten_auch_und_ein_abruf_dazwischen_wird_abgewartet(self):
+        self.erste_und()
+        eingabe = {"anfrage_id": "auftrag-lesen-1", "aktion": "bestellen", "lesen": [{"kind": "ben", "datum": WOCHE3.isoformat()}], "konten": self.konten()}
+        self.starten("auftrag-lesen-1", lambda: self.dienst.bestellen(eingabe))
+        self.bis(lambda: self.wartende() == ["auftrag-lesen-1"])
+        echt, versuche = self.dienst.browser_belegen, []
+
+        def belegen():  # nach der ersten Bestellung ist kurz ein Abruf schneller
+            versuche.append(1)
+            if len(versuche) == 1:
+                raise dienst_modul.Belegt()
+            return echt()
+        with patch.object(self.dienst, "browser_belegen", belegen):
+            self.fertig()
+        self.assertEqual(len(versuche), 2)
+        self.assertEqual(self.antworten["auftrag-lesen-1"][0], HTTPStatus.CREATED)
+        self.assertIn(("ben", WOCHE3), self.anbieter.bestellt)
+
+    def test_wartet_auf_eine_laufende_automatische_bestellung(self):
+        with self.dienst.auftrag_laufend("auto-2026-12-07", [("anna", DIENSTAG)]):
+            self.eine("auftrag-eins", ("ben", MONTAG))
+            self.bis(lambda: self.wartende() == ["auftrag-eins"])
+            self.assertEqual(self.anbieter.gesendet, [])
+        self.fertig()
+        self.assertIn(("ben", MONTAG), self.anbieter.bestellt)
+
+    def test_volle_reihe_lehnt_ab_ohne_zu_senden(self):
+        tage = [MONTAG + timedelta(days=i) for i in range(1, 3)] + [MONTAG]
+        self.erste_und(*[(f"auftrag-w{nr}", ("ben", tag)) for nr, tag in enumerate(tage)])
+        self.assertEqual(self.bestellen(("anna", DIENSTAG), kennung="auftrag-voll"), (HTTPStatus.CONFLICT, {"fehler": warteschlange.VOLL}))
+        self.fertig()
+        self.assertNotIn(("anna", DIENSTAG), self.anbieter.bestellt)
+
+    def test_nach_einem_neustart_wird_nichts_nachgeholt_und_der_grund_genannt(self):
+        speicher = self.dienst.speicher
+        self.weiter.set()
+        self.assertEqual(self.bestellen(("anna", MONTAG), kennung="auftrag-eins")[0], HTTPStatus.CREATED)
+        speicher.warteschlange_setzen([["auftrag-eins"], ["auftrag-zwei"], ["auftrag-b-ab", "auftrag-b-be"]])  # so endete der Prozess
+        self.dienst.wartende_abschliessen()
+        offen = self.dienst.abschluesse()
+        self.assertEqual([a["id"] for a in offen], ["auftrag-zwei", "auftrag-b-ab"])  # die erste hatte schon gesendet: das klärt das Protokoll
+        self.assertIn("neu gestartet", offen[0]["text"])
+        self.assertEqual(speicher.warteschlange_laden(), [])
+        for kennung in ("auftrag-zwei", "auftrag-b-be"):
+            self.assertTrue(speicher.anfrage_verworfen(kennung))
+        self.dienst.wartende_abschliessen()  # ein weiterer Start meldet nichts doppelt
+        self.assertEqual(len(self.dienst.abschluesse()), 2)
+
+
 class Beides(DienstBasis):
+    def beides_von(self, kennung, ab, be):
+        return self.dienst.beides({"anfrage_id": kennung, "abbestellen": Beides.teil(self, "abbestellen", ab), "bestellen": Beides.teil(self, "bestellen", be)})
+
     def teil(self, aktion, *paare):
         tage = [{"kind": k, "datum": t.isoformat()} for k, t in paare]
         status, v = self.vorschau_mit_konten({"aktion": aktion, "tage": tage})
@@ -639,7 +850,8 @@ class Beides(DienstBasis):
         self.assertEqual(self.dienst.bestellungen(), {"laufend": [], "fertig": []})
         status, antwort = self.beides()
         self.dienst.abschluss_merken("auftrag-beides-1", status, antwort)  # wie der Server
-        kopf = {"id": "auftrag-beides-1", "aktion": "beides", "automatik": False, "abbruch": False, "gesamt": 2}
+        kopf = {"id": "auftrag-beides-1", "aktion": "beides", "automatik": False, "abbruch": False, "gesamt": 2,
+                "wartet": False, "kosten": {"ben": 380}}
         self.assertEqual([s[0] for s in staende], [[{**kopf, "bearbeitet": 1}], [{**kopf, "bearbeitet": 2}]])
         for _, tage in staende:  # beide Teile von Anfang an; nie „bestellt“, bevor MensaMax es bestätigt
             self.assertEqual(tage, {("anna", MONTAG.isoformat()): ("unbekannt", "abbestellen"), ("ben", DIENSTAG.isoformat()): ("unbekannt", "bestellen")})
