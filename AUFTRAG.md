@@ -1,4 +1,11 @@
-# Aktueller Auftrag: Vorschau ohne „außerhalb“, kürzere Leiste
+# Aktueller Auftrag: Fortschritt der Bestellung auch bei geschlossenem Fenster
+
+**25.12.2026** · Rückmeldung des Nutzers: Wer Fenster oder App während einer größeren Bestellung schließt, sieht nur „Stand unbekannt“. Künftig zeigt eine
+Leiste den Fortschritt mit „Abbrechen“, auch nach dem erneuten Öffnen, und die Tage heißen „Wird bestellt“ oder „Wird abbestellt“ (Kern 1.15.0). homebase
+übernimmt den Kern danach. Weitere Bestellungen einreihen (Warteschlange) ist ein eigener, späterer Auftrag. Nur Simulator und erfundene Daten, kein Merge
+durch Claude.
+
+## Früherer Auftrag: Vorschau ohne „außerhalb“, kürzere Leiste, erledigt (PR #62)
 
 **25.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Vorschau soll nicht unterscheiden, ob gewählte Tage gerade zu sehen sind, und der Hinweis
 „außerhalb“ in der Auswahlleiste ist missverständlich. Die Unterscheidung in der Vorschau entfällt; in der Leiste steht „✓ 10 (3)“, die Zahlen je Kind

@@ -2752,7 +2752,7 @@ class Oberflaeche(unittest.TestCase):
         self.kinder_anlegen()
         seite = self.seite("handy")
         seite.route("**/api/bestellen", lambda route: route.fulfill(status=500, body="{}", content_type="application/json"))
-        seite.route("**/api/auftrag/*", lambda route: route.fulfill(status=200, body='{"status": "laeuft"}', content_type="application/json"))
+        seite.route("**/api/auftrag/*", lambda route: route.abort())  # auch das Nachfragen kommt nicht durch
         seite.locator('[id="w-anna|2026-12-07"]').check()
         seite.locator("#aktion").click()
         seite.get_by_role("button", name="1 Essen bestellen").click()
@@ -3740,6 +3740,98 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#fenster")).to_contain_text("Auf Wunsch abgebrochen – nicht gesendet.")
         self.assertEqual(len(self.anbieter.gesendet), 1)
         expect(seite.get_by_role("button", name="Bestellung abbrechen")).to_have_count(0)
+
+    def bestellung_haengt(self, seite, kinder=("anna", "ben")):
+        """Bestellt Montag und Dienstag; der erste Klick hängt, bis der Test ihn freigibt. Rückgabe: Ereignis zum Freigeben."""
+        weiter, erster = threading.Event(), threading.Event()
+
+        def beim_klick(kind, tag):
+            if not self.anbieter.gesendet:
+                erster.set()
+                weiter.wait(20)
+        self.addCleanup(weiter.set)
+        self.anbieter.beim_klick = beim_klick
+        for kind in kinder:
+            for tag in ("2026-12-07", "2026-12-08"):
+                seite.locator(f'[id="w-{kind}|{tag}"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        self.assertTrue(erster.wait(15))
+        return weiter
+
+    def test_fortschritt_steht_nach_dem_schliessen_ueber_der_ansicht_und_jede_seite_kann_abbrechen(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        weiter = self.bestellung_haengt(seite)
+        seite.evaluate("document.getElementById('fenster').close()")
+        for ansicht in (seite, self.seite("handy")):  # dieselbe Seite und ein neu geöffnetes App-Fenster
+            leiste = ansicht.locator("#bestellung-laeuft")
+            expect(leiste).to_contain_text("Bestellung läuft")
+            expect(leiste).to_contain_text("1 von 4 bearbeitet")
+            zelle = ansicht.locator('[data-zeile="anna|2026-12-08"]')
+            expect(zelle).to_have_attribute("data-status", "wird_bestellt")
+            expect(zelle.locator("input")).to_have_count(0)  # nicht noch einmal wählbar
+            expect(ansicht.locator('[data-quadrat="ben|2026-12-07"]')).to_have_attribute("aria-label", re.compile("Wird bestellt .nicht wählbar"))
+            expect(ansicht.locator(".aufgaben")).not_to_contain_text("Stand unbekannt")
+            self.assertEqual(ansicht.locator("#ergebnis-hinweis").count(), 0)
+        vorgemerkt, echt = threading.Event(), self.dienst._stoppen
+
+        def stoppen(kennungen):
+            getroffen = echt(kennungen)
+            vorgemerkt.set()
+            return getroffen
+        with patch.object(self.dienst, "_stoppen", side_effect=stoppen):
+            leiste.get_by_role("button", name="Abbrechen").click()  # das andere Fenster bricht ab
+            self.assertTrue(vorgemerkt.wait(15))
+        expect(leiste.get_by_role("button", name="Wird abgebrochen …")).to_be_disabled()
+        weiter.set()
+        expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung ", timeout=15000)
+        for ansicht in (seite, leiste.page):
+            expect(ansicht.locator("#bestellung-laeuft")).to_be_hidden(timeout=15000)
+            expect(ansicht.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "bestellt")
+            expect(ansicht.locator('[data-zeile="anna|2026-12-08"]')).to_have_attribute("data-status", "nicht_bestellt")
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+        hinweis = leiste.page.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Eine Bestellung wurde abgebrochen.")
+        seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
+        expect(seite.locator("#ergebnis-stopp")).to_contain_text("Danach wurde nichts mehr gesendet.")
+        leiste.page.evaluate("statusLaden()")
+        expect(hinweis).to_have_count(0)  # schon auf der anderen Seite angesehen
+
+    def test_ergebnis_einer_bestellung_erscheint_nach_geschlossener_app_beim_naechsten_oeffnen(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        weiter = self.bestellung_haengt(seite, ("anna",))
+        seite.close()
+        weiter.set()
+        for _ in range(100):  # ohne Seite gibt es kein Ereignis im Browser, auf das gewartet werden kann
+            if self.dienst.bestellungen()["fertig"]:
+                break
+            threading.Event().wait(0.1)
+        neu = self.seite("handy")
+        hinweis = neu.locator("#ergebnis-hinweis")
+        expect(hinweis).to_contain_text("Eine Bestellung ist fertig.")
+        expect(neu.locator("#bestellung-laeuft")).to_be_hidden()
+        with neu.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):
+            hinweis.get_by_role("button", name="Ansehen").click()
+        expect(neu.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
+        self.assertEqual(self.dienst.bestellungen(), {"laufend": [], "fertig": []})
+        neu.evaluate("statusLaden()")
+        expect(hinweis).to_have_count(0)
+        self.assertEqual(len(self.anbieter.gesendet), 2)
+
+    def test_getrennte_verbindung_waehrend_der_bestellung_heisst_nicht_unklar(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.evaluate("""() => { const echt = window.fetch;  // nur die Antwort auf die Bestellung geht verloren, der Dienst arbeitet weiter
+            window.fetch = (ziel, ...rest) => { const r = echt(ziel, ...rest); return String(ziel).endsWith("api/bestellen") ? new Promise((_, weg) => setTimeout(() => weg(new TypeError("weg")), 800)) : r; }; }""")
+        weiter = self.bestellung_haengt(seite, ("anna",))
+        expect(seite.get_by_role("heading", name="Bestellung läuft noch")).to_be_visible()
+        expect(seite.get_by_text("Ausgang unklar")).to_have_count(0)
+        weiter.set()
+        expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt", timeout=15000)
+        self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
+        self.assertEqual(len(self.anbieter.gesendet), 2)
 
     def test_abbruch_mit_unklarem_tag_fordert_zur_pruefung_auf(self):
         # Review PR #38: Ein gesendeter Tag mit unklarem Ausgang gilt nie als „nicht gesendet“.

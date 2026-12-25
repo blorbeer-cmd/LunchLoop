@@ -627,6 +627,32 @@ class Beides(DienstBasis):
         self.assertTrue(antwort["wiederholt"])
         self.assertEqual(self.anbieter.gesendet, gesendet)
 
+    def test_bestellungen_nennen_beide_teile_als_einen_auftrag_mit_fortschritt(self):
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        staende = []
+
+        def beim_klick(kind, tag):
+            tage = {(k["id"], t["datum"]): t for k in self.dienst.uebersicht(MONTAG)["kinder"] for t in k["tage"]}
+            staende.append((self.dienst.bestellungen()["laufend"], {s: (t["status"], t["auftrag"]) for s, t in tage.items() if "auftrag" in t}))
+        self.anbieter.beim_klick = beim_klick
+        self.assertEqual(self.dienst.bestellungen(), {"laufend": [], "fertig": []})
+        status, antwort = self.beides()
+        self.dienst.abschluss_merken("auftrag-beides-1", status, antwort)  # wie der Server
+        kopf = {"id": "auftrag-beides-1", "aktion": "beides", "automatik": False, "abbruch": False, "gesamt": 2}
+        self.assertEqual([s[0] for s in staende], [[{**kopf, "bearbeitet": 1}], [{**kopf, "bearbeitet": 2}]])
+        for _, tage in staende:  # beide Teile von Anfang an; nie „bestellt“, bevor MensaMax es bestätigt
+            self.assertEqual(tage, {("anna", MONTAG.isoformat()): ("unbekannt", "abbestellen"), ("ben", DIENSTAG.isoformat()): ("unbekannt", "bestellen")})
+        self.assertEqual(self.dienst.laufende_tage(), {})
+        ende = self.dienst.bestellungen()
+        self.assertEqual(ende["laufend"], [])
+        self.assertEqual([(f["id"], f["beides"], f["abgebrochen"], f["stopp"]) for f in ende["fertig"]], [("auftrag-beides-1", True, False, None)])
+        self.assertEqual(self.dienst.abschluesse(), [])  # dort steht nur, was nichts gesendet hat
+        self.dienst.abschluss_quittieren("auftrag-beides-1")
+        status, antwort = self.beides()  # Wiederholung: liest nur
+        self.dienst.abschluss_merken("auftrag-beides-1", status, antwort)
+        self.assertEqual(self.dienst.bestellungen()["fertig"], [])
+
     def test_nicht_bestaetigtes_abbestellen_stoppt_das_bestellen(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.abrufen()

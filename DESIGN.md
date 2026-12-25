@@ -65,8 +65,11 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Während ein bestätigter Auftrag läuft (Lesen, Bestellen, Abbestellen oder beides), steht statt „Abbrechen“ der rote Knopf „Bestellung abbrechen“: Schon von MensaMax
        bestätigte Tage bleiben, danach wird nichts mehr gesendet, und das Ergebnis zeigt als Bericht oben „Die Bestellung wurde abgebrochen: Danach wurde nichts
        mehr gesendet …“ und je Tag den Grund; gesendete Tage mit unklarem Ausgang stehen unter „Unklar“ mit der Bitte, sie in MensaMax zu prüfen.
-       Schließen des Fensters oder der App bricht nichts ab; der Auftrag läuft zu Ende, und das Ergebnis erscheint als Hinweis, nach dem Schließen der App beim
-       nächsten Öffnen („Eine Bestellung wurde nicht gesendet“, wenn nichts gesendet wurde; sonst unter „Meldungen“).
+       Schließen des Fensters oder der App bricht nichts ab; der Auftrag läuft zu Ende. Solange er läuft, steht unter der Überschrift die Leiste „Bestellung läuft“
+       mit „12 von 40 bearbeitet“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen und auf anderen Geräten (automatische Bestellungen ohne Knopf). Die Tage
+       tragen so lange „Wird bestellt“ (Flieder) oder „Wird abbestellt“ (Rosa) mit einer Uhr und sind nicht wählbar; „Bestellt“ steht erst da, wenn MensaMax es
+       bestätigt. Das Ergebnis erscheint als Hinweis, nach dem Schließen der App beim nächsten Öffnen („Eine Bestellung ist fertig“ mit „Ansehen“ bzw. „Eine
+       Bestellung wurde nicht gesendet“).
        Der Fokus bleibt beim Abwählen in der Liste, die Scrollposition bleibt nach Möglichkeit erhalten. Ohne verbleibende Aktion bleibt die Bestätigung gesperrt.
        Übersteigt die Auswahl 200 zu prüfende Tage, kann man die Liste über dieselben Kästchen verkleinern.
        Ab zwei Essen zeigt der Bestätigungsknopf den Fortschritt als Text und füllt sich dabei. Eine Bestätigung reicht.
