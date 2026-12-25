@@ -602,7 +602,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(essen(neu=True), ["2026-12-07", 1])
         self.assertEqual(essen(neu=True), ["2026-12-07", 1])
         seite.get_by_role("button", name="Woche zurück").click()  # selbst zurückgeblättert bleibt
-        seite.wait_for_function("zustand.von === '2026-11-30' && !zustand.laedt")
+        seite.wait_for_function("() => zustand.von === '2026-11-30' && !zustand.laedt")
         self.assertEqual(essen(), ["2026-11-30", 1])
         self.assertEqual(essen(neu=True), ["2026-11-30", 1])
 
