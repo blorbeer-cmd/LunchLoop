@@ -3858,6 +3858,7 @@ class Oberflaeche(unittest.TestCase):
             expect(ansicht.locator('[data-quadrat="ben|2026-12-07"]')).to_have_attribute("aria-label", re.compile("Wird bestellt .nicht wählbar"))
             expect(ansicht.locator(".aufgaben")).not_to_contain_text("Stand unbekannt")
             self.assertEqual(ansicht.locator("#ergebnis-hinweis").count(), 0)
+        expect(ansicht.locator("#banner")).to_be_hidden()  # Review homebase PR #89: kein „noch nicht von Mensahaus bestätigt“ neben dem Fortschritt
         vorgemerkt, echt = threading.Event(), self.dienst._stoppen
 
         def stoppen(kennungen):
@@ -4165,9 +4166,17 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#bestaetigen")).to_have_text("Eingereiht")
         expect(seite.locator("#eingereiht")).to_contain_text("Eingereiht, startet aber nicht von selbst")
         seite.evaluate("document.getElementById('fenster').close()")
+        self.absenden(seite, "ben|2026-12-10")
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#bestaetigen")).to_have_text("Eingereiht")
+        seite.evaluate("document.getElementById('fenster').close()")
+        self.absenden(seite, "ben|2026-12-11")  # Review PR #65, Runde 4: Bei voller Reihe verspricht das Fenster kein Einreihen
+        expect(seite.locator("#eingereiht")).to_contain_text("Eine weitere geht erst, wenn eine davon startet oder abgebrochen wird. Die Reihe ist angehalten.")
+        expect(seite.locator("#eingereiht")).not_to_contain_text("wird eingereiht")
+        seite.evaluate("document.getElementById('fenster').close()")
         zeile.get_by_role("button", name="Fortsetzen").first.click()
         expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
-        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben", "ben"])
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben", "ben", "ben"])
 
     def test_wartende_bestellung_mit_ungelesenen_tagen_sperrt_den_abruf_nicht(self):
         # Review PR #65, Runde 3: Bei angehaltener Reihe blieb „Abrufen“ ohne Erklärung gesperrt, bis jemand fortsetzte.

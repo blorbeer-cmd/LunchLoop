@@ -915,6 +915,27 @@ class Einreihen(DienstBasis):
         self.fertig()
         self.assertEqual(self.aendern(ben)[0], HTTPStatus.OK)
 
+    def test_kind_mit_wartender_bestellung_laesst_sich_nicht_entfernen(self):
+        # Review PR #65, Runde 4: Danach verfiel die ganze wartende Bestellung, auch Annas Tag.
+        self.erste_und(("auftrag-zwei", ("anna", DIENSTAG), ("ben", MONTAG)))
+        status, daten = self.dienst.kind_entfernen("ben")
+        self.assertEqual(status, HTTPStatus.CONFLICT, daten)
+        self.assertIn("wartet eine Bestellung für dieses Kind", daten["fehler"])
+        self.fertig()
+        self.assertEqual(self.anbieter.bestellt, {("anna", MONTAG), ("anna", DIENSTAG), ("ben", MONTAG)})
+        self.assertEqual(self.dienst.kind_entfernen("ben")[0], HTTPStatus.OK)
+
+    def test_volle_angehaltene_reihe_nennt_fortsetzen_statt_warten(self):
+        # Review PR #65, Runde 4
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        self.erste_und(*[(f"auftrag-w{nr}", ("ben", MONTAG + timedelta(days=nr))) for nr in range(3)])
+        self.weiter.set()
+        self.bis(lambda: "auftrag-eins" in self.antworten)
+        self.assertEqual(self.bestellen(("anna", DIENSTAG), kennung="auftrag-voll"), (HTTPStatus.CONFLICT, {"fehler": warteschlange.VOLL_ANGEHALTEN}))
+        for nr in range(3):
+            self.dienst.bestellung_abbrechen(f"auftrag-w{nr}")
+        self.fertig()
+
     def test_guthaben_nach_einer_bestellung_ueber_zwei_wochen_ist_das_zuletzt_gelesene(self):
         # Review PR #65, Runde 2: Gespeichert wurde das der ersten Woche, für Ben (nur zweite Woche) gar keines.
         self.weiter.set()

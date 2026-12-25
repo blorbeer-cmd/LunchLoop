@@ -31,7 +31,7 @@ from . import vorschau as ansicht
 from .ablauf import (ANBIETER_GEAENDERT, FRIST_NEIN_ANFANG, bestaetigte_menues, bestaetigte_preise, bestaetigung_eingabe,
                      bestell_aktion, ist_automatik_kennung, trotz_frist_eingabe)
 from .app import angaben
-from .warteschlange import ANGEHALTEN, MAX_WARTEND, NEUSTART, VOLL, Eintrag, Warteschlange, WarteschlangeVoll
+from .warteschlange import ANGEHALTEN, MAX_WARTEND, NEUSTART, VOLL, VOLL_ANGEHALTEN, Eintrag, Warteschlange, WarteschlangeVoll
 from .schnittstellen import GeheimFehler
 
 AUTO_KENNUNG = "Kennungen, die mit „auto-“ beginnen, sind dem automatischen Bestellen vorbehalten."
@@ -150,7 +150,7 @@ class Bestellsteuerung:
         eintrag = Eintrag(anfrage_id, kennungen, kosten)
         with reihe.bedingung:
             if sum(not e.dran for e in reihe.eintraege) >= MAX_WARTEND:  # auch wenn sie auf die Automatik warten oder die Reihe steht
-                raise WarteschlangeVoll()
+                raise WarteschlangeVoll(VOLL_ANGEHALTEN if reihe.angehalten else VOLL)
             reihe.eintraege.append(eintrag)
             self._reihe_sichern()
         try:
@@ -768,8 +768,8 @@ class Bestellsteuerung:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except (abruf_modul.AbrufFehler, GeheimFehler) as problem:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
-        except WarteschlangeVoll:
-            return fehler(HTTPStatus.CONFLICT, VOLL)
+        except WarteschlangeVoll as problem:
+            return fehler(HTTPStatus.CONFLICT, str(problem))
         except Belegt:
             return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
         return antwort(HTTPStatus.CREATED, {**self._einordnen(anfrage_id, ergebnis), "wiederholt": False,
@@ -889,11 +889,11 @@ class Bestellsteuerung:
                 return self._beides_senden(anfrage_id, teile, id_ab, id_be)
         except AuftragVerworfen:  # beim Warten abgebrochen
             return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
-        except WarteschlangeVoll:
+        except WarteschlangeVoll as problem:
             with self.schreib_sperre:
                 for kennung in (id_ab, id_be):
                     self._ungesendet_verwerfen(kennung)
-            return fehler(HTTPStatus.CONFLICT, VOLL)
+            return fehler(HTTPStatus.CONFLICT, str(problem))
 
     def _beides_senden(self, anfrage_id, teile, id_ab, id_be) -> tuple[HTTPStatus, dict]:
         with self.schreib_sperre:
@@ -1035,8 +1035,8 @@ class Bestellsteuerung:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except (abruf_modul.AbrufFehler, GeheimFehler) as problem:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
-        except WarteschlangeVoll:
-            return fehler(HTTPStatus.CONFLICT, VOLL)
+        except WarteschlangeVoll as problem:
+            return fehler(HTTPStatus.CONFLICT, str(problem))
         except Belegt:
             return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
         return antwort(HTTPStatus.CREATED, {**self._einordnen(anfrage_id, ergebnis), "wiederholt": False,
