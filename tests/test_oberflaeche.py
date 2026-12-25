@@ -3876,6 +3876,59 @@ class Oberflaeche(unittest.TestCase):
         expect(andere.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "bestellt")
         self.assertEqual(andere.evaluate("[...zustand.auswahl]"), ["anna|2026-12-09"])
 
+    def test_haekchen_kippt_nie_in_die_gegenaktion(self):
+        # Review PR #64, Runde 2: Die Seite hat den Auftrag eines anderen Geräts gar nicht gesehen, oder dessen Ausgang war zuerst unklar.
+        self.anbieter.bestellt.add(("ben", MONTAG))
+        self.kinder_anlegen()
+        abgleichen = "statusZeilenAktualisieren()"
+        for unklar in (False, True):
+            with self.subTest(unklar=unklar):
+                self.anbieter.bestellt = {("ben", MONTAG)}
+                abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG])
+                seite = self.seite("pc")
+                for zelle in ("anna|2026-12-07", "ben|2026-12-07", "anna|2026-12-09"):
+                    seite.locator(f'[id="w-{zelle}"]').check()
+                if unklar:
+                    with self.dienst.auftrag_laufend("auftrag-anzeige-1", [("anna", MONTAG)]), \
+                            self.dienst.auftrag_laufend("auftrag-anzeige-2", [("ben", MONTAG)], "abbestellen"):
+                        seite.evaluate(abgleichen)
+                        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-09"])
+                    echt = self.dienst.uebersicht
+
+                    def ohne_stand(*angaben, **weitere):
+                        daten = echt(*angaben, **weitere)
+                        for kind in daten["kinder"]:
+                            for tag in kind["tage"]:
+                                if tag["datum"] == "2026-12-07":
+                                    tag["status"] = "unbekannt"
+                        return daten
+                    with patch.object(self.dienst, "uebersicht", ohne_stand):
+                        seite.evaluate(abgleichen)
+                        expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "unbekannt")
+                        self.assertNotIn("ben|2026-12-07", seite.evaluate("[...zustand.auswahl]"))  # ein ungelesener Tag würde bestellt
+                self.anbieter.bestellt = {("anna", MONTAG)}
+                abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG])
+                seite.evaluate(abgleichen)
+                expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "bestellt")
+                expect(seite.locator('[data-zeile="ben|2026-12-07"]')).to_have_attribute("data-status", "nicht_bestellt")
+                self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-09"])
+
+    def test_ruhendes_haekchen_gilt_nicht_fuer_ein_neues_konto(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        for zelle in ("anna|2026-12-07", "ben|2026-12-07"):
+            seite.locator(f'[id="w-{zelle}"]').check()
+        seite.evaluate("location.hash = '#/automatik'")
+        expect(seite.locator('[data-zeile]')).to_have_count(0)
+        self.aendern({"kind": "anna", "name": "Anna", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "anna-neu", "kennwort": "kennwort-neu"})
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG])
+        with self.dienst.auftrag_laufend("auftrag-anzeige-1", [("anna", MONTAG), ("ben", MONTAG)]):
+            seite.evaluate("location.hash = '#/woche'")
+            expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "wird_bestellt")
+        seite.evaluate("statusZeilenAktualisieren()")
+        expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "nicht_bestellt")
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])
+
     def test_gescheitertes_abbrechen_bleibt_in_der_leiste_stehen(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
