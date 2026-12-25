@@ -298,6 +298,9 @@
   .auswahlleiste { min-height: calc(var(--knopf) + 2 * var(--space-2) + 2px); }
   .auswahl-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
   .auswahl-text strong { font-size: var(--text-l); }
+  .auswahl-stand { position: relative; display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
+  .auswahl-stand .symbol { flex: none; width: 1rem; height: 1rem; stroke-width: 3; color: var(--plum); }
+  .auswahlleiste:not(.aktiv) .auswahl-stand .symbol { display: none; }  /* ohne Auswahl steht dort der Zeitraum */
   /* Rollende Ziffern (bewegung.js): Der neue Wert (.wert) bleibt als Text stehen, die sichtbare Walze darüber besteht nur aus CSS-Inhalt. */
   .zahl { position: relative; white-space: nowrap; }
   .wert { opacity: 0; }
@@ -315,8 +318,9 @@
     .zweizeilig .auswahl-text { display: grid; align-content: center; min-height: 4.5rem; }
   }
   @media (max-width: 40rem) { .auswahl-text { min-height: 6.5rem; align-content: center; } }
-  /* Je Kind die Tage der gewählten Aktion, bei „Bestellen und abbestellen“ beide („Anna 25 / 12“); Vorleser und Tooltip nennen es ausgeschrieben, die Farbe ist nur Zusatz. */
+  /* „Anna 25 / 12“: erst die Tage zum Bestellen, dann die zum Abbestellen; Vorleser und Tooltip nennen es ausgeschrieben, die Farbe ist nur Zusatz. */
   .zahl-bestellen { color: var(--plum); font-weight: 650; }
+  .zahl-lesen { color: var(--muted-ink); font-weight: 650; }
   .zahl-abbestellen { color: var(--berry); font-weight: 650; }
   .nur-vorleser { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .je-kind { position: relative; }
@@ -506,9 +510,9 @@
     &:has(.auswahlleiste.zweizeilig) :is(button, input, a) { scroll-margin-bottom: calc(var(--leiste-unten) + 3 * var(--touch) + 3 * var(--space-3)); }
     .auswahl-text { flex: 1 1 0; min-height: 0; gap: 0 var(--space-2); line-height: 1.2; }
     .auswahl-text strong { font-size: var(--text-s); }
-    #auswahlzahl.zeitraum { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }  /* steht schon in der Zeile oben */
+    .auswahl-stand:has(.zeitraum) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }  /* steht schon in der Zeile oben */
     .gesperrt-zahl { display: none; }  /* die Tage zeigen es selbst */
-    #auswahlzahl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #auswahlzahl { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .auswahlleiste:not(.aktiv) #auswahlzahl { white-space: normal; }  /* „Nächste Woche“ darf umbrechen, damit die Leiste ohne Auswahl auch mit breiter Schrift niedrig bleibt */
     /* Auch mit breiter Schrift bleibt die Leiste niedrig: höchstens zwei Zeilen Zahlen. Was nicht passt, steht in einer eigenen Zeile (.zweizeilig, leiste.js). */
     #auswahlsumme { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 0.75rem; }

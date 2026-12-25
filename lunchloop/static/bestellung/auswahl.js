@@ -1,5 +1,5 @@
 /* Gewählte Tage und das MensaMax-Konto, zu dem sie gehören. */
-import {zustand} from "./zustand.js";
+import {app, zustand} from "./zustand.js";
 
 export function menueHinweisLoeschen(schluessel) {
   delete zustand.menueVerfallen[schluessel];
@@ -44,4 +44,11 @@ export function auswahlAbziehen(gewaehlt) {
 
 export function auswahlTage(fest = null) {  // fest: eine beim Start festgehaltene Auswahl (Kopie), sonst die aktuelle
   return [...(fest ? fest.auswahl : zustand.auswahl)].map((s) => { const [kind, datum] = s.split("|"); return {kind, datum}; });
+}
+
+/* Wie viele gewählte Tage gerade nicht zu sehen sind (andere Woche, ausgeblendeter Wochentag). */
+export function anzahlAusserhalb() {
+  const sichtbar = new Set(app.detailtafel ? [...document.querySelectorAll("#wochenkarte [data-zeile]")].map((z) => z.dataset.zeile)
+    : [...document.querySelectorAll("[data-quadrat]")].map((q) => q.dataset.quadrat));
+  return [...zustand.auswahl].filter((s) => !sichtbar.has(s)).length;
 }

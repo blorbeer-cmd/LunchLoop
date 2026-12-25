@@ -33,15 +33,15 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         woche = seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]')
         stand = seite.evaluate("""() => { document.querySelector('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click();
           return [document.querySelector("#auswahlzahl").textContent, document.querySelectorAll('[data-quadrat^="anna|2026-12"].gewaehlt').length]; }""")
-        self.assertRegex(stand[0], r"^\d+ gewählt$")
-        anzahl = int(stand[0].split()[0])
+        self.assertRegex(stand[0], r"^\d+$")
+        anzahl = int(stand[0])
         self.assertGreater(anzahl, 1)
         self.assertEqual(stand[1], anzahl)
         self.assertGreaterEqual(seite.evaluate("window.bewegungen.filter((b) => b === 'quadrat').length"), anzahl)
         # Ein Tag weniger: Die Zahl rollt, der Text nennt dabei nie einen Zwischenwert.
         waehrend = seite.evaluate("""() => { document.querySelector('[data-quadrat^="anna|2026-12"].gewaehlt').click();
           const z = document.querySelector("#auswahlzahl"); return [z.textContent, z.querySelectorAll(".rolle").length]; }""")
-        self.assertEqual(waehrend, [f"{anzahl - 1} gewählt", 1])
+        self.assertEqual(waehrend, [str(anzahl - 1), 1])
         self.fertig(seite)
         self.assertEqual(seite.evaluate("document.querySelector('#auswahlzahl').children.length"), 0)  # danach wieder reiner Text
         expect(woche).to_have_attribute("aria-pressed", "mixed")
@@ -53,12 +53,12 @@ class Bewegung(test_oberflaeche.Oberflaeche):
           if (this.classList.contains("rolle")) { l.pause(); l.currentTime = 150; } return l; }; }""")
         seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click()
         zahl = seite.locator("#auswahlzahl")
-        expect(zahl).to_have_text("5 gewählt")
+        expect(zahl).to_have_text("5")
         for anzahl, ziel in ((4, '[data-quadrat^="anna|2026-12-07"]'), (9, 'button.wochenwahl[data-kind="ben"][data-woche="2026-12-07"]')):
             seite.locator(ziel).first.click()
-            expect(zahl).to_have_text(f"{anzahl} gewählt")
+            expect(zahl).to_have_text(str(anzahl))
             self.assertEqual(zahl.locator(".rolle").count(), 1)
-            self.assertEqual(zahl.aria_snapshot(), f"- status: {anzahl} gewählt")
+            self.assertEqual(seite.locator(".auswahl-stand").aria_snapshot(), f'- status "{anzahl} gewählt":\n  - text: Gewählt\n  - strong: "{anzahl}"')
             self.assertGreater(seite.locator("#aktion .rolle").count(), 0)
             self.assertRegex(seite.locator("#aktion").aria_snapshot(), rf'^- button "{anzahl} bestellen · {anzahl * 380 // 100},{anzahl * 380 % 100:02d} € …"')
 

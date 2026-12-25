@@ -248,14 +248,12 @@ Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026). Nur Oberfläch
 
 ## 1.14.0
 
-Vorschau und Auswahlleiste ohne „außerhalb“ (Rückmeldung des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+Vorschau ohne „außerhalb“ und kürzere Auswahlleiste (Rückmeldung des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
 
 - Die Vorschau behandelt alle gewählten Tage gleich, egal ob ihre Woche gerade zu sehen ist. „Alle außerhalb“, der Vermerk „außerhalb der Ansicht“ und die
   Liste „Außerhalb · bei dieser Aktion unverändert“ entfallen.
 - Gewählte Tage, die nicht zur Aktion passen, nennt ein Satz, etwa „5 weitere gewählte Tage sind schon bestellt und bleiben unverändert.“ Er zählt jetzt
   auch die Tage der gezeigten Wochen.
-- Der Chip „n außerhalb“ in der Leiste entfällt. „n gewählt“ zählt weiter alle gewählten Tage.
-- Die Leiste nennt je Kind nur die Tage der gewählten Aktion („Anna 6 · Ben 4“ statt „Anna 3 / 0 / 3 ?“), nur bei „Bestellen und abbestellen“ beide Zahlen.
-- Ungelesene Tage zählen im Hauptknopf mit („10 bestellen …“ statt „3 + 7 bestellen …“). Menü, Tooltip, Vorleser und Vorschau nennen sie weiter einzeln.
-- Ist im Zeitraum nichts mehr offen, steht „Alles bestellt“ in der Leiste.
-- Entfallen: `ausserhalbEintraege`, `auswahlHinweis`, `#auswahlliste`, `.chip-knopf`, `.zahl-lesen`.
+- In der Leiste steht statt „10 gewählt“ und dem Chip „3 außerhalb“ nur noch „✓ 10 (3)“. In Klammern stehen die gewählten Tage, die gerade nicht zu
+  sehen sind; ohne solche Tage entfällt die Klammer. Tooltip und Vorleser sagen es ausgeschrieben. Die Zahlen je Kind und der Hauptknopf bleiben.
+- `ausserhalbEintraege` heißt jetzt `anzahlAusserhalb` und liefert die Zahl. Entfallen: `auswahlHinweis`, `#auswahlliste`, `.chip-knopf`.
