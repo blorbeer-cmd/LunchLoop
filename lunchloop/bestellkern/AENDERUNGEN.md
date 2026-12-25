@@ -302,3 +302,4 @@ Weitere Bestellungen einreihen (Entscheidung des Nutzers vom 25.12.2026).
   „bitte warten“. Eine wartende Bestellung mit ungelesenen Tagen sperrt „Abrufen“ nicht mehr.
 - Eine volle Reihe, die angehalten ist, nennt „fortsetzen oder abbrechen“ (`VOLL_ANGEHALTEN`), und das Bestellfenster verspricht kein Einreihen, wenn schon drei
   warten.
+- `bestellungen()` nennt je Auftrag `kinder`, `von` und `bis`. Die Leiste zeigt sie („Ben · Di., 08.12.“), auch im zugänglichen Namen der Knöpfe.

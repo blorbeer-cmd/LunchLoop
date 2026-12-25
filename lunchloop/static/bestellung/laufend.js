@@ -5,14 +5,14 @@ import {ansichtAbgleichen} from "./ansicht.js";
 import {abbruchHinweis, beidesLesen, stoppHinweis} from "./auftrag.js";
 import {ergebnisAnzeigen, ergebnisZeigen, hinweisEntfernen} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
-import {$, el} from "./grund.js";
+import {$, datumKnapp, datumKurz, el} from "./grund.js";
 import {app, zustand} from "./zustand.js";
 
 const ABSTAND_MS = 2000;
 const TITEL = {bestellen: "Bestellung läuft", abbestellen: "Abbestellung läuft", beides: "Ab- und Bestellung läuft"};
 const TITEL_WARTET = {bestellen: "Bestellung wartet", abbestellen: "Abbestellung wartet", beides: "Ab- und Bestellung wartet"};
 let timer = null, nummer = 0;
-let gesendet = null;  // Auftrag, den das offene Fenster gerade gesendet hat: {id, knopf, wartet}
+let gesendet = null;  // Auftrag, den das offene Fenster gerade gesendet hat: {id, knopf, status, wartet}, danach {fertig: true}
 
 /* Die Leiste für die Ansicht. Ohne laufenden Auftrag ist sie verborgen und nimmt keinen Platz ein. */
 export function laufendLeiste() {
@@ -21,10 +21,17 @@ export function laufendLeiste() {
   return leiste;
 }
 
+/* Worum es geht, etwa „Ben · Di., 08.12.“: unterscheidet mehrere Bestellungen, auch im Namen der Knöpfe. */
+function worum(b) {
+  const namen = (zustand.kinder || []).filter((k) => b.kinder?.includes(k.id)).map((k) => k.name).join(", ");
+  const tage = !b.von ? "" : b.von === b.bis ? datumKurz(b.von) : `${datumKnapp(b.von)} bis ${datumKnapp(b.bis)}`;
+  return [namen, tage].filter(Boolean).join(" · ");
+}
+
 function zeile(b) {
   const knopf = el("button", {klasse: "knopf gefahr", type: "button", onclick: () => abbrechen(b.id)}, "Abbrechen");
   const zahl = el("span", {klasse: "muted small", "data-lauf-zahl": ""});
-  return el("div", {klasse: "lauf", "data-lauf": b.id}, el("div", {klasse: "lauf-text"}, el("strong", {}, b.automatik ? "Automatische Bestellung läuft" : TITEL[b.aktion]), zahl),
+  return el("div", {klasse: "lauf", "data-lauf": b.id}, el("div", {klasse: "lauf-text"}, el("strong", {}, b.automatik ? "Automatische Bestellung läuft" : TITEL[b.aktion]), el("span", {klasse: "small", "data-lauf-worum": ""}), zahl),
     b.automatik ? null : knopf, el("progress", {"aria-label": "Bearbeitete Tage"}), el("div", {klasse: "lauf-halt small", role: "status", hidden: true}, el("p", {}),
       el("button", {klasse: "knopf", type: "button", onclick: (e) => fortsetzen(b.id, e.currentTarget)}, "Fortsetzen")), el("p", {klasse: "lauf-fehler small", role: "alert", hidden: true}));
 }
@@ -38,6 +45,9 @@ function fuellen(leiste) {
     if (!z) { z = zeile(b); leiste.append(z); }
     const balken = z.querySelector("progress"), knopf = z.querySelector(":scope > button"), halt = z.querySelector(".lauf-halt");
     if (!b.automatik) z.querySelector("strong").textContent = (b.wartet ? TITEL_WARTET : TITEL)[b.aktion];
+    const thema = worum(b), benennen = (k, was) => { const name = thema ? `${was}: ${thema}` : was; if (k.getAttribute("aria-label") !== name) k.setAttribute("aria-label", name); };
+    z.querySelector("[data-lauf-worum]").textContent = thema;
+    benennen(halt.querySelector("button"), "Fortsetzen");
     balken.hidden = !!b.wartet;
     halt.hidden = !b.angehalten;
     if (halt.firstChild.textContent !== (b.angehalten || "")) halt.firstChild.textContent = b.angehalten || "";
@@ -47,16 +57,17 @@ function fuellen(leiste) {
     const abbruch = b.abbruch || b.abbruchLaeuft, fehler = z.querySelector(".lauf-fehler"), text = (!abbruch && b.fehler) || "";
     if (fehler.textContent !== text) fehler.textContent = text;  // nur bei einer Änderung: Vorleser sagen es einmal an
     fehler.hidden = !text;
-    if (knopf) { knopf.disabled = !!abbruch; knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen"; }
+    if (knopf) { knopf.disabled = !!abbruch; knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen"; benennen(knopf, knopf.textContent); }
   }
   leiste.hidden = !laufend.length;
 }
 function zeigen() { const leiste = $("#bestellung-laeuft"); if (leiste) fuellen(leiste); fensterZeigen(); }
 
-/* Das Fenster, aus dem gerade gesendet wurde: Muss der Auftrag warten, steht das dort, und das Fenster darf zu. */
-export function imFenster(id, knopf) { gesendet = {id, knopf, wartet: false}; reihenHinweis(); }
-/* Der Auftrag ist fertig (id) oder ein neues Vorschaufenster ersetzt das bisherige (ohne id). */
-export function nichtImFenster(id = null) { if (!id || gesendet?.id === id) gesendet = null; reihenHinweis(); }
+/* Das Fenster, aus dem gerade gesendet wurde: Muss der Auftrag warten, steht das dort, und das Fenster darf zu.
+   status: Zeile, die vom Lesen und Bestellen spricht; sie ist beim Warten verborgen. */
+export function imFenster(id, knopf, status = null) { gesendet = {id, knopf, status, wartet: false}; reihenHinweis(); }
+/* Der Auftrag ist fertig (id): Sein Fenster kündigt bis zum Ergebnis nichts mehr an. Oder ein neues Vorschaufenster ersetzt das bisherige (ohne id). */
+export function nichtImFenster(id = null) { if (!id) gesendet = null; else if (gesendet?.id === id) gesendet = {fertig: true}; reihenHinweis(); }
 
 /* Schon vor dem Bestätigen: Läuft etwas, wird diese Bestellung eingereiht. */
 const VORAB = "Gerade läuft eine andere Bestellung. Diese wird eingereiht und startet danach von selbst.";
@@ -79,10 +90,12 @@ function fensterZeigen() {
   const b = gesendet && zustand.bestellungen.laufend.find((x) => x.id === gesendet.id);
   if (!b || !!b.wartet === gesendet.wartet) return;
   gesendet.wartet = !!b.wartet;
+  if (gesendet.status) gesendet.status.hidden = gesendet.wartet;
   gesendet.knopf.textContent = b.wartet ? "Eingereiht" : "Wird gesendet …";  // danach nennt der Knopf wieder den Fortschritt
 }
 
 async function fortsetzen(id, knopf) {
+  const fokus = document.activeElement === knopf;
   knopf.disabled = true;
   const r = await app.api("POST", "bestellen/fortsetzen", {anfrage_id: id});
   knopf.disabled = false;
@@ -90,6 +103,7 @@ async function fortsetzen(id, knopf) {
   if (!b) return;
   b.fehler = r.ok ? null : r.daten.fehler || "Fortsetzen hat nicht geklappt. Bitte noch einmal versuchen.";
   zeigen();
+  if (fokus) (r.ok ? knopf.closest(".lauf")?.querySelector(":scope > button") : knopf)?.focus();  // „Fortsetzen“ verschwindet gleich
   if (r.ok) planen(0);
 }
 

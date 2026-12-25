@@ -304,7 +304,7 @@ class Bestellsteuerung:
     def bestellungen(self) -> dict:
         """Laufende Aufträge mit Fortschritt und fertige, deren Ergebnis noch keine Seite gezeigt hat. Nur lesen, für jede Seite und jedes
         Gerät: So bleiben Fortschritt und „Abbrechen“ erreichbar, wenn das Bestellfenster oder die App geschlossen war. Eine kombinierte
-        Aktion ist ein Eintrag (Gesamtkennung). „gesamt“ zählt die gewählten Tage, nach dem Planen die geplanten. „wartet“: noch nicht an der
+        Aktion ist ein Eintrag (Gesamtkennung). „kinder“, „von“ und „bis“ sagen, worum es geht. „gesamt“ zählt die gewählten Tage, nach dem Planen die geplanten. „wartet“: noch nicht an der
         Reihe, „angehalten“: Grund, warum die Reihe steht (nur beim ersten wartenden)."""
         reihe, angehalten = self._reihe.stand()
         with self._laufend_sperre:
@@ -319,7 +319,9 @@ class Bestellsteuerung:
         laufend = []
         for k, aktion, teile, stopp in auftraege:  # ohne _laufend_sperre: Der Speicher hat seine eigene Sperre
             staende = [(self.fortschritt(teil), paare) for teil, paare in teile]
+            tage = sorted(datum for _, paare in teile for _, datum in paare)
             laufend.append({"id": k, "aktion": aktion, "automatik": ist_automatik_kennung(k), "abbruch": stopp,
+                            "kinder": sorted({kind for _, paare in teile for kind, _ in paare}), "von": tage[0], "bis": tage[-1],
                             "bearbeitet": sum(s["bearbeitet"] for s, _ in staende),
                             "gesamt": sum(s["gesamt"] or len(paare) for s, paare in staende)})
         platz = {e.id: nr for nr, e in enumerate(reihe)}
