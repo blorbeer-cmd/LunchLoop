@@ -17,6 +17,7 @@ const WINKEL = 58;     // Grad zwischen zwei Seiten der Trommel: größer dreht 
 
 let zug = null;        // laufende Geste: {id, x, y, zeit, dx, dy, zieht}
 let nummer = 0;        // nur die jüngste Geste blättert
+let gezeigt = 0;       // wie weit die Trommel gerade gedreht ist, in Seiten: 0 der gezeigte Zeitraum vorn, -1 der nächste, 1 der vorherige
 const nachbarn = new Map();  // Richtung (1 weiter, -1 zurück) → Element neben dem gezeigten Zeitraum
 
 /* Bewegt wird, was zum Zeitraum gehört: die Wochenliste, mit Detailtafel die Tafel. Immer neu gesucht, weil ein Abgleich sie jederzeit ersetzen kann. */
@@ -74,17 +75,20 @@ function nachbarZeigen(f, richtung) {
 function aufraeumen() {
   for (const nachbar of nachbarn.values()) nachbar.remove();
   nachbarn.clear();
+  gezeigt = 0;
   const f = flaeche();
   if (f) Object.assign(f.style, {transform: "", transformOrigin: "", opacity: ""});
 }
 function schrittweite(f) { return f.offsetWidth + ABSTAND; }
 
-/* Lage auf der Trommel: 0 vorn, 1 und -1 eine Seite weiter (dort ist sie nicht mehr zu sehen). Immer dieselben Schritte, damit der Browser dazwischen dreht. */
+/* Lage auf der Trommel: 0 vorn, 1 und -1 eine Seite weiter (dort ist sie nicht mehr zu sehen). Immer dieselben Schritte, damit der Browser dazwischen dreht. Die
+   Kante zwischen zwei Seiten steht am weitesten vor: Um so viel rückt die Trommel nach hinten, sonst ragte sie über die Zeilen darüber. */
 function lage(anteil, f) {
-  const radius = schrittweite(f) / 2 / Math.tan(WINKEL * Math.PI / 360), weg = Math.abs(anteil);
+  const radius = schrittweite(f) / 2 / Math.tan(WINKEL * Math.PI / 360), weg = Math.min(1, Math.abs(anteil));
+  const vorstand = radius / Math.cos(WINKEL * Math.PI / 360) * Math.cos((0.5 - Math.min(weg, 1 - weg)) * WINKEL * Math.PI / 180) - radius;
   return {
-    transform: `perspective(${Math.round(2.6 * f.offsetWidth)}px) translateZ(${-radius}px) rotateY(${anteil * WINKEL}deg) translateZ(${radius}px)`,
-    opacity: weg >= 1 ? 0 : 1 - 0.45 * weg,
+    transform: `perspective(${Math.round(2.6 * f.offsetWidth)}px) translateZ(${-radius - vorstand}px) rotateY(${Math.sign(anteil) * weg * WINKEL}deg) translateZ(${radius}px)`,
+    opacity: weg === 1 ? 0 : 1 - 0.45 * weg,
   };
 }
 
@@ -93,14 +97,16 @@ function verschieben(dx) {
   const f = flaeche();
   if (!f || ruhig()) return;
   if (dx) nachbarZeigen(f, dx < 0 ? 1 : -1);
-  const anteil = Math.max(-1, Math.min(1, dx / schrittweite(f)));
-  Object.assign(f.style, lage(anteil, f));
-  for (const [richtung, nachbar] of nachbarn) Object.assign(nachbar.style, lage(Math.max(-1, Math.min(1, anteil + richtung)), f));
+  gezeigt = Math.max(-1, Math.min(1, dx / schrittweite(f)));
+  Object.assign(f.style, lage(gezeigt, f));
+  for (const [richtung, nachbar] of nachbarn) Object.assign(nachbar.style, lage(gezeigt + richtung, f));
 }
 function gleitenNach(dx, angaben) {
-  const f = flaeche(), teile = [f, ...nachbarn.values()], stand = (teil) => ({transform: teil.style.transform || lage(0, f).transform, opacity: teil.style.opacity || 1}), vorher = teile.map(stand);
+  const f = flaeche(), von = gezeigt;
   verschieben(dx);
-  return Promise.allSettled(teile.map((teil, i) => teil.animate([vorher[i], stand(teil)], angaben).finished));
+  // Auf halbem Weg steht die Kante vorn: Dort bekommt die Bewegung einen eigenen Schritt.
+  const halb = Math.sign(von + gezeigt) / 2, offset = (halb - von) / (gezeigt - von), schritte = [{anteil: von}, ...(offset > 0 && offset < 1 ? [{anteil: halb, offset}] : []), {anteil: gezeigt}];
+  return Promise.allSettled([[0, f], ...nachbarn].map(([richtung, teil]) => teil.animate(schritte.map(({anteil, ...rest}) => ({...lage(anteil + richtung, f), ...rest})), angaben).finished));
 }
 
 async function zurueckfedern() {
