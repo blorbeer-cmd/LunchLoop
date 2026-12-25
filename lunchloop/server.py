@@ -242,6 +242,8 @@ def handler_bauen(app: Anwendung):
                     status, daten = (dienst.bestellen if len(teile) == 1 else dienst.beides)(eingabe)
                     dienst.abschluss_merken((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None, status, daten)
                     return status, daten
+                if muster == ("GET", "bestellungen"):  # laufende Aufträge mit Fortschritt, fertige ohne gezeigtes Ergebnis
+                    return antwort(HTTPStatus.OK, dienst.bestellungen())
                 if muster == ("POST", "abschluesse", "quittieren"):  # die Oberfläche hat den Ausgang gezeigt
                     return dienst.abschluss_quittieren((eingabe or {}).get("anfrage_id") if isinstance(eingabe, dict) else None)
                 if muster == ("POST", "bestellen", "abbrechen"):  # bricht einen laufenden Auftrag ab; Gesendetes bleibt

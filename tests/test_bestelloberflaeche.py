@@ -240,6 +240,45 @@ class NurWochenliste(Bestellansicht):
         expect(kopf).to_have_attribute("aria-expanded", "false")
         expect(seite.locator("[data-einzelheit]")).to_have_count(0)
 
+    def test_legende_folgt_einem_auftrag_der_bei_offener_ansicht_beginnt(self):
+        self.kinder_anlegen()
+        seite = self.liste("handy")
+        legende = seite.locator(".legende")
+        expect(legende).to_contain_text("Nicht bestellt")
+        self.assertNotIn("Wird bestellt", legende.inner_text())
+        with self.dienst.auftrag_laufend("auftrag-anzeige-1", [("anna", MONTAG)]):
+            seite.evaluate("statusZeilenAktualisieren()")
+            expect(seite.locator('[data-quadrat="anna|2026-12-07"]')).to_have_class("sq wird_bestellt starr")
+            self.assertIn("Wird bestellt", legende.inner_text())
+            self.assertNotIn("Wird abbestellt", legende.inner_text())
+        seite.evaluate("statusZeilenAktualisieren()")
+        self.assertNotIn("Wird bestellt", legende.inner_text())
+
+    def test_laufende_bestellung_als_flache_zeile_mit_eigener_marke(self):
+        self.anbieter.bestellt.add(("ben", DIENSTAG))
+        self.kinder_anlegen()
+        tage = [("anna", MONTAG), ("anna", DIENSTAG)]
+        with self.dienst.auftrag_laufend("auftrag-anzeige-1", tage), self.dienst.auftrag_laufend("auto-2026-12-07-1", [("ben", MONTAG)]), \
+                self.dienst.auftrag_laufend("auftrag-anzeige-2", [("ben", DIENSTAG)], "abbestellen"):
+            for breite in ("handy", "pc"):
+                with self.subTest(breite=breite):
+                    seite = self.liste(breite)
+                    zeilen = seite.locator("#bestellung-laeuft .lauf")
+                    expect(zeilen).to_have_count(3)
+                    expect(zeilen.nth(0)).to_contain_text("0 von 2 bearbeitet")
+                    expect(zeilen.nth(1)).to_contain_text("Automatische Bestellung läuft")
+                    expect(zeilen.nth(1).get_by_role("button")).to_have_count(0)  # sie wird unter „Automatik“ gesteuert
+                    expect(zeilen.nth(2)).to_contain_text("Abbestellung läuft")
+                    expect(seite.locator('[data-quadrat="anna|2026-12-07"]')).to_have_class("sq wird_bestellt starr")
+                    expect(seite.locator('[data-quadrat="ben|2026-12-08"]')).to_have_class("sq wird_abbestellt starr")
+                    expect(seite.locator(".legende")).to_contain_text("Wird abbestellt")
+                    seite.locator('[data-montag="2026-12-07"]').click()
+                    expect(seite.locator('[data-einzelheit="2026-12-08"] .einzel-hinweis')).to_have_text(["Anna: Wird bestellt", "Ben: Wird abbestellt"])
+                    self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+                    self.assertGreaterEqual(zeilen.nth(0).get_by_role("button").bounding_box()["height"], 36)
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=15000)  # fragt von selbst nach
+        expect(seite.locator('[data-quadrat="ben|2026-12-08"]')).to_have_class("sq bestellt")
+
     MONTAGE = "[...document.querySelectorAll('[data-montag]')].map((b) => b.dataset.montag)"
 
     def test_leiste_nimmt_ohne_haken_die_offenen_tage_des_zeitraums(self):
