@@ -664,7 +664,7 @@ class Wischen(Bestellansicht):
     def gezogen(self, seite, dx, ort=".wochenliste"):
         """Wartet, bis der Finger angekommen ist: Der Inhalt ist dann im selben Anteil gedreht, wie der Finger über die Breite gezogen hat."""
         seite.wait_for_function("""([ort, dx]) => { const f = document.querySelector(ort), w = /rotateY\\((-?[\\d.]+)deg/.exec(f.style.transform);
-          return w && Math.abs(w[1] / 58 * (f.offsetWidth + 12) - dx) < 0.5; }""", arg=[ort, dx])
+          return w && Math.abs(w[1] / 90 * (f.offsetWidth + 12) - dx) < 0.5; }""", arg=[ort, dx])
 
     def lage(self, seite, ort=".wochenliste"):
         return seite.locator(ort).evaluate("(f) => [f.style.transform, f.style.opacity, f.getAnimations().length]")
@@ -778,7 +778,7 @@ class Wischen(Bestellansicht):
         self.gezogen(seite, -150)
         nachbar = seite.evaluate(self.NACHBAR)
         self.assertTrue(nachbar["inert"])
-        self.assertTrue(0 <= nachbar["abstand"] <= 16, nachbar)  # Kante an Kante auf der Trommel
+        self.assertTrue(0 <= nachbar["abstand"] <= 16, nachbar)  # Kante an Kante auf dem Würfel
         self.assertIn("KW 53", nachbar["text"])  # der nächste Zeitraum steht schon da, ohne dass etwas geladen wird
         # Er ist nur ein Bild: Kennungen gibt es weiter nur einmal, und der Abgleich sieht keine Abweichung.
         self.assertEqual(seite.locator("[data-montag]").count(), wochen)
