@@ -4097,6 +4097,28 @@ class Oberflaeche(unittest.TestCase):
             expect(seite.locator(f'[data-zeile="{zelle}"]')).to_have_attribute("data-status", "bestellt")
         self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben", "anna"])
 
+    def test_guthaben_der_vorschau_stimmt_auch_wenn_die_laufende_bestellung_endet(self):
+        # Review PR #65, Runde 1: Danach zählte die fertige Bestellung gar nicht mehr, das Guthaben war aber noch das alte.
+        self.kinder_anlegen()
+        weiter = self.erster_lauf_haengt()
+        seite = self.seite("pc")
+        self.absenden(seite, "anna|2026-12-07")
+        seite.locator("#bestaetigen").click()
+        self.assertTrue(self.begonnen.wait(15))
+        seite.evaluate("document.getElementById('fenster').close()")
+        expect(seite.locator("#bestellung-laeuft .lauf")).to_have_count(1)
+        self.absenden(seite, "anna|2026-12-08")
+        konto = seite.locator('[data-konto="anna"]')
+        expect(konto).to_contain_text("danach ca.")
+        vorher = konto.locator("[data-betrag]").last.inner_text()
+        weiter.set()
+        expect(seite.locator("#bestellung-laeuft .lauf")).to_have_count(0, timeout=20000)
+        haken = seite.get_by_role("checkbox", name="Anna Di., 08.12. · bestellen")
+        haken.uncheck()
+        expect(konto).to_have_count(0)
+        haken.check()
+        expect(konto.locator("[data-betrag]").last).to_have_text(vorher)
+
     def test_wartende_bestellung_laesst_sich_in_der_leiste_abbrechen(self):
         self.kinder_anlegen()
         weiter = self.erster_lauf_haengt()
@@ -4137,9 +4159,15 @@ class Oberflaeche(unittest.TestCase):
         expect(zeile).to_contain_text("angehalten")
         self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
         self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna"])
-        zeile.get_by_role("button", name="Fortsetzen").click()
+        self.absenden(seite, "ben|2026-12-09")  # Review PR #65, Runde 1: Bei angehaltener Reihe verspricht das Fenster keinen Start
+        expect(seite.locator("#eingereiht")).to_contain_text("startet aber nicht von selbst")
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#bestaetigen")).to_have_text("Eingereiht")
+        expect(seite.locator("#eingereiht")).to_contain_text("Eingereiht, startet aber nicht von selbst")
+        seite.evaluate("document.getElementById('fenster').close()")
+        zeile.get_by_role("button", name="Fortsetzen").first.click()
         expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
-        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben"])
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben", "ben"])
 
     def test_abgebrochene_kombination_mit_unklarem_tag_nennt_ihn_auch_auf_einer_anderen_seite(self):
         self.anbieter.bestellt.add(("anna", MONTAG))

@@ -281,7 +281,7 @@ export function aufgabenListe(u) {
     if (zustand.aktionEff === "abbestellen") continue;
     const auswahl = kontoAuswahl([...zustand.auswahl].filter(s => s.startsWith(k.id + "|")), zustand.aktionEff);
     if (k.guthaben_cent == null || !auswahl.bestellungen || auswahl.erstattung == null) continue;
-    const verfuegbar = k.guthaben_cent - vorgemerkt(k.id) + auswahl.erstattung;
+    const verfuegbar = k.guthaben_cent - vorgemerkt(k) + auswahl.erstattung;
     if (verfuegbar < auswahl.kosten) {
       const zusatz = auswahl.erstattung ? "Nach Abbestellung voraussichtlich " : "";
       zeilen.push(zeile("hinweis", `Guthaben von ${k.name} reicht nicht für die Auswahl`, `${zusatz}${euro(verfuegbar)} für ${auswahl.cent == null ? "mindestens " : ""}${euro(auswahl.kosten)} · Aufladen geht nur in MensaMax`));

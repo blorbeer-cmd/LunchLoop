@@ -3,7 +3,7 @@
 
 Eine bestätigte Bestellung, die auf eine andere warten muss, ist ab der Bestätigung ein laufender Auftrag (Kennung gesperrt, abbrechbar,
 Tage in Arbeit). Gesendet wird erst, wenn sie an der Reihe ist, und erst nach denselben Prüfungen wie ohne Warten (Vorschau, Konto, Pause,
-Frist). Fehlt der vorigen Bestellung eine Bestätigung von MensaMax, hält die Reihe an, bis jemand sie fortsetzt. Die Reihe überdauert
+Frist). Fehlt der vorigen Bestellung (auch der Automatik) eine Bestätigung von MensaMax, hält die Reihe an, bis jemand sie fortsetzt. Die Reihe überdauert
 keinen Neustart: Was dann noch wartete, wird nie nachgeholt, sondern als „nicht gesendet“ gemeldet (Bestellsteuerung.wartende_abschliessen).
 """
 
@@ -41,6 +41,8 @@ class Warteschlange:
         self.bedingung = threading.Condition()  # schützt alles hier; darin darf _laufend_sperre genommen werden, nie umgekehrt
         self.eintraege: list[Eintrag] = []
         self.angehalten = False
+        self.automatik: set[str] = set()  # automatische Bestellungen, auf die gewartet wird: Auch ihr unklarer Ausgang hält die Reihe an
+        self.nachzumelden: list[list[str]] = []  # nach einem Neustart nicht gesendet und noch von niemandem gesehen: [Kennung, Teile …]
 
     def stand(self) -> tuple[list[Eintrag], bool]:
         with self.bedingung:

@@ -147,13 +147,13 @@ class Bestellsteuerung:
             kosten[kind] = kosten.get(kind, 0) + (preis or 0)
         eintrag = Eintrag(anfrage_id, kennungen, kosten)
         with reihe.bedingung:
-            if len(reihe.eintraege) > MAX_WARTEND:
+            if sum(not e.dran for e in reihe.eintraege) >= MAX_WARTEND:  # auch wenn sie auf die Automatik warten oder die Reihe steht
                 raise WarteschlangeVoll()
             reihe.eintraege.append(eintrag)
             self._reihe_sichern()
         try:
             with reihe.bedingung:
-                while not (reihe.eintraege[0] is eintrag and not reihe.angehalten and not self._automatik_sendet()):
+                while not (reihe.eintraege[0] is eintrag and not self._automatik_abwarten() and not reihe.angehalten):
                     if any(self._gestoppt(k) for k in kennungen):
                         break
                     eintrag.gewartet = True
@@ -196,9 +196,18 @@ class Bestellsteuerung:
                 self._ungesendet_endgueltig(k)
         raise AuftragVerworfen(eintrag.id)
 
-    def _automatik_sendet(self) -> bool:
+    def _automatik_abwarten(self) -> bool:
+        """Unter reihe.bedingung: ob noch eine Automatik sendet. Ist sie fertig und fehlt ihr eine Bestätigung, hält die Reihe an."""
+        reihe = self._reihe
         with self._laufend_sperre:
-            return any(ist_automatik_kennung(k) and any(versuche) for k, versuche in self._laufend.items())
+            sendet = {k for k, versuche in self._laufend.items() if ist_automatik_kennung(k) and any(versuche)}
+        reihe.automatik |= sendet
+        if sendet:
+            return True
+        if reihe.automatik:
+            reihe.angehalten = self._bestaetigung_fehlt(tuple(reihe.automatik)) or reihe.angehalten
+            reihe.automatik.clear()
+        return False
 
     def _bestaetigung_fehlt(self, kennungen: tuple[str, ...]) -> bool:
         """Ob nach diesem Auftrag ein gesendeter Tag ohne Bestätigung blieb (dieselbe Regel wie zwischen den Teilen eines großen Auftrags)."""
@@ -210,18 +219,23 @@ class Bestellsteuerung:
     def _reihe_sichern(self) -> None:
         """Unter reihe.bedingung: Kennungen für die Meldung nach einem Neustart. Ohne sie fehlt nur diese Meldung."""
         with suppress(sqlite3.Error):
-            self.speicher.warteschlange_setzen([list(e.kennungen) for e in self._reihe.eintraege])
+            self.speicher.warteschlange_setzen(self._reihe.nachzumelden + [[e.id, *(k for k in e.kennungen if k != e.id)] for e in self._reihe.eintraege])
 
     def wartende_abschliessen(self) -> None:
         """Nach dem Start: Bestellungen, die beim Ende der App noch warteten, werden nie nachgeholt. Jede erscheint als „nicht gesendet“;
-        hat eine schon gesendet, klärt das Aktionsprotokoll sie wie bisher."""
+        hat eine schon gesendet, klärt das Aktionsprotokoll sie wie bisher. Gespeichert bleibt die Meldung, bis eine Seite sie gezeigt hat: Der
+        erste Start danach kann ein Hintergrundlauf ohne Fenster sein."""
+        offen = []
         for kennungen in self.speicher.warteschlange_laden():
             if not kennungen or any(self.speicher.buchungen(k) or self.speicher.bestellanfrage_laden(k) is not None for k in kennungen):
                 continue
             for k in kennungen:
                 self._verwerfen(k)
             self.abschluss_merken(kennungen[0], HTTPStatus.CONFLICT, {"fehler": NEUSTART.format(name=angaben().name)})
-        self.speicher.warteschlange_setzen([])
+            offen.append(kennungen)
+        with self._reihe.bedingung:
+            self._reihe.nachzumelden = offen
+            self._reihe_sichern()
 
     def bestellung_fortsetzen(self, anfrage_id) -> tuple[HTTPStatus, dict]:
         """Setzt die angehaltene Reihe fort, wenn die genannte Bestellung noch wartet."""
@@ -271,6 +285,10 @@ class Bestellsteuerung:
         with self._laufend_sperre:
             self._abschluesse.pop(anfrage_id, None)
             self._fertige.pop(anfrage_id, None)
+        with self._reihe.bedingung:
+            if any(e[0] == anfrage_id for e in self._reihe.nachzumelden):
+                self._reihe.nachzumelden = [e for e in self._reihe.nachzumelden if e[0] != anfrage_id]
+                self._reihe_sichern()
         return antwort(HTTPStatus.OK, {"quittiert": True})
 
     # --- Fortschritt für jede Seite (Kern 1.15.0, Wunsch des Nutzers vom 25.12.2026) ------------------------------------
@@ -278,7 +296,7 @@ class Bestellsteuerung:
         """Laufende Aufträge mit Fortschritt und fertige, deren Ergebnis noch keine Seite gezeigt hat. Nur lesen, für jede Seite und jedes
         Gerät: So bleiben Fortschritt und „Abbrechen“ erreichbar, wenn das Bestellfenster oder die App geschlossen war. Eine kombinierte
         Aktion ist ein Eintrag (Gesamtkennung). „gesamt“ zählt die gewählten Tage, nach dem Planen die geplanten. „wartet“: noch nicht an der
-        Reihe, „angehalten“: Grund, warum die Reihe steht (nur beim ersten wartenden), „kosten“: noch nicht bestätigte Kosten je Kind."""
+        Reihe, „angehalten“: Grund, warum die Reihe steht (nur beim ersten wartenden)."""
         reihe, angehalten = self._reihe.stand()
         with self._laufend_sperre:
             auftraege = [(k, "beides", [(teil, paare) for teil, _, paare in teile], any(teil in self._stopp for teil, _, _ in teile))
@@ -300,21 +318,25 @@ class Bestellsteuerung:
             eintrag = reihe[platz[b["id"]]] if b["id"] in platz else None
             # Ohne Eintrag wird der Auftrag gerade angenommen (das kann einen Klick der vorigen Bestellung lang dauern)
             b["wartet"] = eintrag.wartet if eintrag else bool(reihe) and not b["automatik"]
-            b["kosten"] = self._offene_kosten(eintrag) if eintrag else {}
         laufend.sort(key=lambda b: platz.get(b["id"], len(reihe)) if b["wartet"] else -1)  # stabil: erst was läuft, dann die Reihe
         if angehalten and (erste := next((b for b in laufend if b["wartet"]), None)):
             erste["angehalten"] = ANGEHALTEN
         return {"laufend": laufend, "fertig": fertige}
 
-    def _offene_kosten(self, eintrag: Eintrag) -> dict[str, int]:
-        """Vor dem Planen die bestätigten Kosten, danach nur die noch nicht bestätigten Tage: Die übrigen stecken schon im Guthaben."""
-        zeilen = [b for k in eintrag.kennungen for b in self.speicher.buchungen(k) if b["aktion"] == "bestellen"]
-        if not zeilen:
-            return dict(eintrag.kosten)
+    def eingereihte(self) -> list[Eintrag]:
+        """Laufende und wartende Bestellungen von Hand für `vorgemerkte_kosten`. Vor einer Transaktion des Speichers holen: Die Reihe wird sonst
+        in umgekehrter Reihenfolge der Sperren gelesen."""
+        return self._reihe.stand()[0]
+
+    def vorgemerkte_kosten(self, eintraege: list[Eintrag]) -> dict[str, int]:
+        """Kind -> Cent, die diese Bestellungen vom Guthaben noch verbrauchen (soweit bekannt). In derselben Transaktion wie das Guthaben lesen,
+        damit nichts doppelt oder gar nicht zählt: Vor dem Planen gelten die bestätigten Kosten, danach nur die noch nicht bestätigten Tage."""
         kosten: dict[str, int] = {}
-        for b in zeilen:
-            if b["zustand"] in ("geplant", "gesendet"):
-                kosten[b["kind"]] = kosten.get(b["kind"], 0) + (b["preis_cent"] or 0)
+        for eintrag in eintraege:
+            zeilen = [b for k in eintrag.kennungen for b in self.speicher.buchungen(k) if b["aktion"] == "bestellen"]
+            posten = [(b["kind"], b["preis_cent"]) for b in zeilen if b["zustand"] in ("geplant", "gesendet")] if zeilen else eintrag.kosten.items()
+            for kind, cent in posten:
+                kosten[kind] = kosten.get(kind, 0) + (cent or 0)
         return kosten
 
     def laufende_tage(self) -> dict[tuple[str, str], str]:
