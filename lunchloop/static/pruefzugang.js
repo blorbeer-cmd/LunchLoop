@@ -3,7 +3,7 @@
 import {bereichBis, fensterWochen, spanneSetzen, wocheSetzen} from "./bestellung/zeitraum.js";
 import {abrufen, abrufstandZeigen} from "./bestellung/abruf.js";
 import {statusZeilenAktualisieren, zeilenUnbekannt} from "./bestellung/ansicht.js";
-import {beidesFortschritt} from "./bestellung/auftrag.js";
+import {beidesFortschritt, tageNachladen} from "./bestellung/auftrag.js";
 import {ergebnisAnzeigen} from "./bestellung/ergebnis.js";
 import {fensterOeffnen} from "./bestellung/fenster.js";
 import {el, isoPlus, zeit} from "./bestellung/grund.js";
@@ -17,7 +17,7 @@ import {austauschbar, zustand} from "./bestellung/zustand.js";
 export function pruefzugang(ausDerApp) {
   Object.assign(window, ausDerApp, {
     abrufen, abrufstandZeigen, aktionModusWaehlen, aktionStarten, aufgabenListe, auswahlAktualisieren, beidesFortschritt, bereichBis, el, ergebnisAnzeigen, fensterOeffnen,
-    fensterWochen, gruppeUmschalten, guthabenHinweise, guthabenStand, guthabenText, isoPlus, spanneSetzen, statusZeilenAktualisieren, tagSichtbar, tagZu,
+    fensterWochen, gruppeUmschalten, guthabenHinweise, guthabenStand, guthabenText, isoPlus, spanneSetzen, statusZeilenAktualisieren, tageNachladen, tagSichtbar, tagZu,
     wocheSetzen, zeilenUnbekannt, zeit, zellenImBereich, zustand,
   });
   // Ersetzt ein Test eine dieser Funktionen, benutzt auch die Oberfläche den Ersatz.

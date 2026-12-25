@@ -9,7 +9,9 @@ import {app, zustand} from "./zustand.js";
 
 const ABSTAND_MS = 2000;
 const TITEL = {bestellen: "Bestellung läuft", abbestellen: "Abbestellung läuft", beides: "Ab- und Bestellung läuft"};
+const TITEL_WARTET = {bestellen: "Bestellung wartet", abbestellen: "Abbestellung wartet", beides: "Ab- und Bestellung wartet"};
 let timer = null, nummer = 0;
+let gesendet = null;  // Auftrag, den das offene Fenster gerade gesendet hat: {id, knopf, wartet}
 
 /* Die Leiste für die Ansicht. Ohne laufenden Auftrag ist sie verborgen und nimmt keinen Platz ein. */
 export function laufendLeiste() {
@@ -22,7 +24,8 @@ function zeile(b) {
   const knopf = el("button", {klasse: "knopf gefahr", type: "button", onclick: () => abbrechen(b.id)}, "Abbrechen");
   const zahl = el("span", {klasse: "muted small", "data-lauf-zahl": ""});
   return el("div", {klasse: "lauf", "data-lauf": b.id}, el("div", {klasse: "lauf-text"}, el("strong", {}, b.automatik ? "Automatische Bestellung läuft" : TITEL[b.aktion]), zahl),
-    b.automatik ? null : knopf, el("progress", {"aria-label": "Bearbeitete Tage"}), el("p", {klasse: "lauf-fehler small", role: "alert", hidden: true}));
+    b.automatik ? null : knopf, el("progress", {"aria-label": "Bearbeitete Tage"}), el("div", {klasse: "lauf-halt small", role: "status", hidden: true}, el("p", {}),
+      el("button", {klasse: "knopf", type: "button", onclick: (e) => fortsetzen(b.id, e.currentTarget)}, "Fortsetzen")), el("p", {klasse: "lauf-fehler small", role: "alert", hidden: true}));
 }
 
 /* An Ort und Stelle aktualisieren: Fokus und Berührung auf „Abbrechen“ gehen durch den nächsten Stand nicht verloren. */
@@ -32,10 +35,14 @@ function fuellen(leiste) {
   for (const b of laufend) {
     let z = [...leiste.children].find((k) => k.dataset.lauf === b.id);
     if (!z) { z = zeile(b); leiste.append(z); }
-    const balken = z.querySelector("progress"), knopf = z.querySelector("button");
+    const balken = z.querySelector("progress"), knopf = z.querySelector(":scope > button"), halt = z.querySelector(".lauf-halt");
+    if (!b.automatik) z.querySelector("strong").textContent = (b.wartet ? TITEL_WARTET : TITEL)[b.aktion];
+    balken.hidden = !!b.wartet;
+    halt.hidden = !b.angehalten;
+    if (halt.firstChild.textContent !== (b.angehalten || "")) halt.firstChild.textContent = b.angehalten || "";
     balken.max = b.gesamt || 1; balken.value = b.bearbeitet;
     z.querySelector("[data-lauf-zahl]").textContent = ohneAntwort ? "Gerade keine Verbindung, der Stand ist unbekannt"
-      : (b.gesamt && b.bearbeitet >= b.gesamt ? "Ergebnis wird geprüft …" : `${b.bearbeitet} von ${b.gesamt} bearbeitet`);
+      : b.wartet ? `${b.gesamt} ${b.gesamt === 1 ? "Tag" : "Tage"}${b.angehalten ? ", angehalten" : ", startet danach"}` : (b.gesamt && b.bearbeitet >= b.gesamt ? "Ergebnis wird geprüft …" : `${b.bearbeitet} von ${b.gesamt} bearbeitet`);
     const abbruch = b.abbruch || b.abbruchLaeuft, fehler = z.querySelector(".lauf-fehler"), text = (!abbruch && b.fehler) || "";
     if (fehler.textContent !== text) fehler.textContent = text;  // nur bei einer Änderung: Vorleser sagen es einmal an
     fehler.hidden = !text;
@@ -43,7 +50,42 @@ function fuellen(leiste) {
   }
   leiste.hidden = !laufend.length;
 }
-function zeigen() { const leiste = $("#bestellung-laeuft"); if (leiste) fuellen(leiste); }
+function zeigen() { const leiste = $("#bestellung-laeuft"); if (leiste) fuellen(leiste); fensterZeigen(); }
+
+/* Das Fenster, aus dem gerade gesendet wurde: Muss der Auftrag warten, steht das dort, und das Fenster darf zu. */
+export function imFenster(id, knopf) { gesendet = {id, knopf, wartet: false}; reihenHinweis(); }
+/* Der Auftrag ist fertig (id) oder ein neues Vorschaufenster ersetzt das bisherige (ohne id). */
+export function nichtImFenster(id = null) { if (!id || gesendet?.id === id) gesendet = null; reihenHinweis(); }
+
+/* Schon vor dem Bestätigen: Läuft etwas, wird diese Bestellung eingereiht. */
+const VORAB = "Gerade läuft eine andere Bestellung. Diese wird eingereiht und startet danach von selbst.";
+export function reihenHinweis() {
+  const p = $("#eingereiht");
+  if (!p) return;
+  const b = gesendet && zustand.bestellungen.laufend.find((x) => x.id === gesendet.id);
+  const text = gesendet ? (b?.wartet ? b.angehalten || "Eingereiht: Startet von selbst, sobald die vorige Bestellung fertig ist. Das Fenster kann geschlossen werden." : "")
+    : zustand.bestellungen.laufend.length ? VORAB : "";
+  if (p.textContent !== text) p.textContent = text;
+  p.hidden = !text;
+}
+function fensterZeigen() {
+  reihenHinweis();
+  const b = gesendet && zustand.bestellungen.laufend.find((x) => x.id === gesendet.id);
+  if (!b || !!b.wartet === gesendet.wartet) return;
+  gesendet.wartet = !!b.wartet;
+  gesendet.knopf.textContent = b.wartet ? "Eingereiht" : "Wird gesendet …";  // danach nennt der Knopf wieder den Fortschritt
+}
+
+async function fortsetzen(id, knopf) {
+  knopf.disabled = true;
+  const r = await app.api("POST", "bestellen/fortsetzen", {anfrage_id: id});
+  knopf.disabled = false;
+  const b = zustand.bestellungen.laufend.find((x) => x.id === id);
+  if (!b) return;
+  b.fehler = r.ok ? null : r.daten.fehler || "Fortsetzen hat nicht geklappt. Bitte noch einmal versuchen.";
+  zeigen();
+  if (r.ok) planen(0);
+}
 
 /* Wie „Bestellung abbrechen“ im Fenster: Gesendetes bleibt, danach wird nichts mehr gesendet. */
 async function abbrechen(id) {

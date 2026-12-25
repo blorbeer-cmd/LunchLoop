@@ -5,8 +5,8 @@ import {fortschrittZeigen} from "./bewegung.js";
 import {ergebnisAnzeigen, ergebnisListe, ergebnisZeigen, hinweisEntfernen, quittieren} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, kennung, montagVon} from "./grund.js";
-import {auftragLesen, planen} from "./laufend.js";
-import {preiseMerken, tagZu} from "./tage.js";
+import {auftragLesen, imFenster, nichtImFenster, planen} from "./laufend.js";
+import {preiseMerken, tagZu, uebersichtNormalisieren} from "./tage.js";
 import {vorschauFenster} from "./vorschau.js";
 import {app, zustand} from "./zustand.js";
 
@@ -36,7 +36,8 @@ export function abbruchAnbieten(knopf, id) {
     else if (!r.daten.abgebrochen) stopp.textContent = "Schon fertig";  // das Ergebnis erscheint gleich
   }}, "Bestellung abbrechen");
   zeile.append(stopp);
-  return () => { stopp.remove(); for (const b of andere) b.hidden = false; };
+  imFenster(id, knopf);
+  return () => { nichtImFenster(id); stopp.remove(); for (const b of andere) b.hidden = false; };
 }
 
 /* Hinweis über dem Ergebnis, wenn die Familie den Auftrag abgebrochen hat. Er bestätigt nur, dass danach nichts mehr gesendet wurde: Schon gesendete Tage
@@ -93,7 +94,7 @@ export function lesenGrund(t) {
 export async function tageNachladen(montage) {
   for (const montag of [...new Set(montage)].sort()) {
     const r = await app.api("GET", `uebersicht?wochen=1&von=${montag}`);
-    if (r.ok) preiseMerken(r.daten.kinder);
+    if (r.ok) preiseMerken(uebersichtNormalisieren(r.daten).kinder);
   }
 }
 
@@ -112,6 +113,7 @@ export async function lesenDannBestellen(erst, knopf, status) {
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const ctx = {marke, id};
   const zurueck = abbruchAnbieten(knopf, id);
+  zustand.leseAuftraege.add(id);
   zustand.abrufLokal = true;  // solange der Dienst liest, startet dieses Fenster keinen zweiten Abruf
   abrufSperreAnwenden();
   const ende = lesenFortschritt(id, melden, knopf);
@@ -119,7 +121,7 @@ export async function lesenDannBestellen(erst, knopf, status) {
   planen(ERSTE_NACHFRAGE_MS);
   const r = await app.api("POST", "bestellen", {anfrage_id: id, aktion: "bestellen", lesen: erst.lesen, konten: erst.konten,
     ...(erst.gewaehlt.length ? {tage: erst.gewaehlt.map(({kind, datum, menue}) => ({kind, datum, ...(menue ? {menue} : {})})), bestaetigt: bestaetigung(erst.v, erst.gewaehlt)} : {})})
-    .finally(() => { ende(); zurueck(); zustand.abrufLokal = false; abrufSperreAnwenden(); });
+    .finally(() => { ende(); zurueck(); zustand.leseAuftraege.delete(id); zustand.abrufLokal = zustand.leseAuftraege.size > 0; abrufSperreAnwenden(); });
   // Der Dienst hält den Ausgang vor, bis er hier wirklich gezeigt ist (quittieren beim Zeigen, Review PR #38): Wird das App-Fenster vorher
   // geschlossen, erscheint er beim nächsten Öffnen. Bis zum Ende dieser Funktion zeigt statusLaden ihn nicht zusätzlich als Hinweis.
   try {
