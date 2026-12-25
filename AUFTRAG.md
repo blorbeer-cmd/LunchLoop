@@ -1,7 +1,7 @@
 # Aktueller Auftrag: Karussell beim Wischen
 
-**25.12.2026** · Entscheidung des Nutzers unter drei Animationen: Beim Wischen in der Essen-Übersicht hängt der nächste Zeitraum direkt neben dem jetzigen und
-kommt schon beim Ziehen mit herein (Kern 1.13.0, baut auf PR #59 auf). homebase übernimmt den Kern danach und bekommt dieselbe Animation in Tag, Woche und
+**25.12.2026** · Entscheidung des Nutzers unter drei Animationen: Beim Wischen in der Essen-Übersicht dreht sich der nächste Zeitraum wie auf einer Trommel
+schon beim Ziehen mit herein (Kern 1.13.0, baut auf PR #59 auf). homebase übernimmt den Kern danach und bekommt dieselbe Animation in Tag, Woche und
 Monat. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Früherer Auftrag: Zeitraum durch Wischen blättern, umgesetzt (PR #59)
