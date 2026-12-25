@@ -122,7 +122,7 @@ export async function statusZeilenAktualisieren() {
       const sichtbar = tagSichtbar(t) && erwartet.has(t.datum);  // dieselbe Regel wie in wochenKarte
       if (!!zeile !== sichtbar) abweichung = true;  // fehlende oder nicht mehr erwartete Zeile: Ansicht neu aufbauen
       if (!zeile) continue;
-      if (!!zeile.querySelector("input") !== zelleBedienbar(kind, t)) { abweichung = true; zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
+      if (!!zeile.querySelector("input") !== zelleBedienbar(kind, t)) { abweichung = true; if (!zelleBedienbar(kind, t)) zustand.auswahl.delete(kind.id + "|" + t.datum); }  // Frist vorbei oder neuer Status: Zelle neu aufbauen
       if ((zeile.dataset.angebote || "[]") !== JSON.stringify(t.angebote || [])) abweichung = true;  // andere Menüs oder Preise: Zelle samt Menüwahl neu aufbauen
       statusSetzen(zeile.querySelector(".status"), statusEff(kind.id, t));
       zeile.dataset.status = statusEff(kind.id, t);
