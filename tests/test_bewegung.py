@@ -62,6 +62,54 @@ class Bewegung(test_oberflaeche.Oberflaeche):
             self.assertGreater(seite.locator("#aktion .rolle").count(), 0)
             self.assertRegex(seite.locator("#aktion").aria_snapshot(), rf'^- button "{anzahl} bestellen · {anzahl * 380 // 100},{anzahl * 380 % 100:02d} € …"')
 
+    def test_zahlen_der_vorschau_rollen_beim_abwaehlen(self):
+        for ruhig in (False, True):
+            with self.subTest(ruhig=ruhig):
+                seite = self.oeffnen("handy", ruhig=ruhig)
+                for kind in ("anna", "ben"):
+                    seite.locator(f'button.wochenwahl[data-kind="{kind}"][data-woche="2026-12-07"]').click()
+                self.fertig(seite)
+                seite.evaluate("window.bewegungen.length = 0")
+                seite.locator("#aktion").click()
+                knopf, summe, konto = seite.locator("#bestaetigen"), seite.locator("dialog .v-summe"), seite.locator('[data-konto="anna"]')
+                expect(knopf).to_have_text("10 Essen bestellen (38,00 €)")
+                self.assertNotIn("rolle", " ".join(seite.evaluate("window.bewegungen")))  # beim Öffnen steht alles gleich richtig da
+                # Angehalten in der Bewegung: Der Text nennt schon den neuen Wert, darüber liegen die rollenden Ziffern.
+                seite.evaluate("""() => { const alt = Element.prototype.animate; Element.prototype.animate = function (...a) { const l = alt.apply(this, a);
+                  if (this.classList.contains("rolle")) { l.pause(); l.currentTime = 150; } return l; }; }""")
+                tag, hoehe = seite.locator('dialog [data-tag="anna|2026-12-07"] input'), knopf.bounding_box()["height"]
+                for text, woche, zahl, waehlen in (("9 Essen bestellen (34,20 €)", "9 Essen · 34,20 €", "4", tag.uncheck), ("10 Essen bestellen (38,00 €)", "10 Essen · 38,00 €", "5", tag.check)):
+                    waehlen()
+                    expect(knopf).to_have_text(text)
+                    expect(knopf).to_be_enabled()
+                    expect(summe).to_have_text(woche)
+                    expect(konto.locator(".zahl-bestellen")).to_have_text(zahl)
+                    self.assertEqual(knopf.bounding_box()["height"], hoehe)  # der Text bricht beim Rollen nicht anders um
+                    for ort in (knopf, summe, konto):
+                        self.assertEqual(ort.locator(".rolle").count() > 0, not ruhig)
+                self.assertEqual(self.anbieter.gesendet, [])
+                seite.close()
+
+    def test_vorschau_nennt_eine_langsame_pruefung_und_sperrt_sofort(self):
+        seite = self.oeffnen()
+        seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click()
+        seite.locator("#aktion").click()
+        knopf = seite.locator("#bestaetigen")
+        expect(knopf).to_have_text("5 Essen bestellen (19,00 €)")
+        halten = []
+        seite.route("**/api/vorschau", lambda route: halten.append(route))
+        for tag in ("2026-12-07", "2026-12-08"):
+            seite.locator(f'dialog [data-tag="anna|{tag}"] input').uncheck()
+            expect(knopf).to_be_disabled(timeout=300)
+        expect(knopf).to_have_text("Vorschau wird aktualisiert …")
+        self.assertEqual(len(halten), 2)
+        for route in halten:
+            route.continue_()
+        expect(knopf).to_have_text("3 Essen bestellen (11,40 €)")
+        expect(knopf).to_be_enabled()
+        seite.wait_for_timeout(500)  # der späte Hinweis darf eine fertige Vorschau nicht mehr überschreiben (dafür gibt es kein Ereignis)
+        expect(knopf).to_have_text("3 Essen bestellen (11,40 €)")
+
     def test_abgleich_im_hintergrund_bewegt_nichts(self):
         seite = self.oeffnen()
         seite.locator('button.wochenwahl[data-kind="anna"][data-woche="2026-12-07"]').click()
