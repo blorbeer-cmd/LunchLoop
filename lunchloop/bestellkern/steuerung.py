@@ -10,14 +10,16 @@ HTTP und Oberfläche bleiben in der App; jede Methode hier antwortet mit (HTTP-S
 - `bestell_einordnen()`: Plan-Haken für die Vorschau (vorschau.bestell_vorschau) oder None für die Wochentage je Kind,
 - `vor_klick_plan(kind, tag)`: Grund, warum der Plan den Tag unmittelbar vor dem Klick nicht mehr vorsieht, sonst None,
 - `MENUEWAHL`: ob ein Menü je Tag gewählt werden darf (homebase: nein, immer das Standardmenü),
-- optional `browser_belegen()` (ein Browserlauf gleichzeitig; Standard: Sperre im Prozess, sonst `Belegt`).
+- optional `browser_belegen()` (ein Browserlauf gleichzeitig; Standard: Sperre im Prozess, sonst `Belegt`) und `BELEGT`, wenn sie dafür eine
+  andere Ausnahme meldet,
+- nach dem Start einmal `wartende_abschliessen()`, nur im Prozess, der Bestellungen annimmt.
 """
 
 from __future__ import annotations
 
 import sqlite3
 import threading
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from datetime import date, datetime
 from http import HTTPStatus
 
@@ -29,6 +31,7 @@ from . import vorschau as ansicht
 from .ablauf import (ANBIETER_GEAENDERT, FRIST_NEIN_ANFANG, bestaetigte_menues, bestaetigte_preise, bestaetigung_eingabe,
                      bestell_aktion, ist_automatik_kennung, trotz_frist_eingabe)
 from .app import angaben
+from .warteschlange import ANGEHALTEN, MAX_WARTEND, NEUSTART, VOLL, Eintrag, Warteschlange, WarteschlangeVoll
 from .schnittstellen import GeheimFehler
 
 AUTO_KENNUNG = "Kennungen, die mit „auto-“ beginnen, sind dem automatischen Bestellen vorbehalten."
@@ -63,6 +66,7 @@ def fehler(status: HTTPStatus, text: str) -> tuple[HTTPStatus, dict]:
 
 class Bestellsteuerung:
     MENUEWAHL = True
+    BELEGT: tuple[type[Exception], ...] = (Belegt,)  # was browser_belegen meldet, wenn schon ein Browserlauf läuft
 
     def _steuerung_starten(self) -> None:
         """Sperren und Merker der Steuerung; die App ruft das einmal in ihrem __init__ auf."""
@@ -77,6 +81,7 @@ class Bestellsteuerung:
         self._abschluesse: dict[str, dict] = {}  # Kennung -> Abschluss ohne Eintrag unter „Meldungen“, bis die Oberfläche ihn gezeigt hat
         self._fertige: dict[str, dict] = {}  # Kennung -> fertiger Auftrag, dessen Ergebnis noch keine Seite gezeigt hat (bestellungen)
         self._stopp: set[str] = set()  # Kennungen laufender Aufträge, die auf Wunsch abgebrochen werden: kein weiterer Klick
+        self._reihe = Warteschlange()  # Bestellungen von Hand nacheinander (Kern 1.16.0)
         self._beenden_angefordert = False  # nach dem Beenden der App: keine neue Bestellung mehr
 
     # --- Angaben der App (Standard wie LunchLoop) -------------------------------------------------------------------
@@ -128,6 +133,102 @@ class Bestellsteuerung:
                     del self._vorgemerkt[anfrage_id]
                 self._stopp_aufraeumen(anfrage_id)
 
+    # --- Warteschlange (Kern 1.16.0, Wunsch des Nutzers vom 25.12.2026) --------------------------------------------------
+    @contextmanager
+    def _an_der_reihe(self, anfrage_id: str, kennungen: tuple[str, ...], preise: dict | None = None):
+        """Wartet, bis die vorigen Bestellungen und eine laufende Automatik fertig sind. Ein Abbruch in dieser Zeit verwirft den Auftrag endgültig
+        (AuftragVerworfen). Ein Teil der kombinierten Aktion, die schon an der Reihe ist, wartet nicht noch einmal."""
+        reihe = self._reihe
+        if (eintrag := reihe.dran(anfrage_id)) is not None:
+            yield eintrag
+            return
+        kosten: dict[str, int] = {}
+        for (kind, _), preis in (preise or {}).items():
+            kosten[kind] = kosten.get(kind, 0) + (preis or 0)
+        eintrag = Eintrag(anfrage_id, kennungen, kosten)
+        with reihe.bedingung:
+            if len(reihe.eintraege) > MAX_WARTEND:
+                raise WarteschlangeVoll()
+            reihe.eintraege.append(eintrag)
+            self._reihe_sichern()
+        try:
+            with reihe.bedingung:
+                while not (reihe.eintraege[0] is eintrag and not reihe.angehalten and not self._automatik_sendet()):
+                    if any(self._gestoppt(k) for k in kennungen):
+                        break
+                    eintrag.gewartet = True
+                    reihe.bedingung.wait(0.3)
+                else:
+                    eintrag.dran = True
+            if not eintrag.dran:
+                self._wartend_verwerfen(eintrag)
+            yield eintrag
+        finally:
+            offen = eintrag.dran and self._bestaetigung_fehlt(kennungen)
+            with reihe.bedingung:
+                reihe.eintraege.remove(eintrag)
+                reihe.angehalten = bool(reihe.eintraege) and (reihe.angehalten or offen)
+                self._reihe_sichern()
+                reihe.bedingung.notify_all()
+
+    @contextmanager
+    def _browser_an_der_reihe(self, anfrage_id: str, preise: dict | None = None):
+        """An der Reihe und mit belegtem Browser. Wer schon gewartet hat, wartet auch einen Abruf ab, der dazwischenkam; sonst meldet ein
+        belegter Browser das wie bisher sofort."""
+        with self._an_der_reihe(anfrage_id, (anfrage_id,), preise) as eintrag, ExitStack() as offen:
+            while True:
+                try:
+                    offen.enter_context(self.browser_belegen())
+                    break
+                except self.BELEGT:
+                    if not eintrag.gewartet:
+                        raise
+                if any(self._gestoppt(k) for k in eintrag.kennungen):
+                    self._wartend_verwerfen(eintrag)
+                with self._reihe.bedingung:
+                    self._reihe.bedingung.wait(0.5)
+            eintrag.laeuft = True
+            yield
+
+    def _wartend_verwerfen(self, eintrag: Eintrag) -> None:
+        with self.schreib_sperre:
+            for k in eintrag.kennungen:
+                self._ungesendet_endgueltig(k)
+        raise AuftragVerworfen(eintrag.id)
+
+    def _automatik_sendet(self) -> bool:
+        with self._laufend_sperre:
+            return any(ist_automatik_kennung(k) and any(versuche) for k, versuche in self._laufend.items())
+
+    def _bestaetigung_fehlt(self, kennungen: tuple[str, ...]) -> bool:
+        """Ob nach diesem Auftrag ein gesendeter Tag ohne Bestätigung blieb (dieselbe Regel wie zwischen den Teilen eines großen Auftrags)."""
+        try:
+            return any(buchen_modul.ohne_bestaetigung(b) for k in kennungen for b in self.speicher.buchungen(k))
+        except sqlite3.Error:
+            return True
+
+    def _reihe_sichern(self) -> None:
+        """Unter reihe.bedingung: Kennungen für die Meldung nach einem Neustart. Ohne sie fehlt nur diese Meldung."""
+        with suppress(sqlite3.Error):
+            self.speicher.warteschlange_setzen([list(e.kennungen) for e in self._reihe.eintraege])
+
+    def wartende_abschliessen(self) -> None:
+        """Nach dem Start: Bestellungen, die beim Ende der App noch warteten, werden nie nachgeholt. Jede erscheint als „nicht gesendet“;
+        hat eine schon gesendet, klärt das Aktionsprotokoll sie wie bisher."""
+        for kennungen in self.speicher.warteschlange_laden():
+            if not kennungen or any(self.speicher.buchungen(k) or self.speicher.bestellanfrage_laden(k) is not None for k in kennungen):
+                continue
+            for k in kennungen:
+                self._verwerfen(k)
+            self.abschluss_merken(kennungen[0], HTTPStatus.CONFLICT, {"fehler": NEUSTART.format(name=angaben().name)})
+        self.speicher.warteschlange_setzen([])
+
+    def bestellung_fortsetzen(self, anfrage_id) -> tuple[HTTPStatus, dict]:
+        """Setzt die angehaltene Reihe fort, wenn die genannte Bestellung noch wartet."""
+        if not isinstance(anfrage_id, str) or not 8 <= len(anfrage_id) <= 64:
+            return fehler(HTTPStatus.BAD_REQUEST, "Anfrage-Kennung fehlt.")
+        return antwort(HTTPStatus.OK, {"fortgesetzt": self._reihe.fortsetzen(anfrage_id)})
+
     def abschluss_merken(self, anfrage_id, status: HTTPStatus, daten: dict) -> None:
         """Hält den Ausgang eines Auftrags der Oberfläche vor, der nichts gesendet hat und deshalb nicht unter „Meldungen“ steht
         (abgelehnt oder abgebrochen, bevor etwas gesendet wurde, oder nichts zu bestellen). So erscheint er auch nach dem Schließen und erneuten Öffnen
@@ -176,7 +277,9 @@ class Bestellsteuerung:
     def bestellungen(self) -> dict:
         """Laufende Aufträge mit Fortschritt und fertige, deren Ergebnis noch keine Seite gezeigt hat. Nur lesen, für jede Seite und jedes
         Gerät: So bleiben Fortschritt und „Abbrechen“ erreichbar, wenn das Bestellfenster oder die App geschlossen war. Eine kombinierte
-        Aktion ist ein Eintrag (Gesamtkennung). „gesamt“ zählt die gewählten Tage, nach dem Planen die geplanten."""
+        Aktion ist ein Eintrag (Gesamtkennung). „gesamt“ zählt die gewählten Tage, nach dem Planen die geplanten. „wartet“: noch nicht an der
+        Reihe, „angehalten“: Grund, warum die Reihe steht (nur beim ersten wartenden), „kosten“: noch nicht bestätigte Kosten je Kind."""
+        reihe, angehalten = self._reihe.stand()
         with self._laufend_sperre:
             auftraege = [(k, "beides", [(teil, paare) for teil, _, paare in teile], any(teil in self._stopp for teil, _, _ in teile))
                          for k, teile in self._beides.items() if teile]
@@ -192,7 +295,27 @@ class Bestellsteuerung:
             laufend.append({"id": k, "aktion": aktion, "automatik": ist_automatik_kennung(k), "abbruch": stopp,
                             "bearbeitet": sum(s["bearbeitet"] for s, _ in staende),
                             "gesamt": sum(s["gesamt"] or len(paare) for s, paare in staende)})
+        platz = {e.id: nr for nr, e in enumerate(reihe)}
+        for b in laufend:
+            eintrag = reihe[platz[b["id"]]] if b["id"] in platz else None
+            # Ohne Eintrag wird der Auftrag gerade angenommen (das kann einen Klick der vorigen Bestellung lang dauern)
+            b["wartet"] = eintrag.wartet if eintrag else bool(reihe) and not b["automatik"]
+            b["kosten"] = self._offene_kosten(eintrag) if eintrag else {}
+        laufend.sort(key=lambda b: platz.get(b["id"], len(reihe)) if b["wartet"] else -1)  # stabil: erst was läuft, dann die Reihe
+        if angehalten and (erste := next((b for b in laufend if b["wartet"]), None)):
+            erste["angehalten"] = ANGEHALTEN
         return {"laufend": laufend, "fertig": fertige}
+
+    def _offene_kosten(self, eintrag: Eintrag) -> dict[str, int]:
+        """Vor dem Planen die bestätigten Kosten, danach nur die noch nicht bestätigten Tage: Die übrigen stecken schon im Guthaben."""
+        zeilen = [b for k in eintrag.kennungen for b in self.speicher.buchungen(k) if b["aktion"] == "bestellen"]
+        if not zeilen:
+            return dict(eintrag.kosten)
+        kosten: dict[str, int] = {}
+        for b in zeilen:
+            if b["zustand"] in ("geplant", "gesendet"):
+                kosten[b["kind"]] = kosten.get(b["kind"], 0) + (b["preis_cent"] or 0)
+        return kosten
 
     def laufende_tage(self) -> dict[tuple[str, str], str]:
         """(Kind, ISO-Datum) -> „bestellen“ oder „abbestellen“ für jeden Tag eines laufenden Auftrags. Der Stand bleibt „unbekannt“, bis
@@ -563,7 +686,7 @@ class Bestellsteuerung:
         try:
             abruf_modul.playwright_pruefen()
             geheim = self.geheim()
-            with self.browser_belegen():
+            with self._browser_an_der_reihe(anfrage_id, preise):
                 with self.schreib_sperre:
                     beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
                     if beantwortet:
@@ -611,6 +734,8 @@ class Bestellsteuerung:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except (abruf_modul.AbrufFehler, GeheimFehler) as problem:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
+        except WarteschlangeVoll:
+            return fehler(HTTPStatus.CONFLICT, VOLL)
         except Belegt:
             return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
         return antwort(HTTPStatus.CREATED, {**self._einordnen(anfrage_id, ergebnis), "wiederholt": False,
@@ -704,21 +829,39 @@ class Bestellsteuerung:
             if self._bekannte_kennung(teile["abbestellen"]["anfrage_id"]) is None:
                 return fehler(HTTPStatus.BAD_REQUEST, str(problem))
         else:
-            # Beide bestätigten Vorschauen müssen jetzt noch gelten, bevor abbestellt wird (Review PR #38); jeder Teil prüft vor seinem
-            # Senden erneut. Eine schon bekannte Kennung beantwortet der Ablauf unten.
-            with self.schreib_sperre:
-                if (self._bekannte_kennung(teile["abbestellen"]["anfrage_id"]) is None
-                        and self._bekannte_kennung(teile["bestellen"]["anfrage_id"]) is None
-                        and any(self._vorschau_passt(a, b, pa, pr, ko, me, mb)[0] is None for a, b, pr, ko, _, pa, me, mb in gepruefte)):
-                    # Abgelehnt heißt endgültig (Review PR #38, Runde 3): Beide ungesendeten Teile werden verworfen, damit eine verspätete
-                    # Kopie derselben Anfrage auch nach Rückkehr zum alten Stand nie ohne neue Bestätigung sendet.
-                    for teil in teile.values():
-                        self._ungesendet_verwerfen(teil["anfrage_id"])
-                    return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
             with self._laufend_sperre:  # ab hier nennen Fortschritt und Tage beide Teile
                 self._beides[anfrage_id] = [
                     (teil["anfrage_id"], aktion, [(k, t.isoformat()) for k, t in g[5] if (k, t.isoformat()) in g[1][0]])
                     for (aktion, teil), g in zip(teile.items(), gepruefte)]
+            with self.schreib_sperre:
+                neu = self._bekannte_kennung(id_ab) is None and self._bekannte_kennung(id_be) is None
+            if neu:  # eine schon bekannte Kennung beantwortet der Ablauf unten, ohne zu warten
+                return self._beides_an_der_reihe(anfrage_id, teile, id_ab, id_be, gepruefte)
+        return self._beides_senden(anfrage_id, teile, id_ab, id_be)
+
+    def _beides_an_der_reihe(self, anfrage_id, teile, id_ab, id_be, gepruefte) -> tuple[HTTPStatus, dict]:
+        """Beide Teile teilen sich einen Platz in der Warteschlange: Dazwischen läuft keine andere Bestellung."""
+        try:
+            with self._an_der_reihe(anfrage_id, (id_ab, id_be), gepruefte[1][2]):
+                # Beide bestätigten Vorschauen müssen jetzt noch gelten, bevor abbestellt wird (Review PR #38); jeder Teil prüft vor seinem
+                # Senden erneut.
+                with self.schreib_sperre:
+                    if any(self._vorschau_passt(a, b, pa, pr, ko, me, mb)[0] is None for a, b, pr, ko, _, pa, me, mb in gepruefte):
+                        # Abgelehnt heißt endgültig (Review PR #38, Runde 3): Beide ungesendeten Teile werden verworfen, damit eine verspätete
+                        # Kopie derselben Anfrage auch nach Rückkehr zum alten Stand nie ohne neue Bestätigung sendet.
+                        for kennung in (id_ab, id_be):
+                            self._ungesendet_verwerfen(kennung)
+                        return fehler(HTTPStatus.CONFLICT, STAND_GEAENDERT)
+                return self._beides_senden(anfrage_id, teile, id_ab, id_be)
+        except AuftragVerworfen:  # beim Warten abgebrochen
+            return antwort(HTTPStatus.CONFLICT, {"fehler": ablauf.ABGEBROCHEN_NICHTS, "abgebrochen": True})
+        except WarteschlangeVoll:
+            with self.schreib_sperre:
+                for kennung in (id_ab, id_be):
+                    self._ungesendet_verwerfen(kennung)
+            return fehler(HTTPStatus.CONFLICT, VOLL)
+
+    def _beides_senden(self, anfrage_id, teile, id_ab, id_be) -> tuple[HTTPStatus, dict]:
         with self.schreib_sperre:
             # Beide Teile gemeinsam auswerten (Review PR #38, Runde 3): Ist der Bestellteil schon bekannt (verworfen, gespeichert oder
             # laufend), der Abbestellteil aber nie begonnen, wird nicht mehr abbestellt; der Abbestellteil wird ebenfalls verworfen.
@@ -824,7 +967,7 @@ class Bestellsteuerung:
         try:
             abruf_modul.playwright_pruefen()
             geheim = self.geheim()
-            with nullcontext() if belegt else self.browser_belegen():
+            with nullcontext() if belegt else self._browser_an_der_reihe(anfrage_id, preise if aktion == "bestellen" else None):
                 with self.schreib_sperre:
                     beantwortet = self._frueherer_auftrag(anfrage_id, versuch)
                     if beantwortet:
@@ -858,6 +1001,8 @@ class Bestellsteuerung:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
         except (abruf_modul.AbrufFehler, GeheimFehler) as problem:
             return fehler(HTTPStatus.CONFLICT, f"{problem} Es wurde nichts gesendet.")
+        except WarteschlangeVoll:
+            return fehler(HTTPStatus.CONFLICT, VOLL)
         except Belegt:
             return fehler(HTTPStatus.CONFLICT, "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten.")
         return antwort(HTTPStatus.CREATED, {**self._einordnen(anfrage_id, ergebnis), "wiederholt": False,

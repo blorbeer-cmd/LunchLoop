@@ -69,6 +69,11 @@ class Speicher(Protocol):
 
     def bestellanfrage_ersetzen(self, anfrage_id: str, ergebnis: dict, jetzt: datetime) -> None: ...
 
+    def warteschlange_laden(self) -> list[list[str]]:
+        """Kennungen je Bestellung, die beim Ende der App noch in der Warteschlange stand (ab Kern 1.16.0); ohne Eintrag leer."""
+
+    def warteschlange_setzen(self, kennungen: list[list[str]]) -> None: ...
+
     def aufraeumen(self, jetzt: datetime) -> int:
         """Löschfrist von einem Jahr; offene Aufträge bleiben immer."""
 
