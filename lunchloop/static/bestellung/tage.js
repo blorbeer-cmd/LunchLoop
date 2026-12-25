@@ -45,10 +45,28 @@ export function menueWaehlbar(kind, t) {
 /* Menüzeile, aus der ein Kind bestellt wird (Standardmenü des Kindes oder das aus den Einstellungen). */
 export function menueDe(kindId) { const k = zustand.uebersicht && zustand.uebersicht.kinder.find((x) => x.id === kindId); return k ? k.menue : null; }
 
+/* Während ein Auftrag einen gewählten Tag bearbeitet, ruht dessen Häkchen. Hat der Auftrag dort nichts erreicht (abgebrochen, nicht gesendet), ist der Tag
+   danach wieder gewählt; hat MensaMax bestätigt, entfällt die Wahl: Aus „bestellen“ wird nie von selbst „abbestellen“. */
+function ruhendFolgen(kind, t) {
+  const s = kind.id + "|" + t.datum;
+  if (inAuftrag(t)) {
+    if (zustand.auswahl.delete(s)) zustand.ruhend.set(s, {status: t.status, konto: kind.konto});
+    return;
+  }
+  const r = zustand.ruhend.get(s);
+  if (!r) return;
+  zustand.ruhend.delete(s);
+  if (r.status === "wird_bestellt" ? t.status === "bestellt" : !["bestellt", "unbekannt"].includes(t.status)) { delete zustand.menueTag[s]; return; }
+  if (r.konto !== kind.konto || !kindAktiv(kind.id) || !waehlbar(t, kind)) return;
+  zustand.auswahl.add(s);
+  if (zustand.auswahlKonto[kind.id] === undefined) zustand.auswahlKonto[kind.id] = kind.konto;
+}
+
 export function preiseMerken(kinder) {
   zustand.preise = zustand.preise || {};
   for (const k of kinder) for (const t of k.tage) {
     const s = k.id + "|" + t.datum;
+    ruhendFolgen(k, t);
     if (s in zustand.menueTag && !inAuftrag(t) && !gewaehltesMenue(k.id, t)) {
       // Das gewählte Menü gibt es nicht mehr (anderer Abruf, Tag inzwischen bestellt): Wahl und Häkchen entfallen, und der Grund steht in der Woche –
       // sonst würde eine gesammelte Bestellung still das Standardmenü bestellen.

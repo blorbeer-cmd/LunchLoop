@@ -3833,6 +3833,97 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
         self.assertEqual(len(self.anbieter.gesendet), 2)
 
+    def test_auswahl_kehrt_zurueck_wenn_der_auftrag_nichts_gesendet_hat(self):
+        # Review PR #64, Runde 1: Beim Schließen während des Auftrags gingen die Häkchen verloren, auch wenn danach nichts gesendet wurde.
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        begonnen, weiter, echt = threading.Event(), threading.Event(), abruf.playwright_pruefen
+        self.addCleanup(weiter.set)
+
+        def haengt(*angaben):  # vor dem ersten Klick
+            begonnen.set()
+            weiter.wait(20)
+            return echt(*angaben)
+        for kind in ("anna", "ben"):
+            seite.locator(f'[id="w-{kind}|2026-12-07"]').check()
+        seite.locator("#aktion").click()
+        with patch.object(abruf, "playwright_pruefen", haengt):
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(begonnen.wait(15))
+            seite.evaluate("document.getElementById('fenster').close()")
+            expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "wird_bestellt")
+            self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)  # während der Arbeit zählt kein Tag als gewählt
+            seite.locator('[id="w-anna|2026-12-08"]').check()  # andere Tage bleiben wählbar
+            seite.locator("#bestellung-laeuft").get_by_role("button", name="Abbrechen").click()
+            seite.wait_for_function("() => zustand.bestellungen.laufend[0]?.abbruch")
+            weiter.set()
+            expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde abgebrochen.", timeout=15000)
+        for zelle in ("anna|2026-12-07", "ben|2026-12-07", "anna|2026-12-08"):
+            expect(seite.locator(f'[id="w-{zelle}"]')).to_be_checked()
+        self.assertEqual(self.anbieter.gesendet, [])
+
+    def test_bestaetigte_tage_sind_auf_einer_anderen_seite_nicht_mehr_gewaehlt(self):
+        # Aus dem Häkchen zum Bestellen darf nach der Bestätigung nie eines zum Abbestellen werden.
+        self.kinder_anlegen()
+        andere = self.seite("pc")
+        for zelle in ("anna|2026-12-07", "anna|2026-12-09"):
+            andere.locator(f'[id="w-{zelle}"]').check()
+        weiter = self.bestellung_haengt(self.seite("pc"))
+        andere.evaluate("statusLaden().then(() => statusZeilenAktualisieren())")
+        expect(andere.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "wird_bestellt")
+        weiter.set()
+        expect(andere.locator("#bestellung-laeuft")).to_be_hidden(timeout=15000)
+        expect(andere.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "bestellt")
+        self.assertEqual(andere.evaluate("[...zustand.auswahl]"), ["anna|2026-12-09"])
+
+    def test_gescheitertes_abbrechen_bleibt_in_der_leiste_stehen(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        weiter = self.bestellung_haengt(seite)
+        seite.evaluate("document.getElementById('fenster').close()")
+        leiste = seite.locator("#bestellung-laeuft")
+        seite.route("**/api/bestellen/abbrechen", lambda route: route.fulfill(status=500, body='{"fehler": "Abbrechen ging nicht."}', content_type="application/json"))
+        leiste.get_by_role("button", name="Abbrechen").click()
+        expect(leiste.get_by_role("alert")).to_have_text("Abbrechen ging nicht.")
+        for _ in range(2):  # zwei weitere Abfragen des Dienstes
+            with seite.expect_response(lambda r: r.url.endswith("/api/bestellungen")):
+                pass
+        expect(leiste.get_by_role("alert")).to_have_text("Abbrechen ging nicht.")
+        expect(leiste).to_contain_text("1 von 4 bearbeitet")
+        seite.unroute("**/api/bestellen/abbrechen")
+        leiste.get_by_role("button", name="Abbrechen").click()
+        expect(leiste.get_by_role("button", name="Wird abgebrochen …")).to_be_disabled()
+        expect(leiste.locator(".lauf-fehler")).to_be_hidden()
+        weiter.set()
+        expect(leiste).to_be_hidden(timeout=15000)
+
+    def test_abgebrochene_kombination_mit_unklarem_tag_nennt_ihn_auch_auf_einer_anderen_seite(self):
+        self.anbieter.bestellt.add(("anna", MONTAG))
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        begonnen, weiter = threading.Event(), threading.Event()
+        self.addCleanup(weiter.set)
+
+        def beim_klick(kind, tag):
+            begonnen.set()
+            weiter.wait(20)
+        self.anbieter.beim_klick = beim_klick
+        seite = self.seite("pc")
+        for zelle in ("anna|2026-12-07", "ben|2026-12-08"):
+            seite.locator(f'[id="w-{zelle}"]').check()
+        self.aktion_waehlen(seite, "beides")
+        seite.locator("#aktion").click()
+        seite.get_by_role("button", name=re.compile("^1 Essen bestellen und 1 abbestellen")).click()
+        self.assertTrue(begonnen.wait(15))
+        seite.close()
+        andere = self.seite("pc")
+        andere.locator("#bestellung-laeuft").get_by_role("button", name="Abbrechen").click()
+        andere.wait_for_function("() => zustand.bestellungen.laufend[0]?.abbruch")
+        weiter.set()
+        andere.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click(timeout=15000)
+        expect(andere.locator("#ergebnis-stopp")).to_contain_text("bitte in MensaMax prüfen und nicht erneut bestellen")
+        self.assertEqual(len(self.anbieter.gesendet), 1)
+
     def test_abbruch_mit_unklarem_tag_fordert_zur_pruefung_auf(self):
         # Review PR #38: Ein gesendeter Tag mit unklarem Ausgang gilt nie als „nicht gesendet“.
         self.kinder_anlegen()
