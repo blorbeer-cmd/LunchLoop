@@ -296,3 +296,5 @@ Weitere Bestellungen einreihen (Entscheidung des Nutzers vom 25.12.2026).
 - Oberfläche: Die Leiste zeigt „Bestellung wartet“ mit „Abbrechen“ und bei angehaltener Reihe „Fortsetzen“. Das Bestellfenster sagt vor und nach dem
   Bestätigen, dass eingereiht wird. „danach ca.“ und die Warnung zum Guthaben ziehen laufende und wartende Bestellungen ab.
 - Lädt eine fertige Bestellung weitere Wochen nach, kehrt kein Häkchen mehr auf einen Tag zurück, an dem noch eine andere Bestellung arbeitet.
+- Gespeichert wird je Kind das Guthaben der zuletzt gelesenen Woche, bisher das der ersten. Nach einer Bestellung über mehrere Wochen fehlte sonst ein Teil
+  der Abbuchungen.

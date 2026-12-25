@@ -41,7 +41,6 @@ class Warteschlange:
         self.bedingung = threading.Condition()  # schützt alles hier; darin darf _laufend_sperre genommen werden, nie umgekehrt
         self.eintraege: list[Eintrag] = []
         self.angehalten = False
-        self.automatik: set[str] = set()  # automatische Bestellungen, auf die gewartet wird: Auch ihr unklarer Ausgang hält die Reihe an
         self.nachzumelden: list[list[str]] = []  # nach einem Neustart nicht gesendet und noch von niemandem gesehen: [Kennung, Teile …]
 
     def stand(self) -> tuple[list[Eintrag], bool]:

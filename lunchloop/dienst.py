@@ -448,7 +448,7 @@ class Dienst(steuerung.Bestellsteuerung):
         Automatik-Lauf mehr, bis der Prozess endet. Ein Abruf liest nur und darf abbrechen."""
         angehalten = self._reihe.stand()[1]
         with self._laufend_sperre, self._auto_sperre:  # Reihenfolge laufend → auto; umgekehrt wird nirgends verschachtelt
-            if angehalten and self._laufend:
+            if angehalten and (self._laufend or self._vorgemerkt or self._beides):
                 return "Eine Bestellung wartet noch, die Reihe ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen und dann beenden."
             if self._laufend or self._vorgemerkt or self._beides:  # auch zwischen den Teilen der kombinierten Aktion (Review PR #38)
                 return "Gerade läuft eine Bestellung. Bitte warten, bis das Ergebnis da ist, und dann beenden."
