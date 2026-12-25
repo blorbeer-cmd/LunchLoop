@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Vorschau ohne „außerhalb“, kürzere Leiste
+# Aktueller Auftrag: Filter in Essen beim Neuladen behalten
+
+**25.12.2026** · Rückmeldung des Nutzers zu homebase („Auch in lunchloop fixen“): Beim Aktualisieren der Seite verliert Essen die eingestellten Filter.
+Zeitraum, Kinder und Wochentage bleiben jetzt erhalten, bis das Fenster geschlossen wird (`lunchloop/static/app.js`). Angehakte Tage gehören nicht dazu.
+Der Bestellkern bleibt unverändert; homebase hat dafür eine eigene Lösung (homebase PR #88). Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Vorschau ohne „außerhalb“, kürzere Leiste, erledigt (PR #62)
 
 **25.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Vorschau soll nicht unterscheiden, ob gewählte Tage gerade zu sehen sind, und der Hinweis
 „außerhalb“ in der Auswahlleiste ist missverständlich. Die Unterscheidung in der Vorschau entfällt; in der Leiste steht „✓ 10 (3)“, die Zahlen je Kind
