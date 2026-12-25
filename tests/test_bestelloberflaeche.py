@@ -271,7 +271,6 @@ class NurWochenliste(Bestellansicht):
         seite = self.liste()
         seite.locator('button.wochenwahl[data-kind="ben"][data-woche="2026-12-07"]').click()
         expect(seite.locator("#auswahlzahl")).to_have_text("5 gewählt")
-        expect(seite.locator("#auswahlliste")).to_have_count(0)
         seite.locator('[data-quadrat="ben|2026-12-08"]').click()
         seite.locator("#filter-umschalten").click()
         seite.locator('[data-wochentag="mo"]').uncheck()
@@ -280,7 +279,7 @@ class NurWochenliste(Bestellansicht):
         expect(montag).to_have_attribute("aria-pressed", "true")
         seite.locator('#zeitraum-wahl input[value="1"]').check()
         expect(seite.locator("[data-montag]")).to_have_count(1)
-        expect(seite.locator("#auswahlliste")).to_contain_text("4 außerhalb")  # die Auswahl bleibt und wird genannt
+        expect(seite.locator("#auswahlzahl")).to_have_text("4 gewählt")  # die Auswahl bleibt und zählt mit
         seite.locator("#aktion").click()
         seite.locator("#bestaetigen").click()
         expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
@@ -1448,7 +1447,6 @@ class HandyKompakt(Bestellansicht):
                 seite = self.schmal(breite)
                 seite.locator('[id="w-anna|2026-12-07"]').check()
                 self.zur_woche(seite, "2026-12-14")
-                seite.locator("#auswahlliste").wait_for()
                 self.assertGreater(seite.locator("#inhalt .gruppenkasten").count(), 5)
                 self.assertGreater(seite.locator(".menue-chip").count(), 5)
                 self.assertIn("Menü", seite.locator(".menue-name").first.evaluate("(e) => getComputedStyle(e, '::before').content"))  # das Kürzel ist erklärt

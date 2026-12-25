@@ -245,3 +245,17 @@ Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026). Nur Oberfläch
   Status ohne gültigen Stand; fällt die Verbindung aus, wird auch er „Stand unbekannt“. Er ist nur ein Bild: Bedienbar ist der Zeitraum, sobald er wie bei den Pfeilen geladen ist.
 - Eine neue Berührung schließt das Einrasten sofort ab: Schnell nacheinander gewischt geht kein Schritt verloren.
 - „Bewegung reduzieren“ blendet weiter nur über.
+
+## 1.14.0
+
+Vorschau und Auswahlleiste ohne „außerhalb“ (Rückmeldung des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Die Vorschau behandelt alle gewählten Tage gleich, egal ob ihre Woche gerade zu sehen ist. „Alle außerhalb“, der Vermerk „außerhalb der Ansicht“ und die
+  Liste „Außerhalb · bei dieser Aktion unverändert“ entfallen.
+- Gewählte Tage, die nicht zur Aktion passen, nennt ein Satz, etwa „5 weitere gewählte Tage sind schon bestellt und bleiben unverändert.“ Er zählt jetzt
+  auch die Tage der gezeigten Wochen.
+- Der Chip „n außerhalb“ in der Leiste entfällt. „n gewählt“ zählt weiter alle gewählten Tage.
+- Die Leiste nennt je Kind nur die Tage der gewählten Aktion („Anna 6 · Ben 4“ statt „Anna 3 / 0 / 3 ?“), nur bei „Bestellen und abbestellen“ beide Zahlen.
+- Ungelesene Tage zählen im Hauptknopf mit („10 bestellen …“ statt „3 + 7 bestellen …“). Menü, Tooltip, Vorleser und Vorschau nennen sie weiter einzeln.
+- Ist im Zeitraum nichts mehr offen, steht „Alles bestellt“ in der Leiste.
+- Entfallen: `ausserhalbEintraege`, `auswahlHinweis`, `#auswahlliste`, `.chip-knopf`, `.zahl-lesen`.
