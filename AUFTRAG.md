@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Kürzerer Guthaben-Kasten und rollende Zahlen in der Bestellvorschau
+# Aktueller Auftrag: Karussell beim Wischen
+
+**25.12.2026** · Entscheidung des Nutzers unter drei Animationen: Beim Wischen in der Essen-Übersicht dreht sich der nächste Zeitraum wie auf einem Würfel
+schon beim Ziehen mit herein (Kern 1.13.0, baut auf PR #59 auf). homebase übernimmt den Kern danach und bekommt dieselbe Animation in Tag, Woche und
+Monat. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Kürzerer Guthaben-Kasten und rollende Zahlen in der Bestellvorschau, erledigt (PR #61)
 
 **25.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Der Kasten zum Guthaben enthält zu viel Text. Er soll so knapp sein wie die Auswahlleiste; der Satz
 „Erst abbestellen, dann bestellen“ und die Gesamtsumme entfallen. Beim An- und Abwählen in der Vorschau sollen die Zahlen rollen wie in der Leiste (Kern 1.12.1). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene

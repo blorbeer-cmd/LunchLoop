@@ -233,3 +233,15 @@ Kürzerer Guthaben-Kasten und rollende Zahlen in der Bestellvorschau (Rückmeldu
 - Die Überschrift, der Satz „Erst abbestellen …, dann bestellen …“ und die Gesamtsumme entfallen. Die Summe steht weiter im Knopf zum Bestätigen.
 - Beim An- und Abwählen rollen die Zahlen wie in der Auswahlleiste: im Knopf, in den Überschriften, im Guthaben und je Woche. „Vorschau wird aktualisiert …“
   steht erst im Knopf, wenn die Antwort länger als 0,4 Sekunden dauert; gesperrt ist er sofort. „Bewegung reduzieren“ rollt nichts.
+
+## 1.13.0
+
+Karussell beim Wischen (Entscheidung des Nutzers vom 25.12.2026). Nur Oberfläche; die Python-Module sind unverändert.
+
+- Die Zeiträume liegen wie die Seiten eines Würfels: Der nächste oder vorherige dreht sich schon beim Ziehen mit herein. Losgelassen rastet er ein oder alles dreht
+  sich zurück.
+  Bisher glitt erst der alte Inhalt hinaus und dann der neue herein.
+- Meist liegt der Nachbar im schon geladenen Fenster von zwölf Wochen. Sonst wird er beim Ziehen gelesen; bis zur Antwort steht dort „wird geladen“, nie ein
+  Status ohne gültigen Stand; fällt die Verbindung aus, wird auch er „Stand unbekannt“. Er ist nur ein Bild: Bedienbar ist der Zeitraum, sobald er wie bei den Pfeilen geladen ist.
+- Eine neue Berührung schließt das Einrasten sofort ab: Schnell nacheinander gewischt geht kein Schritt verloren.
+- „Bewegung reduzieren“ blendet weiter nur über.
