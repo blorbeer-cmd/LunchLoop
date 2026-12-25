@@ -113,15 +113,14 @@ export async function lesenDannBestellen(erst, knopf, status) {
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const ctx = {marke, id};
   const zurueck = abbruchAnbieten(knopf, id);
-  zustand.leseAuftraege.add(id);
-  zustand.abrufLokal = true;  // solange der Dienst liest, startet dieses Fenster keinen zweiten Abruf
+  zustand.leseAuftraege.add(id);  // solange der Dienst dafür liest, startet dieses Fenster keinen zweiten Abruf
   abrufSperreAnwenden();
   const ende = lesenFortschritt(id, melden, knopf);
   zustand.wartet.add(id);
   planen(ERSTE_NACHFRAGE_MS);
   const r = await app.api("POST", "bestellen", {anfrage_id: id, aktion: "bestellen", lesen: erst.lesen, konten: erst.konten,
     ...(erst.gewaehlt.length ? {tage: erst.gewaehlt.map(({kind, datum, menue}) => ({kind, datum, ...(menue ? {menue} : {})})), bestaetigt: bestaetigung(erst.v, erst.gewaehlt)} : {})})
-    .finally(() => { ende(); zurueck(); zustand.leseAuftraege.delete(id); zustand.abrufLokal = zustand.leseAuftraege.size > 0; abrufSperreAnwenden(); });
+    .finally(() => { ende(); zurueck(); zustand.leseAuftraege.delete(id); abrufSperreAnwenden(); });
   // Der Dienst hält den Ausgang vor, bis er hier wirklich gezeigt ist (quittieren beim Zeigen, Review PR #38): Wird das App-Fenster vorher
   // geschlossen, erscheint er beim nächsten Öffnen. Bis zum Ende dieser Funktion zeigt statusLaden ihn nicht zusätzlich als Hinweis.
   try {

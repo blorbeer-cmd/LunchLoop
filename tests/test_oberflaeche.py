@@ -3717,7 +3717,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
             seite.locator("#bestaetigen").click()
-        seite.wait_for_function("() => zustand.abrufLokal === true")
+        seite.wait_for_function("() => zustand.leseAuftraege.size === 1")
         self.assertEqual(len(gehalten), 1)
         seite.evaluate("document.getElementById('fenster').close()")
         gehalten[0].fulfill(status=409, json={"fehler": "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten."})
@@ -3738,7 +3738,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
             seite.locator("#bestaetigen").click()
-        seite.wait_for_function("() => zustand.abrufLokal === true")
+        seite.wait_for_function("() => zustand.leseAuftraege.size === 1")
         seite.evaluate("document.getElementById('fenster').close()")
         fehler = "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten."
         kennung = gehalten[0].request.post_data_json["anfrage_id"]
@@ -4169,6 +4169,23 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
         self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben", "ben"])
 
+    def test_wartende_bestellung_mit_ungelesenen_tagen_sperrt_den_abruf_nicht(self):
+        # Review PR #65, Runde 3: Bei angehaltener Reihe blieb „Abrufen“ ohne Erklärung gesperrt, bis jemand fortsetzte.
+        seite = self.ungelesene_woche()
+        weiter = self.erster_lauf_haengt()
+        with self.dienst.auftrag_laufend("auto-2026-12-07", [("anna", MONTAG)]):  # darauf wartet die Bestellung zuerst
+            seite.locator('[id="w-anna|2026-12-14"]').check()
+            seite.locator("#aktion").click()
+            seite.locator("#bestaetigen").click()
+            expect(seite.locator("#bestellung-laeuft")).to_contain_text("Bestellung wartet")
+            seite.evaluate("document.getElementById('fenster').close()")
+            expect(seite.locator("#abrufen")).to_be_enabled()
+        self.assertTrue(self.begonnen.wait(15))  # jetzt liest sie selbst
+        expect(seite.locator("#abrufen")).to_be_disabled()
+        weiter.set()
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
+        expect(seite.locator("#abrufen")).to_be_enabled()
+
     def test_abgebrochene_kombination_mit_unklarem_tag_nennt_ihn_auch_auf_einer_anderen_seite(self):
         self.anbieter.bestellt.add(("anna", MONTAG))
         self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
@@ -4267,7 +4284,7 @@ class Oberflaeche(unittest.TestCase):
             seite.locator("#bestaetigen").click()
             seite.route("**/api/status*", lambda route: gehalten.append(route))  # die Abrufe nach der Antwort hängen
         self.assertEqual(antwort.value.status, 409)
-        seite.wait_for_function("() => zustand.abrufLokal === false")
+        seite.wait_for_function("() => zustand.leseAuftraege.size === 0")
         self.assertEqual(len(self.dienst.abschluesse()), 1)
         seite.close()  # App-Fenster zu, bevor die Meldung gezeigt wurde
         self.assertEqual(len(self.dienst.abschluesse()), 1)
