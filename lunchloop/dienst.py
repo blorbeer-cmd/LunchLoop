@@ -328,7 +328,9 @@ class Dienst(steuerung.Bestellsteuerung):
     def uebersicht(self, von: date, wochen: int = 1) -> dict:
         """Wochenansicht aller Kinder: je Tag Status (bestellt, nicht bestellt, kein Angebot, Stand unbekannt), Gericht, Preis und
         Abrufzeit. Ein Tag mit offenem Auftrag gilt als „Stand unbekannt“, nie als „nicht bestellt“."""
+        eingereiht = self.eingereihte()
         with self.speicher.eine_transaktion():  # ein Stand: erst die offenen Aufträge, dann Essensdaten, Einstellungen und Konten
+            vorgemerkt = self.vorgemerkte_kosten(eingereiht)
             in_arbeit = self.laufende_tage()
             offen = self.laufende_paare()  # ein Auftrag, der danach endet, hat seine Daten schon gespeichert und wird mitgelesen
             daten = self.speicher.daten()
@@ -364,6 +366,7 @@ class Dienst(steuerung.Bestellsteuerung):
             kinder.append({"id": kind["id"], "name": kind["name"], "farbe": kind["farbe"], "foto": kind["foto"], "menue": menues.get(kind["id"]), "tage": zeilen,
                            "konto": buchen_modul.konto_stand(konten, [kind["id"]]),  # Kennzeichen der Zuordnung, kein Zugangsdatum
                            "guthaben_cent": guthaben["betrag_cent"] if guthaben else None,
+                           "vorgemerkt_cent": vorgemerkt.get(kind["id"], 0),  # verbrauchen laufende und wartende Bestellungen davon noch
                            "guthaben_abgerufen": guthaben["abgerufen"].isoformat(timespec="minutes") if guthaben else None})
         return {"von": erster.isoformat(), "wochen": wochen, "kinder": kinder}
 
@@ -443,7 +446,10 @@ class Dienst(steuerung.Bestellsteuerung):
         """Nimmt „LunchLoop beenden“ an und gibt None zurück, oder nennt den Grund, warum gerade nicht (laufende Bestellung oder
         Automatik). Prüfen und Annehmen geschehen unter beiden Sperren in einem Schritt: Danach beginnt keine Bestellung und kein
         Automatik-Lauf mehr, bis der Prozess endet. Ein Abruf liest nur und darf abbrechen."""
+        angehalten = self._reihe.stand()[1]
         with self._laufend_sperre, self._auto_sperre:  # Reihenfolge laufend → auto; umgekehrt wird nirgends verschachtelt
+            if angehalten and self._laufend:
+                return "Eine Bestellung wartet noch, die Reihe ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen und dann beenden."
             if self._laufend or self._vorgemerkt or self._beides:  # auch zwischen den Teilen der kombinierten Aktion (Review PR #38)
                 return "Gerade läuft eine Bestellung. Bitte warten, bis das Ergebnis da ist, und dann beenden."
             if self._auto["laeuft"]:

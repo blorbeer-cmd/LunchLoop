@@ -286,10 +286,11 @@ Weitere Bestellungen einreihen (Entscheidung des Nutzers vom 25.12.2026).
 - Neu `warteschlange.py`: Bestellungen von Hand laufen nacheinander in der Reihenfolge der Bestätigung, höchstens drei warten. Bisher lehnte der Dienst
   eine zweite Bestellung ab, solange die erste lief. Eine kombinierte Aktion belegt einen Platz. Auf eine sendende Automatik wird ebenfalls gewartet.
 - Alle Prüfungen (Vorschau, Konto, Pause, Frist) laufen erst, wenn die Bestellung an der Reihe ist. Hat sich etwas geändert, wird nichts gesendet.
-- Fehlt der vorigen Bestellung eine Bestätigung von MensaMax, hält die Reihe an, bis jemand sie fortsetzt (`bestellung_fortsetzen`) oder abbricht.
+- Fehlt der vorigen Bestellung oder der Automatik, auf die gewartet wurde, eine Bestätigung von MensaMax, hält die Reihe an, bis jemand sie fortsetzt (`bestellung_fortsetzen`) oder abbricht.
 - Wartende Bestellungen lassen sich einzeln abbrechen. Nach einem Neustart werden sie nie nachgeholt, sondern als „nicht gesendet“ gemeldet
-  (`wartende_abschliessen`).
-- `bestellungen()` nennt je Auftrag zusätzlich `wartet`, `kosten` (noch nicht bestätigte Kosten je Kind) und beim ersten wartenden `angehalten` (Grund).
+  (`wartende_abschliessen`), bis eine Seite die Meldung gezeigt hat.
+- `bestellungen()` nennt je Auftrag zusätzlich `wartet` und beim ersten wartenden `angehalten` (Grund). `eingereihte()` und `vorgemerkte_kosten()` liefern der
+  App, was laufende und wartende Bestellungen je Kind noch verbrauchen (Feld `vorgemerkt_cent` der Übersicht).
 - Neu für die App: Speicher mit `warteschlange_laden` und `warteschlange_setzen`, Weg `POST bestellen/fortsetzen`, einmal `wartende_abschliessen()` nach dem
   Start und `BELEGT`, falls `browser_belegen()` eine andere Ausnahme als `Belegt` meldet.
 - Oberfläche: Die Leiste zeigt „Bestellung wartet“ mit „Abbrechen“ und bei angehaltener Reihe „Fortsetzen“. Das Bestellfenster sagt vor und nach dem

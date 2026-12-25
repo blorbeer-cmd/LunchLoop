@@ -34,8 +34,9 @@ export function saldoText(cent) {
 export function saldo(ab, be) {
   return ab?.ohne_preis || be?.ohne_preis ? null : (ab?.summe_cent || 0) - (be?.summe_cent || 0);
 }
-/* Was laufende und eingereihte Bestellungen von diesem Guthaben noch verbrauchen (bestätigte Preise, soweit bekannt). */
-export function vorgemerkt(kindId) { return zustand.bestellungen.laufend.reduce((summe, b) => summe + (b.kosten?.[kindId] || 0), 0); }
+/* Was laufende und eingereihte Bestellungen von diesem Guthaben noch verbrauchen. Es stammt aus derselben Antwort wie das Guthaben, sonst zählte
+   eine inzwischen fertige Bestellung gar nicht oder doppelt. */
+export function vorgemerkt(kind) { return kind.vorgemerkt_cent || 0; }
 
 export function guthabenText(kind) { return "Guthaben " + euro(kind.guthaben_cent); }
 
@@ -50,7 +51,7 @@ export function guthabenVorschau(kinder, ab, be) {
     const a = ab?.kinder.find(x => x.kind === k.id && x.abbestellen);
     const b = be?.kinder.find(x => x.kind === k.id && x.bestellen);
     if (!a && !b) return [];
-    const cent = saldo(a, b), offen = vorgemerkt(k.id), stand = k.guthaben_abgerufen ? k.guthaben_cent : null;
+    const cent = saldo(a, b), offen = vorgemerkt(k), stand = k.guthaben_abgerufen ? k.guthaben_cent : null;
     const nb = b?.bestellen || 0, na = a?.abbestellen || 0;
     const zahlen = [be ? el("span", {klasse: "zahl-bestellen"}, String(nb)) : null, ab && be ? " / " : null, ab ? el("span", {klasse: "zahl-abbestellen"}, String(na)) : null];
     const text = [be ? `${nb} zu bestellen` : null, ab ? `${na} abzubestellen` : null].filter(Boolean).join(", ");
@@ -72,7 +73,7 @@ export function guthabenHinweise(v, kinder, ab = null) {
     const summe = tage.reduce((s, t) => s + t.preis_cent, 0);
     const storno = ab?.kinder.find(x => x.kind === k.kind);
     if (storno?.ohne_preis || tage.some(t => t.preis_cent == null)) return [];
-    const frei = storno?.summe_cent || 0, offen = vorgemerkt(k.kind);
+    const frei = storno?.summe_cent || 0, offen = vorgemerkt(konto);
     let rest = konto.guthaben_cent - offen + frei, letzter = null;
     if (summe <= rest) return [];
     for (const tag of tage) {

@@ -70,7 +70,8 @@ class Speicher(Protocol):
     def bestellanfrage_ersetzen(self, anfrage_id: str, ergebnis: dict, jetzt: datetime) -> None: ...
 
     def warteschlange_laden(self) -> list[list[str]]:
-        """Kennungen je Bestellung, die beim Ende der App noch in der Warteschlange stand (ab Kern 1.16.0); ohne Eintrag leer."""
+        """Zuletzt gesetzter Wert (ab Kern 1.16.0): Kennungen je Bestellung, die noch in der Warteschlange stand oder deren Meldung
+        nach einem Neustart noch niemand gesehen hat; ohne Eintrag leer."""
 
     def warteschlange_setzen(self, kennungen: list[list[str]]) -> None: ...
 

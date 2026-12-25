@@ -72,7 +72,8 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Bestellung wurde nicht gesendet“).
        Weitere Bestellungen werden eingereiht (höchstens drei warten) und starten von selbst nacheinander. Die Vorschau sagt das vor dem Bestätigen, danach steht auf
        dem Knopf „Eingereiht“, und das Fenster kann zu. In der Leiste steht je wartender Bestellung „Bestellung wartet“ mit der Zahl der Tage und „Abbrechen“, ohne
-       Balken. Fehlt der vorigen eine Bestätigung von MensaMax, hält die Reihe an: Die erste wartende nennt den Grund und bietet „Fortsetzen“. „danach ca.“ und die
+       Balken. Fehlt der vorigen (auch der Automatik) eine Bestätigung von MensaMax, hält die Reihe an: Die erste wartende nennt den Grund und bietet „Fortsetzen“,
+       und das Bestellfenster sagt, dass nichts von selbst startet. „danach ca.“ und die
        Warnung zum Guthaben ziehen laufende und wartende Bestellungen ab. Nach einem Neustart der App wird nichts nachgeholt, sondern „nicht gesendet“ gemeldet.
        Der Fokus bleibt beim Abwählen in der Liste, die Scrollposition bleibt nach Möglichkeit erhalten. Ohne verbleibende Aktion bleibt die Bestätigung gesperrt.
        Übersteigt die Auswahl 200 zu prüfende Tage, kann man die Liste über dieselben Kästchen verkleinern.
