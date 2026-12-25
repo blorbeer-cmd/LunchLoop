@@ -4013,6 +4013,18 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "nicht_bestellt")
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])
 
+    def test_nachgeladene_woche_holt_kein_haekchen_auf_einen_tag_in_arbeit(self):
+        # Beobachtung aus dem Review von PR #64, Runde 3: Mit eingereihten Bestellungen lädt eine fertige Bestellung Wochen nach, in denen die nächste noch arbeitet.
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        with self.dienst.auftrag_laufend("auftrag-anzeige-1", [("anna", MONTAG)]):
+            seite.evaluate("statusZeilenAktualisieren()")
+            seite.evaluate("tageNachladen(['2026-12-07'])")
+            self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        seite.evaluate("tageNachladen(['2026-12-07'])")
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])  # der Auftrag hat dort nichts erreicht
+
     def test_gescheitertes_abbrechen_bleibt_in_der_leiste_stehen(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
@@ -4033,6 +4045,101 @@ class Oberflaeche(unittest.TestCase):
         expect(leiste.locator(".lauf-fehler")).to_be_hidden()
         weiter.set()
         expect(leiste).to_be_hidden(timeout=15000)
+
+    def erster_lauf_haengt(self):
+        """Der erste Browserlauf hängt vor dem Klick (ohne Schreibsperre), damit weitere Bestellungen eingereiht werden können. Rückgabe: Freigabe."""
+        weiter, begonnen, echt = threading.Event(), threading.Event(), self.dienst.buchen_fn or self.anbieter
+        self.addCleanup(weiter.set)
+
+        def buchen(*angaben, **weitere):
+            if not begonnen.is_set():
+                begonnen.set()
+                weiter.wait(30)
+            return echt(*angaben, **weitere)
+        self.dienst.buchen_fn = buchen
+        self.begonnen = begonnen
+        return weiter
+
+    def absenden(self, seite, *zellen):
+        for zelle in zellen:
+            seite.locator(f'[id="w-{zelle}"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").wait_for()
+
+    def test_weitere_bestellung_wird_eingereiht_und_startet_von_selbst(self):
+        self.kinder_anlegen()
+        weiter = self.erster_lauf_haengt()
+        seite = self.seite("pc")
+        self.absenden(seite, "anna|2026-12-07", "ben|2026-12-07")
+        expect(seite.locator("#eingereiht")).to_be_hidden()  # noch läuft nichts
+        seite.locator("#bestaetigen").click()
+        self.assertTrue(self.begonnen.wait(15))
+        expect(seite.locator("#eingereiht")).to_be_hidden()  # die erste wartet auf nichts
+        seite.evaluate("document.getElementById('fenster').close()")
+        leiste = seite.locator("#bestellung-laeuft .lauf")
+        expect(leiste).to_have_count(1)
+        self.absenden(seite, "anna|2026-12-08")
+        expect(seite.locator("#eingereiht")).to_contain_text("Diese wird eingereiht und startet danach von selbst.")
+        guthaben = {k["id"]: k["guthaben_cent"] for k in self.dienst.uebersicht(MONTAG)["kinder"]}["anna"]
+        danach = f"{(guthaben - 2 * 380) / 100:.2f}".replace(".", ",")  # die laufende Bestellung von Anna zählt schon mit
+        expect(seite.locator('[data-konto="anna"]')).to_contain_text("danach ca. " + danach)
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#bestaetigen")).to_have_text("Eingereiht")
+        expect(seite.locator("#eingereiht")).to_contain_text("Das Fenster kann geschlossen werden.")
+        expect(leiste.nth(1)).to_contain_text("Bestellung wartet")
+        expect(leiste.nth(1)).to_contain_text("1 Tag, startet danach")
+        expect(leiste.nth(1).locator("progress")).to_be_hidden()
+        seite.evaluate("document.getElementById('fenster').close()")
+        expect(seite.locator('[data-zeile="anna|2026-12-08"]')).to_have_attribute("data-status", "wird_bestellt")
+        weiter.set()
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
+        for zelle in ("anna|2026-12-07", "ben|2026-12-07", "anna|2026-12-08"):
+            expect(seite.locator(f'[data-zeile="{zelle}"]')).to_have_attribute("data-status", "bestellt")
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben", "anna"])
+
+    def test_wartende_bestellung_laesst_sich_in_der_leiste_abbrechen(self):
+        self.kinder_anlegen()
+        weiter = self.erster_lauf_haengt()
+        seite = self.seite("handy")
+        for zelle in ("anna|2026-12-07", "ben|2026-12-08"):
+            self.absenden(seite, zelle)
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(self.begonnen.wait(15))
+            seite.evaluate("document.getElementById('fenster').close()")
+            seite.locator(f'[data-zeile="{zelle}"][data-status="wird_bestellt"]').wait_for(state="attached")
+        zeilen = seite.locator("#bestellung-laeuft .lauf")
+        expect(zeilen).to_have_count(2)
+        self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+        zeilen.nth(1).get_by_role("button", name="Abbrechen").click()
+        expect(zeilen).to_have_count(1)  # die wartende ist weg, die erste läuft weiter
+        expect(zeilen).to_contain_text("Bestellung läuft")
+        expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde abgebrochen.")
+        expect(seite.locator('[id="w-ben|2026-12-08"]')).to_be_checked()  # nichts gesendet: die Auswahl bleibt
+        weiter.set()
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna"])
+
+    def test_nach_unklarer_bestellung_startet_die_wartende_erst_mit_fortsetzen(self):
+        self.kinder_anlegen()
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        weiter = self.erster_lauf_haengt()
+        seite = self.seite("handy")
+        for zelle in ("anna|2026-12-07", "ben|2026-12-08"):
+            self.absenden(seite, zelle)
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(self.begonnen.wait(15))
+            seite.evaluate("document.getElementById('fenster').close()")
+            seite.locator(f'[data-zeile="{zelle}"][data-status="wird_bestellt"]').wait_for(state="attached")
+        weiter.set()
+        zeile = seite.locator("#bestellung-laeuft .lauf")
+        expect(zeile.get_by_role("button", name="Fortsetzen")).to_be_visible(timeout=20000)
+        expect(zeile).to_have_count(1)
+        expect(zeile).to_contain_text("angehalten")
+        self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna"])
+        zeile.get_by_role("button", name="Fortsetzen").click()
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben"])
 
     def test_abgebrochene_kombination_mit_unklarem_tag_nennt_ihn_auch_auf_einer_anderen_seite(self):
         self.anbieter.bestellt.add(("anna", MONTAG))

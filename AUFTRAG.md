@@ -1,9 +1,14 @@
-# Aktueller Auftrag: Fortschritt der Bestellung auch bei geschlossenem Fenster
+# Aktueller Auftrag: Weitere Bestellungen einreihen
+
+**25.12.2026** · Auftrag des Nutzers („Starte auch das einreihen“): Während eine Bestellung läuft, lassen sich weitere abschicken. Sie warten, starten von
+selbst nacheinander und werden vor dem Senden neu geprüft (Kern 1.16.0). Einzeln abbrechbar; nach einer unklaren Buchung hält die Reihe
+an, nach einem Neustart wird nichts nachgeholt. homebase übernimmt den Kern danach. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Fortschritt der Bestellung auch bei geschlossenem Fenster, erledigt (PR #64)
 
 **25.12.2026** · Rückmeldung des Nutzers: Wer Fenster oder App während einer größeren Bestellung schließt, sieht nur „Stand unbekannt“. Künftig zeigt eine
 Leiste den Fortschritt mit „Abbrechen“, auch nach dem erneuten Öffnen, und die Tage heißen „Wird bestellt“ oder „Wird abbestellt“ (Kern 1.15.0). homebase
-übernimmt den Kern danach. Weitere Bestellungen einreihen (Warteschlange) ist ein eigener, späterer Auftrag. Nur Simulator und erfundene Daten, kein Merge
-durch Claude.
+übernimmt den Kern danach. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Früherer Auftrag: Filter in Essen beim Neuladen behalten, erledigt (PR #63)
 
