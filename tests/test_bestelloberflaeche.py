@@ -661,8 +661,13 @@ class Wischen(Bestellansicht):
     def ruhe(self, seite):
         seite.wait_for_function("() => document.getAnimations().length === 0")
 
+    def gezogen(self, seite, dx, ort=".wochenliste"):
+        """Wartet, bis der Finger angekommen ist: Der Inhalt ist dann im selben Anteil gedreht, wie der Finger über die Breite gezogen hat."""
+        seite.wait_for_function("""([ort, dx]) => { const f = document.querySelector(ort), w = /rotateY\\((-?[\\d.]+)deg/.exec(f.style.transform);
+          return w && Math.abs(w[1] / 90 * (f.offsetWidth + 12) - dx) < 0.5; }""", arg=[ort, dx])
+
     def lage(self, seite, ort=".wochenliste"):
-        return seite.locator(ort).evaluate("(f) => [f.style.translate, f.style.opacity, f.getAnimations().length]")
+        return seite.locator(ort).evaluate("(f) => [f.style.transform, f.style.opacity, f.getAnimations().length]")
 
     def test_links_blaettert_weiter_rechts_zurueck_und_die_auswahl_bleibt(self):
         self.kinder_anlegen()
@@ -673,7 +678,6 @@ class Wischen(Bestellansicht):
         expect(seite.locator("#auswahlzahl")).to_have_text("1 gewählt")
         wischen('[data-quadrat="ben|2026-12-08"]', -150)  # beginnt auf einem wählbaren Tag: wählt ihn nicht
         expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
-        self.assertIn("animate", seite.evaluate("document.querySelector('.wochenliste').getAnimations().length ? 'animate' : ''"))  # der neue Inhalt kommt herein
         self.assertLessEqual(seite.evaluate("Math.max(...document.getAnimations().map((a) => a.effect.getTiming().duration))"), 500)  # DESIGN.md, Bewegungen
         self.ruhe(seite)
         self.assertEqual(self.lage(seite), ["", "", 0])
@@ -693,7 +697,7 @@ class Wischen(Bestellansicht):
         start = erste.get_attribute("data-montag")
         seite.evaluate("() => { window.geladen = 0; const alt = fetch; window.fetch = (...a) => { if (String(a[0]).includes('uebersicht')) window.geladen += 1; return alt(...a); }; }")
         wischen(".wochenliste", -30, loslassen=False)
-        seite.wait_for_function("() => document.querySelector('.wochenliste').style.translate === '-30px'")
+        self.gezogen(seite, -30)
         self.assertEqual(seite.evaluate("document.documentElement.scrollWidth"), 375)
         seite.wait_for_timeout(100)  # langsam: kein Schwung
         self.loslassen("touchCancel")
@@ -706,6 +710,50 @@ class Wischen(Bestellansicht):
                 self.assertEqual(self.lage(seite), ["", "", 0])
         expect(erste).to_have_attribute("data-montag", start)
         self.assertEqual(seite.evaluate("window.geladen"), 0)
+
+    def test_schnell_nacheinander_wischen_verliert_keinen_schritt(self):
+        # Review PR #60: Die zweite Geste brach das Einrasten ab, der erste Schritt verfiel.
+        self.kinder_anlegen()
+        for dx, wochen in ((-150, 56), (-20, 28)):  # ein zweiter Wischer, ein kurzer Ruck
+            with self.subTest(dx=dx):
+                seite = self.liste()
+                wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
+                start = erste.get_attribute("data-montag")
+                seite.evaluate("""() => { const alt = Element.prototype.animate; Element.prototype.animate = function (s, o) { return alt.call(this, s, o?.duration === 320 ? {...o, duration: 4000} : o); }; }""")  # die zweite Geste beginnt sicher mitten im Einrasten
+                wischen(".wochenliste", -150)
+                seite.wait_for_function("() => document.querySelector('.wochenliste').getAnimations().length > 0")
+                wischen(".wochenwahl-mitte", dx)
+                expect(erste).to_have_attribute("data-montag", tage_spaeter(start, wochen))
+                self.ruhe(seite)
+                self.assertEqual(self.lage(seite), ["", "", 0])
+                expect(seite.locator(".nachbar")).to_have_count(0)
+                seite.context.close()
+
+    def test_ausfall_macht_auch_den_nachbarn_unbekannt(self):
+        # Review PR #60: Der Nachbar behielt beim Verbindungsausfall die alten Status, auch während der neue Zeitraum lädt.
+        self.kinder_anlegen()
+        for beim_laden in (False, True):
+            with self.subTest(beim_laden=beim_laden):
+                seite, wartend = self.liste(), []
+                wischen = self.finger(seite)
+                if beim_laden:
+                    seite.route("**/api/uebersicht*", lambda r: wartend.append(r))
+                wischen(".wochenliste", -150, loslassen=beim_laden)
+                nachbar = seite.locator(".nachbar")
+                expect(nachbar.locator(".sq").first).to_be_attached()
+                if beim_laden:
+                    self.angehalten(seite, wartend)
+                seite.route("**/api/status*", lambda r: r.abort())
+                seite.evaluate("""async () => { const {ansichtAbgleichen} = await import('/bestellung/index.js'); await ansichtAbgleichen(await statusLaden()); }""")
+                expect(nachbar).to_have_text("Stand unbekannt")
+                if beim_laden:
+                    seite.unroute("**/api/uebersicht*")
+                    for r in wartend:
+                        r.abort()
+                else:
+                    self.loslassen("touchCancel")
+                expect(nachbar).to_have_count(0)
+                seite.context.close()
 
     def punkte(self, seite, *schritte):
         """Freie Folge von Berührungen, je Schritt (Art, Punkte der Finger)."""
@@ -727,14 +775,13 @@ class Wischen(Bestellansicht):
                 seite = self.liste()
                 erste = seite.locator("[data-montag]").first
                 start = erste.get_attribute("data-montag")
-                seite.evaluate("() => { window.geladen = 0; const alt = fetch; window.fetch = (...a) => { if (String(a[0]).includes('uebersicht')) window.geladen += 1; return alt(...a); }; }")
                 seite.evaluate("() => { window.gezogen = false; new MutationObserver(() => { window.gezogen = true; }).observe(document.querySelector('.wochenliste'), {attributeFilter: ['style']}); }")
                 self.punkte(seite, *schritte)
                 self.ruhe(seite)
                 self.assertTrue(seite.evaluate("window.gezogen"))  # die Geste hat wirklich als Wischen begonnen
                 self.assertEqual(self.lage(seite), ["", "", 0])
-                self.assertEqual(seite.evaluate("window.geladen"), 0)
                 expect(erste).to_have_attribute("data-montag", start)
+                self.assertFalse(seite.evaluate("async () => (await import('/bestellung/index.js')).zustand.laedt"))
 
     def test_vergroesserte_seite_verschiebt_der_finger_statt_zu_blaettern(self):
         # Review PR #59: Bei 200 % war die rechte Hälfte der Liste mit einem Finger nicht mehr erreichbar.
@@ -755,19 +802,89 @@ class Wischen(Bestellansicht):
         self.punkte(seite, *zug)  # wieder in normaler Größe: blättert
         expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
 
-    def test_langsames_laden_zeigt_den_bisherigen_inhalt_wieder(self):
+    def angehalten(self, seite, wartend):
+        """Wartet, bis genau eine Anfrage an die Übersicht angehalten ist."""
+        bis = time.monotonic() + 8
+        while not wartend and time.monotonic() < bis:
+            seite.wait_for_timeout(16)
+        self.assertEqual(len(wartend), 1)
+
+    NACHBAR = """() => { const n = document.querySelector('.nachbar'), f = document.querySelector('.wochenliste'); if (!n) return null;
+      return {abstand: Math.round(n.getBoundingClientRect().left - f.getBoundingClientRect().right), text: n.innerText, quadrate: n.querySelectorAll('.sq').length, inert: n.inert}; }"""
+
+    def test_nachbar_kommt_beim_ziehen_mit_herein_und_stoert_den_abgleich_nicht(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        wochen = seite.locator("[data-montag]").count()
+        wischen(".wochenliste", -150, loslassen=False)
+        self.gezogen(seite, -150)
+        nachbar = seite.evaluate(self.NACHBAR)
+        self.assertTrue(nachbar["inert"])
+        self.assertTrue(0 <= nachbar["abstand"] <= 16, nachbar)  # Kante an Kante auf dem Würfel
+        self.assertIn("KW 53", nachbar["text"])  # der nächste Zeitraum steht schon da, ohne dass etwas geladen wird
+        # Er ist nur ein Bild: Kennungen gibt es weiter nur einmal, und der Abgleich sieht keine Abweichung.
+        self.assertEqual(seite.locator("[data-montag]").count(), wochen)
+        self.assertEqual(seite.evaluate("(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id); return ids.length - new Set(ids).size; })()"), 0)
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))
+        self.assertEqual(seite.evaluate("async () => (await import('/bestellung/index.js')).zustand.von"), start)
+        # Baut ein Abgleich die Ansicht unter dem Finger neu auf, hängt der Nachbar gleich wieder daneben.
+        seite.evaluate("neuLaden()")
+        self.loslassen("touchCancel")
+        self.ruhe(seite)
+        expect(seite.locator(".nachbar")).to_have_count(0)
+        expect(erste).to_have_attribute("data-montag", start)
+
+    def test_gescrollte_liste_steht_nach_dem_blaettern_an_der_stelle_des_nachbarn(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        seite.evaluate("scrollTo(0, 420)")
+        wischen(".wochenblock:nth-child(3)", -150, loslassen=False)
+        self.gezogen(seite, -150)
+        oben = seite.evaluate("""() => { const n = document.querySelector('.nachbar'), gedreht = n.style.transform;
+          n.style.transform = '';  // Platz ohne die Drehung: dort steht er nach dem Einrasten
+          try { return n.querySelector('.wochenblock').getBoundingClientRect().top; } finally { n.style.transform = gedreht; } }""")
+        self.loslassen()
+        expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
+        self.ruhe(seite)
+        self.assertAlmostEqual(seite.evaluate("document.querySelector('.wochenliste .wochenblock').getBoundingClientRect().top"), oben, delta=1)
+
+    def test_nachbar_ausserhalb_des_geladenen_fensters_zeigt_erst_nach_der_antwort_einen_stand(self):
+        self.kinder_anlegen()
+        seite = self.liste()
+        wischen, wartend, erste = self.finger(seite), [], seite.locator("[data-montag]").first
+        start = erste.get_attribute("data-montag")
+        seite.route("**/api/uebersicht*", lambda route: wartend.append(route))
+        wischen(".wochenliste", 150, loslassen=False)
+        expect(seite.locator(".nachbar")).to_have_text("02.11. bis 27.11. wird geladen …")
+        self.angehalten(seite, wartend)
+        self.assertEqual(seite.evaluate(self.NACHBAR)["quadrate"], 0)
+        wartend.pop().continue_()
+        expect(seite.locator(".nachbar .wochenblock")).to_have_count(4)
+        self.loslassen()
+        self.angehalten(seite, wartend)
+        wartend.pop().continue_()
+        expect(erste).to_have_attribute("data-montag", tage_spaeter(start, -28))
+        expect(seite.locator(".nachbar")).to_have_count(0)
+
+    def test_langsames_laden_laesst_den_nachbarn_stehen(self):
         self.kinder_anlegen()
         seite = self.liste()
         wischen, wartend, erste = self.finger(seite), [], seite.locator("[data-montag]").first
         start = erste.get_attribute("data-montag")
         seite.route("**/api/uebersicht*", lambda route: wartend.append(route))
         wischen(".wochenliste", -150)
-        seite.wait_for_function("() => { const f = document.querySelector('.wochenliste'); return !f.getAnimations().length && document.querySelector('#aktion').disabled; }")
-        self.assertEqual(seite.locator(".wochenliste").evaluate("(f) => getComputedStyle(f).opacity"), "1")
-        wischen(".wochenliste", -150)  # solange geladen wird, blättert nichts doppelt
+        self.angehalten(seite, wartend)
+        seite.wait_for_function("() => document.querySelector('#aktion').disabled && !document.querySelector('.nachbar').getAnimations().length")
+        self.assertEqual(seite.evaluate("Math.round(document.querySelector('.nachbar').getBoundingClientRect().left)"), 16)  # eingerastet, wo gleich die Liste steht
+        wischen(".wochenwahl-mitte", -150)  # solange geladen wird, blättert nichts doppelt
         self.assertEqual(len(wartend), 1)
         wartend.pop().continue_()
         expect(erste).to_have_attribute("data-montag", tage_spaeter(start, 28))
+        expect(seite.locator(".nachbar")).to_have_count(0)
 
     def test_ladefehler_nennt_den_grund_und_nichts_bleibt_verschoben(self):
         self.kinder_anlegen()
@@ -775,6 +892,7 @@ class Wischen(Bestellansicht):
         seite.route("**/api/uebersicht*", lambda route: route.abort())
         self.finger(seite)(".wochenliste", -150)
         expect(seite.get_by_role("button", name="Erneut laden")).to_be_visible()
+        expect(seite.locator(".nachbar")).to_have_count(0)
 
     def test_bewegung_reduzieren_blendet_nur_ueber(self):
         self.kinder_anlegen()
@@ -800,11 +918,30 @@ class WischenTafel(Bestellansicht):
         tag = seite.locator("[data-zeile]").first
         start = tag.get_attribute("data-zeile")
         seite.evaluate("scrollTo(0, 0)")
-        Wischen.finger(self, seite)(".tafel-rahmen", -150)
+        seite.locator('input[id^="w-"]').first.check()
+        Wischen.finger(self, seite)(".tafel-rahmen", -150, loslassen=False)
+        expect(seite.locator(".nachbar .tafel-rahmen")).to_have_count(1)
+        self.assertTrue(seite.evaluate("statusZeilenAktualisieren()"))
+        self.loslassen()
         expect(tag).to_have_attribute("data-zeile", start.split("|")[0] + "|" + tage_spaeter(start.split("|")[1], 7))
         Wischen.ruhe(self, seite)
         self.assertEqual(Wischen.lage(self, seite, ".tafel-rahmen"), ["", "", 0])
         self.assertEqual(seite.evaluate("document.documentElement.scrollWidth"), 375)
+
+    def test_hoeherer_nachbar_bleibt_in_der_karte(self):
+        # Review PR #60: Am Donnerstag zeigt die laufende Woche zwei Tage, die nächste fünf; die Zeilen lagen über den Knöpfen darunter.
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.evaluate("scrollTo(0, 0)")
+        Wischen.finger(self, seite)(".tafel-rahmen", -150, loslassen=False)
+        expect(seite.locator(".nachbar .tafel-rahmen")).to_have_count(1)
+        Wischen.gezogen(self, seite, -150, "#wochenkarte > .tafel-rahmen")
+        seite.locator(".nachbar").evaluate("(n) => Object.assign(n.style, {minHeight: '3000px', transform: '', opacity: 1, pointerEvents: 'auto'})")
+        frei = seite.evaluate("""() => { const k = document.querySelector('#wochenkarte').getBoundingClientRect(), n = document.querySelector('.nachbar');
+          n.inert = false; scrollTo(0, k.bottom - innerHeight / 2);
+          const u = document.querySelector('#wochenkarte').getBoundingClientRect().bottom, trifft = (y) => !!document.elementFromPoint(187, y)?.closest('.nachbar'); return [trifft(u - 30), trifft(u + 30)]; }""")
+        self.assertEqual(frei, [True, False])
+        self.loslassen("touchCancel")
 
     def test_zu_breite_tafel_scrollt_seitlich_statt_zu_blaettern(self):
         # Review PR #59: Mit vier Kindern war der Status des letzten Kindes quer am Handy nicht mehr erreichbar.
