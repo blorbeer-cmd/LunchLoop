@@ -110,6 +110,8 @@ class Bestellsteuerung:
         try:
             yield versuch
         finally:
+            if versuch and ist_automatik_kennung(anfrage_id):
+                self._automatik_beendet(anfrage_id)  # vor dem Austragen: Eine wartende Bestellung sieht „fertig“ nie ohne den Halt
             with self._laufend_sperre:
                 versuche = self._laufend[anfrage_id]
                 versuche[:] = [v for v in versuche if v is not versuch]  # nach Identität, nie den ersten wertgleichen Eintrag
@@ -153,7 +155,7 @@ class Bestellsteuerung:
             self._reihe_sichern()
         try:
             with reihe.bedingung:
-                while not (reihe.eintraege[0] is eintrag and not self._automatik_abwarten() and not reihe.angehalten):
+                while not (reihe.eintraege[0] is eintrag and not self._automatik_sendet() and not reihe.angehalten):
                     if any(self._gestoppt(k) for k in kennungen):
                         break
                     eintrag.gewartet = True
@@ -174,20 +176,29 @@ class Bestellsteuerung:
     @contextmanager
     def _browser_an_der_reihe(self, anfrage_id: str, preise: dict | None = None):
         """An der Reihe und mit belegtem Browser. Wer schon gewartet hat, wartet auch einen Abruf ab, der dazwischenkam; sonst meldet ein
-        belegter Browser das wie bisher sofort."""
+        belegter Browser das wie bisher sofort. Hielt dabei eine Automatik den Browser und blieb unklar, steht die Reihe auch für eine
+        Bestellung, die schon dran ist: Geprüft wird deshalb noch einmal mit belegtem Browser, dann kann keine Automatik mehr senden."""
+        reihe = self._reihe
         with self._an_der_reihe(anfrage_id, (anfrage_id,), preise) as eintrag, ExitStack() as offen:
             while True:
                 try:
                     offen.enter_context(self.browser_belegen())
-                    break
                 except self.BELEGT:
                     if not eintrag.gewartet:
                         raise
+                    pause = 0.5
+                else:
+                    with reihe.bedingung:
+                        if not (self._automatik_sendet() or reihe.angehalten):
+                            eintrag.laeuft = True
+                            break
+                        eintrag.gewartet, eintrag.laeuft = True, False  # beim zweiten Teil einer kombinierten Aktion lief der erste schon
+                    offen.close()
+                    pause = 0.3
                 if any(self._gestoppt(k) for k in eintrag.kennungen):
                     self._wartend_verwerfen(eintrag)
-                with self._reihe.bedingung:
-                    self._reihe.bedingung.wait(0.5)
-            eintrag.laeuft = True
+                with reihe.bedingung:
+                    reihe.bedingung.wait(pause)
             yield
 
     def _wartend_verwerfen(self, eintrag: Eintrag) -> None:
@@ -196,18 +207,16 @@ class Bestellsteuerung:
                 self._ungesendet_endgueltig(k)
         raise AuftragVerworfen(eintrag.id)
 
-    def _automatik_abwarten(self) -> bool:
-        """Unter reihe.bedingung: ob noch eine Automatik sendet. Ist sie fertig und fehlt ihr eine Bestätigung, hält die Reihe an."""
-        reihe = self._reihe
+    def _automatik_sendet(self) -> bool:
         with self._laufend_sperre:
-            sendet = {k for k, versuche in self._laufend.items() if ist_automatik_kennung(k) and any(versuche)}
-        reihe.automatik |= sendet
-        if sendet:
-            return True
-        if reihe.automatik:
-            reihe.angehalten = self._bestaetigung_fehlt(tuple(reihe.automatik)) or reihe.angehalten
-            reihe.automatik.clear()
-        return False
+            return any(ist_automatik_kennung(k) and any(versuche) for k, versuche in self._laufend.items())
+
+    def _automatik_beendet(self, kennung: str) -> None:
+        """Fehlt der Automatik eine Bestätigung, hält sie alle Bestellungen an, die gerade warten. Wartet keine, bleibt nichts zurück."""
+        reihe = self._reihe
+        with reihe.bedingung:
+            if reihe.eintraege and self._bestaetigung_fehlt((kennung,)):
+                reihe.angehalten = True
 
     def _bestaetigung_fehlt(self, kennungen: tuple[str, ...]) -> bool:
         """Ob nach diesem Auftrag ein gesendeter Tag ohne Bestätigung blieb (dieselbe Regel wie zwischen den Teilen eines großen Auftrags)."""

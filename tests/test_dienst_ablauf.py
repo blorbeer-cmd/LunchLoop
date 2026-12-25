@@ -6,6 +6,7 @@ import sqlite3
 import threading
 import time
 import unittest
+from contextlib import contextmanager
 from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
@@ -821,6 +822,96 @@ class Einreihen(DienstBasis):
             self.assertEqual(self.dienst.bestellung_fortsetzen("auftrag-eins")[1], {"fortgesetzt": True})
             self.fertig()
         self.assertEqual(len(self.anbieter.gesendet), 1)
+
+    def test_unklare_automatik_haelt_auch_eine_bestellung_an_die_nur_noch_auf_den_browser_wartet(self):
+        # Review PR #65, Runde 2: Die Automatik liest erst (nur der Browser ist belegt) und sendet danach.
+        for beides in (False, True):
+            kennung = f"auftrag-spaet-{beides}"
+            self.anbieter.bestellt, self.anbieter.gesendet = {("ben", MONTAG)}, []
+            self.abrufen()
+            with self.subTest(beides=beides), patch.object(self.dienst, "_bestaetigung_fehlt", side_effect=lambda k: k == ("auto-2026-12-14",)):
+                with self.dienst.browser_belegen():
+                    with self.dienst.auftrag_laufend("auto-2026-12-07", [("anna", DIENSTAG)]):  # diese bleibt nicht unklar
+                        if beides:
+                            self.starten(kennung, lambda: Beides.beides_von(self, kennung, ("ben", MONTAG), ("ben", DIENSTAG)))
+                        else:
+                            self.eine(kennung, ("anna", MONTAG))
+                        self.bis(lambda: self.wartende() == [kennung])
+                    self.bis(lambda: self.dienst.eingereihte()[0].dran)
+                    with self.dienst.auftrag_laufend("auto-2026-12-14", [("anna", DIENSTAG)]):
+                        pass
+                self.assertEqual(self.dienst.bestellungen()["laufend"][0].get("angehalten"), warteschlange.ANGEHALTEN)
+                time.sleep(0.7)  # länger als eine Prüfung der Reihe: Es gibt kein Ereignis dafür, dass nichts geschieht
+                self.assertEqual(self.anbieter.gesendet, [])
+                self.assertEqual(self.dienst.bestellung_fortsetzen(kennung)[1], {"fortgesetzt": True})
+                self.fertig()
+            self.assertEqual(len(self.anbieter.gesendet), 2 if beides else 1)
+
+    def test_unklare_automatik_zwischen_den_teilen_haelt_den_zweiten_teil_sichtbar_an(self):
+        self.anbieter.bestellt = {("ben", MONTAG)}
+        self.abrufen()
+        kennung, echt, laeufe = "auftrag-teile-1", self.dienst.browser_belegen, []
+
+        @contextmanager
+        def belegen():  # beim zweiten Teil war die Automatik schneller am Browser und endete ohne Bestätigung
+            laeufe.append(1)
+            if len(laeufe) == 2:
+                with self.dienst.auftrag_laufend("auto-2026-12-14", [("anna", DIENSTAG)]):
+                    pass
+            with echt():
+                yield
+        with patch.object(self.dienst, "_bestaetigung_fehlt", side_effect=lambda k: k == ("auto-2026-12-14",)), \
+                patch.object(self.dienst, "browser_belegen", belegen):
+            self.weiter.set()
+            self.starten(kennung, lambda: Beides.beides_von(self, kennung, ("ben", MONTAG), ("ben", DIENSTAG)))
+            self.bis(lambda: any(b.get("angehalten") for b in self.dienst.bestellungen()["laufend"]))
+            self.assertEqual(self.anbieter.gesendet, [("ben", MONTAG, "abbestellen")])
+            self.assertEqual(self.dienst.bestellung_fortsetzen(kennung)[1], {"fortgesetzt": True})
+            self.fertig()
+        self.assertEqual(self.anbieter.gesendet, [("ben", MONTAG, "abbestellen"), ("ben", DIENSTAG, "bestellen")])
+
+    def test_unklare_automatik_ohne_wartende_bestellung_haelt_keine_spaetere_an(self):
+        # Review PR #65, Runde 2
+        with patch.object(self.dienst, "_bestaetigung_fehlt", side_effect=lambda k: k == ("auto-2026-12-07",)):
+            with self.dienst.auftrag_laufend("auto-2026-12-07", [("anna", DIENSTAG)]):
+                self.eine("auftrag-eins", ("anna", MONTAG))
+                self.bis(lambda: self.wartende() == ["auftrag-eins"])
+                self.dienst.bestellung_abbrechen("auftrag-eins")
+                self.bis(lambda: "auftrag-eins" in self.antworten)
+            self.eine("auftrag-zwei", ("ben", MONTAG))
+            self.fertig()
+        self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("ben", MONTAG)])
+
+    def test_beenden_nennt_auch_bei_einer_kombinierten_aktion_die_angehaltene_reihe(self):
+        # Review PR #65, Runde 2: Sie steht beim Warten nicht unter den laufenden Aufträgen.
+        self.anbieter.bestellt = {("ben", MONTAG)}
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        self.abrufen()
+        self.erste_und()
+        self.starten("auftrag-beides-1", lambda: Beides.beides_von(self, "auftrag-beides-1", ("ben", MONTAG), ("ben", DIENSTAG)))
+        self.bis(lambda: self.wartende() == ["auftrag-beides-1"])
+        self.weiter.set()
+        self.bis(lambda: "auftrag-eins" in self.antworten)
+        self.assertIn("fortsetzen oder abbrechen", self.dienst.beenden_anfordern())
+        self.dienst.bestellung_abbrechen("auftrag-beides-1")
+        self.fertig()
+
+    def test_guthaben_nach_einer_bestellung_ueber_zwei_wochen_ist_das_zuletzt_gelesene(self):
+        # Review PR #65, Runde 2: Gespeichert wurde das der ersten Woche, für Ben (nur zweite Woche) gar keines.
+        self.weiter.set()
+        stand = {"anna": 2350, "ben": 2350}
+
+        def buchen(konten, geheim_, auftraege, *angaben, **weitere):  # MensaMax bucht Woche für Woche ab
+            ergebnis = self.anbieter(konten, geheim_, auftraege, *angaben, **weitere)
+            for kind, e in ergebnis.items():
+                for montag in sorted(e["wochen"]):
+                    stand[kind] -= 380 * len(auftraege[kind][montag])
+                    e["wochen"][montag]["woche"]["guthaben_cent"] = stand[kind]
+            return ergebnis
+        self.dienst.buchen_fn = buchen
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG, WOCHE3])
+        self.assertEqual(self.bestellen(("anna", MONTAG), ("anna", WOCHE3), ("ben", WOCHE3))[0], HTTPStatus.CREATED)
+        self.assertEqual({k["id"]: k["guthaben_cent"] for k in self.dienst.uebersicht(MONTAG)["kinder"]}, {"anna": 1590, "ben": 1970})
 
     def test_hoechstens_drei_warten_auch_auf_die_automatik(self):
         # Review PR #65, Runde 1: Ohne laufende Bestellung von Hand warteten vier.
