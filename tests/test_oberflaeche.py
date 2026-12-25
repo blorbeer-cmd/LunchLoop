@@ -522,6 +522,68 @@ class Oberflaeche(unittest.TestCase):
                 self.assertEqual(seite.evaluate("zustand.auswahl.size"), 10)
                 self.assertFalse(self.anbieter.bestellt)
 
+    def wahl(self, seite):
+        return seite.evaluate("[zustand.von, zustand.spanne, zustand.eigen, [...zustand.kinderAus], [...zustand.wochentageAus], zustand.auswahl.size]")
+
+    def filter_stellen(self, seite):
+        """Zwei Wochen, ohne Ben und ohne Freitag, mit einem angehakten Tag."""
+        filter_aufklappen(seite)
+        seite.locator('#zeitraum-wahl .chip:has(input[value="2"])').click()
+        expect(seite.locator("tr.wochenzeile")).to_have_count(2)
+        seite.locator('.chip:has([data-kind-chip="ben"])').click()
+        seite.locator('.chip:has([data-wochentag="fr"])').click()
+        seite.evaluate("zustand.auswahl.add('anna|2026-12-08')")
+
+    def test_zeitraum_und_filter_bleiben_beim_neuladen(self):
+        # Rückmeldung des Nutzers vom 25.12.2026: Nach dem Aktualisieren der Seite waren die Filter weg.
+        self.kinder_anlegen()
+        for breite in BREITEN:
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                self.filter_stellen(seite)
+                gestellt = ["2026-12-07", 2, None, ["ben"], ["fr"]]
+                self.assertEqual(self.wahl(seite), [*gestellt, 1])
+                for ansicht in ("#/woche", "#/meldungen"):  # auch wenn dazwischen eine andere Seite neu geladen wird
+                    seite.evaluate("(a) => { location.hash = a; }", ansicht)
+                    seite.reload()
+                    seite.reload()
+                    seite.evaluate("location.hash = '#/woche'")
+                    expect(seite.locator("tr.wochenzeile")).to_have_count(2)
+                    self.assertEqual(self.wahl(seite), [*gestellt, 0])
+                filter_aufklappen(seite)
+                seite.locator("#eigener-zeitraum").click()
+                seite.locator('[data-kal="2026-12-09"]').click()
+                seite.locator('[data-kal="2026-12-17"]').click()
+                seite.locator("#kal-uebernehmen").click()
+                expect(seite.locator("#eigener-zeitraum")).to_contain_text("Eigener Zeitraum:")
+                seite.reload()
+                expect(seite.locator("#eigener-zeitraum")).to_contain_text("Eigener Zeitraum:")
+                self.assertEqual(self.wahl(seite), ["2026-12-07", 2, {"von": "2026-12-09", "bis": "2026-12-17"}, ["ben"], ["fr"], 0])
+        self.assertFalse(self.anbieter.gesendet)
+
+    def test_gemerkter_zeitraum_veraltet_oder_unbrauchbar(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        self.filter_stellen(seite)
+        seite.reload()
+        expect(seite.locator("tr.wochenzeile")).to_have_count(2)
+        def neu_laden(wert):
+            # Danach schreibt die Seite beim Verlassen nichts mehr: Der Wert steht genau so da.
+            seite.evaluate("(w) => { sessionStorage.setItem('lunchloop-essen-wahl', w); Storage.prototype.setItem = Storage.prototype.removeItem = () => {}; }", wert)
+            seite.reload()
+            seite.locator(".ueberblick").wait_for()
+            return self.wahl(seite)
+        heute = "2026-11-30"
+        basis = {"von": heute, "laufendeWoche": heute, "spanne": 2, "eigen": None, "kinderAus": ["ben"], "wochentageAus": ["fr"]}
+        # Seit einer früheren Woche offen: Der Zeitraum beginnt wieder mit der laufenden. Selbst zurückgeblättert bleibt.
+        alt = {"laufendeWoche": "2026-11-16"}
+        self.assertEqual(neu_laden(json.dumps({**basis, **alt, "von": "2026-11-23"})), [heute, 2, None, ["ben"], ["fr"], 0])
+        self.assertEqual(neu_laden(json.dumps({**basis, **alt, "von": "2026-11-16", "eigen": {"von": "2026-11-17", "bis": "2026-11-20"}})), [heute, 2, None, ["ben"], ["fr"], 0])
+        self.assertEqual(neu_laden(json.dumps({**basis, "von": "2026-11-23"})), ["2026-11-23", 2, None, ["ben"], ["fr"], 0])
+        for wert in ("kaputt", "[]", json.dumps({**basis, "von": "morgen"}), json.dumps({**basis, "spanne": 99}), json.dumps({**basis, "kinderAus": None})):
+            with self.subTest(wert=wert):
+                self.assertEqual(neu_laden(wert), [heute, 1, None, [], [], 0])
+
     def test_vorschau_abwahl_aktualisiert_preis_und_sendet_nur_den_rest(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.kinder_anlegen()
