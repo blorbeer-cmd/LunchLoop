@@ -119,6 +119,7 @@ class Dienst(steuerung.Bestellsteuerung):
         self._letzte_meldung: str | None = None
         self._beenden = threading.Event()
         self._automatik_wartet_laden()
+        self.wartende_abschliessen()  # nie nachholen, was beim Ende noch wartete; ein zweiter Prozess im selben Ordner startet nicht (__main__)
 
     # --- Zeit, Einstellungen, Zugangsdaten ------------------------------------------------------------------------
     def jetzt(self) -> datetime:
@@ -157,8 +158,8 @@ class Dienst(steuerung.Bestellsteuerung):
                 neu_anbieter = einstellungen.pruefen(self.anbieter, anbieter_felder) if anbieter_felder else self.anbieter
                 if neu_anbieter.als_parameter() != self.anbieter.als_parameter() and self.bestellung_laeuft():
                     # Adresse und Standardmenü gelten für jeden laufenden Auftrag (Kinder ohne eigenes Menü): erst danach ändern
-                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Adresse und Standardmenü können erst "
-                                                       "danach geändert werden. Bitte in einer Minute erneut speichern.")
+                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft oder wartet eine Bestellung bei MensaMax. Adresse und Standardmenü können erst "
+                                                       f"danach geändert werden. {self._erneut_speichern()}")
                 neu_fristen = einstellungen_pruefen(self.einstellungen, frist_felder) if frist_felder else self.einstellungen
                 self.speicher.einstellungen_speichern({**{k: v for k, v in alt.items() if k not in FRIST_FELDER},
                                                        **neu_anbieter.als_parameter(), **einstellungen_als_json(neu_fristen)})
@@ -244,8 +245,8 @@ class Dienst(steuerung.Bestellsteuerung):
                 if (alt is not None and alt.geheimnis != konto.geheimnis or menue_neu) and self.kind_bestellt_gerade(kind):
                     # Aus homebase: Ein laufender Auftrag hält Konto und Menü des Kindes bis zum Klick fest. Ohne diese Sperre würde er
                     # die übrigen Tage mit „Konto geändert – nichts gesendet“ abbrechen.
-                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Konto und Standardmenü dieses Kindes "
-                                                       "können erst danach geändert werden. Bitte in einer Minute erneut speichern.")
+                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft oder wartet eine Bestellung bei MensaMax. Konto und Standardmenü dieses Kindes "
+                                                       f"können erst danach geändert werden. {self._erneut_speichern()}")
                 if not kennwort and (alt is None or alt.geheimnis != konto.geheimnis) and not self.geheim().lesen(konto.geheimnis):
                     raise ValueError("Bitte das Kennwort des MensaMax-Kontos angeben.")
                 neu_geschrieben = False
@@ -295,6 +296,9 @@ class Dienst(steuerung.Bestellsteuerung):
                     return fehler(HTTPStatus.CONFLICT, "Das Konto dieses Kindes wurde inzwischen geändert. Bitte die Kinderliste neu laden und erneut bestätigen.")
             if any(b["kind"] == kind for b in self.speicher.buchungen(nur_offen=True)):
                 return fehler(HTTPStatus.CONFLICT, "Für dieses Kind ist noch eine Bestellung offen. Bitte erst klären lassen.")
+            if self.kind_bestellt_gerade(kind):  # auch wartend: Ohne das Kind verfiele die ganze Bestellung, auch für die anderen Kinder
+                return fehler(HTTPStatus.CONFLICT, "Gerade läuft oder wartet eine Bestellung für dieses Kind. Bitte unter „Essen“ abbrechen oder das Ergebnis "
+                                                   "abwarten und das Kind danach entfernen.")
             alle = self.speicher.mensamax_stand()[0]
             konto = next((k for k in alle if k.kind == kind), None)
             wert = None
@@ -327,7 +331,9 @@ class Dienst(steuerung.Bestellsteuerung):
     def uebersicht(self, von: date, wochen: int = 1) -> dict:
         """Wochenansicht aller Kinder: je Tag Status (bestellt, nicht bestellt, kein Angebot, Stand unbekannt), Gericht, Preis und
         Abrufzeit. Ein Tag mit offenem Auftrag gilt als „Stand unbekannt“, nie als „nicht bestellt“."""
+        eingereiht = self.eingereihte()
         with self.speicher.eine_transaktion():  # ein Stand: erst die offenen Aufträge, dann Essensdaten, Einstellungen und Konten
+            vorgemerkt = self.vorgemerkte_kosten(eingereiht)
             in_arbeit = self.laufende_tage()
             offen = self.laufende_paare()  # ein Auftrag, der danach endet, hat seine Daten schon gespeichert und wird mitgelesen
             daten = self.speicher.daten()
@@ -363,15 +369,18 @@ class Dienst(steuerung.Bestellsteuerung):
             kinder.append({"id": kind["id"], "name": kind["name"], "farbe": kind["farbe"], "foto": kind["foto"], "menue": menues.get(kind["id"]), "tage": zeilen,
                            "konto": buchen_modul.konto_stand(konten, [kind["id"]]),  # Kennzeichen der Zuordnung, kein Zugangsdatum
                            "guthaben_cent": guthaben["betrag_cent"] if guthaben else None,
+                           "vorgemerkt_cent": vorgemerkt.get(kind["id"], 0),  # verbrauchen laufende und wartende Bestellungen davon noch
                            "guthaben_abgerufen": guthaben["abgerufen"].isoformat(timespec="minutes") if guthaben else None})
         return {"von": erster.isoformat(), "wochen": wochen, "kinder": kinder}
 
     def status(self) -> dict:
         """Alles für den Kopf der Oberfläche: Kinder, Pause bei geänderter Seite, offene Hinweise, Abruf, Automatik."""
         pause = self.speicher.seitencheck_laden()
+        laufend = self.laufende_auftraege()  # deren Buchungen zeigt schon der Fortschritt, der Hinweis nennt nur die ungeklärten
         return {"kinder": self.kinder_json(), "max_essen": 200, "seitencheck": pause, "hinweise": self.speicher.hinweise(),
                 "abruf": self.abruf_status()[1], "automatik": self.automatik_als_json(), "einstellungen": self.einstellungen_json(),
-                "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds"),
+                "offene_buchungen": sum(b["anfrage_id"] not in laufend for b in self.speicher.buchungen(nur_offen=True)),
+                "jetzt": self.jetzt().isoformat(timespec="seconds"),
                 "darstellung": self.speicher.darstellung_laden(), "erststart": not self.erststart_gelesen(), "update": self.update_hinweis(),
                 "abschluesse": self.abschluesse(), "bestellungen": self.bestellungen(),
                 "abrufbar_bis": (mensamax.montag(regeln.lokal(self.jetzt()).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)).isoformat()}
@@ -438,11 +447,18 @@ class Dienst(steuerung.Bestellsteuerung):
             return "Die Wochentage des Kindes wurden inzwischen geändert – nichts gesendet."
         return None
 
+    def _erneut_speichern(self) -> str:
+        return ("Die Reihe ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen und danach erneut speichern." if self.reihe_steht()
+                else "Bitte in einer Minute erneut speichern.")
+
     def beenden_anfordern(self) -> str | None:
         """Nimmt „LunchLoop beenden“ an und gibt None zurück, oder nennt den Grund, warum gerade nicht (laufende Bestellung oder
         Automatik). Prüfen und Annehmen geschehen unter beiden Sperren in einem Schritt: Danach beginnt keine Bestellung und kein
         Automatik-Lauf mehr, bis der Prozess endet. Ein Abruf liest nur und darf abbrechen."""
+        angehalten = self.reihe_steht()
         with self._laufend_sperre, self._auto_sperre:  # Reihenfolge laufend → auto; umgekehrt wird nirgends verschachtelt
+            if angehalten and (self._laufend or self._vorgemerkt or self._beides):
+                return "Eine Bestellung wartet noch, die Reihe ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen und dann beenden."
             if self._laufend or self._vorgemerkt or self._beides:  # auch zwischen den Teilen der kombinierten Aktion (Review PR #38)
                 return "Gerade läuft eine Bestellung. Bitte warten, bis das Ergebnis da ist, und dann beenden."
             if self._auto["laeuft"]:

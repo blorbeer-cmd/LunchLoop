@@ -3717,7 +3717,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
             seite.locator("#bestaetigen").click()
-        seite.wait_for_function("() => zustand.abrufLokal === true")
+        seite.wait_for_function("() => zustand.leseAuftraege.size === 1")
         self.assertEqual(len(gehalten), 1)
         seite.evaluate("document.getElementById('fenster').close()")
         gehalten[0].fulfill(status=409, json={"fehler": "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten."})
@@ -3738,7 +3738,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#aktion").click()
         with seite.expect_request(lambda r: r.url.endswith("/api/bestellen")):
             seite.locator("#bestaetigen").click()
-        seite.wait_for_function("() => zustand.abrufLokal === true")
+        seite.wait_for_function("() => zustand.leseAuftraege.size === 1")
         seite.evaluate("document.getElementById('fenster').close()")
         fehler = "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten."
         kennung = gehalten[0].request.post_data_json["anfrage_id"]
@@ -3858,6 +3858,7 @@ class Oberflaeche(unittest.TestCase):
             expect(ansicht.locator('[data-quadrat="ben|2026-12-07"]')).to_have_attribute("aria-label", re.compile("Wird bestellt .nicht wählbar"))
             expect(ansicht.locator(".aufgaben")).not_to_contain_text("Stand unbekannt")
             self.assertEqual(ansicht.locator("#ergebnis-hinweis").count(), 0)
+        expect(ansicht.locator("#banner")).to_be_hidden()  # Review homebase PR #89: kein „noch nicht von Mensahaus bestätigt“ neben dem Fortschritt
         vorgemerkt, echt = threading.Event(), self.dienst._stoppen
 
         def stoppen(kennungen):
@@ -3910,7 +3911,7 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("""() => { const echt = window.fetch;  // nur die Antwort auf die Bestellung geht verloren, der Dienst arbeitet weiter
             window.fetch = (ziel, ...rest) => { const r = echt(ziel, ...rest); return String(ziel).endsWith("api/bestellen") ? new Promise((_, weg) => setTimeout(() => weg(new TypeError("weg")), 800)) : r; }; }""")
         weiter = self.bestellung_haengt(seite, ("anna",))
-        expect(seite.get_by_role("heading", name="Bestellung läuft noch")).to_be_visible()
+        expect(seite.get_by_role("heading", name="Bestellung noch nicht fertig")).to_be_visible()
         expect(seite.get_by_text("Ausgang unklar")).to_have_count(0)
         weiter.set()
         expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt", timeout=15000)
@@ -4013,6 +4014,18 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "nicht_bestellt")
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-07"])
 
+    def test_nachgeladene_woche_holt_kein_haekchen_auf_einen_tag_in_arbeit(self):
+        # Beobachtung aus dem Review von PR #64, Runde 3: Mit eingereihten Bestellungen lädt eine fertige Bestellung Wochen nach, in denen die nächste noch arbeitet.
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.locator('[id="w-anna|2026-12-07"]').check()
+        with self.dienst.auftrag_laufend("auftrag-anzeige-1", [("anna", MONTAG)]):
+            seite.evaluate("statusZeilenAktualisieren()")
+            seite.evaluate("tageNachladen(['2026-12-07'])")
+            self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
+        seite.evaluate("tageNachladen(['2026-12-07'])")
+        self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["anna|2026-12-07"])  # der Auftrag hat dort nichts erreicht
+
     def test_gescheitertes_abbrechen_bleibt_in_der_leiste_stehen(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
@@ -4033,6 +4046,179 @@ class Oberflaeche(unittest.TestCase):
         expect(leiste.locator(".lauf-fehler")).to_be_hidden()
         weiter.set()
         expect(leiste).to_be_hidden(timeout=15000)
+
+    def erster_lauf_haengt(self):
+        """Der erste Browserlauf hängt vor dem Klick (ohne Schreibsperre), damit weitere Bestellungen eingereiht werden können. Rückgabe: Freigabe."""
+        weiter, begonnen, echt = threading.Event(), threading.Event(), self.dienst.buchen_fn or self.anbieter
+        self.addCleanup(weiter.set)
+
+        def buchen(*angaben, **weitere):
+            if not begonnen.is_set():
+                begonnen.set()
+                weiter.wait(30)
+            return echt(*angaben, **weitere)
+        self.dienst.buchen_fn = buchen
+        self.begonnen = begonnen
+        return weiter
+
+    def absenden(self, seite, *zellen):
+        for zelle in zellen:
+            seite.locator(f'[id="w-{zelle}"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").wait_for()
+
+    def test_weitere_bestellung_wird_eingereiht_und_startet_von_selbst(self):
+        self.kinder_anlegen()
+        weiter = self.erster_lauf_haengt()
+        seite = self.seite("pc")
+        self.absenden(seite, "anna|2026-12-07", "ben|2026-12-07")
+        expect(seite.locator("#eingereiht")).to_be_hidden()  # noch läuft nichts
+        seite.locator("#bestaetigen").click()
+        self.assertTrue(self.begonnen.wait(15))
+        expect(seite.locator("#eingereiht")).to_be_hidden()  # die erste wartet auf nichts
+        seite.evaluate("document.getElementById('fenster').close()")
+        leiste = seite.locator("#bestellung-laeuft .lauf")
+        expect(leiste).to_have_count(1)
+        self.absenden(seite, "anna|2026-12-08")
+        expect(seite.locator("#eingereiht")).to_contain_text("Diese wird eingereiht und startet danach von selbst.")
+        guthaben = {k["id"]: k["guthaben_cent"] for k in self.dienst.uebersicht(MONTAG)["kinder"]}["anna"]
+        danach = f"{(guthaben - 2 * 380) / 100:.2f}".replace(".", ",")  # die laufende Bestellung von Anna zählt schon mit
+        expect(seite.locator('[data-konto="anna"]')).to_contain_text("danach ca. " + danach)
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#bestaetigen")).to_have_text("Eingereiht")
+        expect(seite.locator("#eingereiht")).to_contain_text("Das Fenster kann geschlossen werden.")
+        expect(leiste.nth(1)).to_contain_text("Bestellung wartet")
+        expect(leiste.nth(1)).to_contain_text("1 Tag, startet danach")
+        expect(leiste.nth(1).locator("progress")).to_be_hidden()
+        seite.evaluate("document.getElementById('fenster').close()")
+        expect(seite.locator('[data-zeile="anna|2026-12-08"]')).to_have_attribute("data-status", "wird_bestellt")
+        weiter.set()
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
+        for zelle in ("anna|2026-12-07", "ben|2026-12-07", "anna|2026-12-08"):
+            expect(seite.locator(f'[data-zeile="{zelle}"]')).to_have_attribute("data-status", "bestellt")
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben", "anna"])
+
+    def test_guthaben_der_vorschau_stimmt_auch_wenn_die_laufende_bestellung_endet(self):
+        # Review PR #65, Runde 1: Danach zählte die fertige Bestellung gar nicht mehr, das Guthaben war aber noch das alte.
+        self.kinder_anlegen()
+        weiter = self.erster_lauf_haengt()
+        seite = self.seite("pc")
+        self.absenden(seite, "anna|2026-12-07")
+        seite.locator("#bestaetigen").click()
+        self.assertTrue(self.begonnen.wait(15))
+        seite.evaluate("document.getElementById('fenster').close()")
+        expect(seite.locator("#bestellung-laeuft .lauf")).to_have_count(1)
+        self.absenden(seite, "anna|2026-12-08")
+        konto = seite.locator('[data-konto="anna"]')
+        expect(konto).to_contain_text("danach ca.")
+        vorher = konto.locator("[data-betrag]").last.inner_text()
+        weiter.set()
+        expect(seite.locator("#bestellung-laeuft .lauf")).to_have_count(0, timeout=20000)
+        haken = seite.get_by_role("checkbox", name="Anna Di., 08.12. · bestellen")
+        haken.uncheck()
+        expect(konto).to_have_count(0)
+        haken.check()
+        expect(konto.locator("[data-betrag]").last).to_have_text(vorher)
+
+    def test_wartende_bestellung_laesst_sich_in_der_leiste_abbrechen(self):
+        self.kinder_anlegen()
+        weiter = self.erster_lauf_haengt()
+        seite = self.seite("handy")
+        for zelle in ("anna|2026-12-07", "ben|2026-12-08"):
+            self.absenden(seite, zelle)
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(self.begonnen.wait(15))
+            seite.evaluate("document.getElementById('fenster').close()")
+            seite.locator(f'[data-zeile="{zelle}"][data-status="wird_bestellt"]').wait_for(state="attached")
+        zeilen = seite.locator("#bestellung-laeuft .lauf")
+        expect(zeilen).to_have_count(2)
+        self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+        expect(zeilen.nth(1)).to_contain_text("Ben · Di., 08.12.")  # Review PR #65, Runde 5: Wartende waren nicht zu unterscheiden
+        seite.get_by_role("button", name="Abbrechen: Ben · Di., 08.12.").click()
+        expect(zeilen).to_have_count(1)  # die wartende ist weg, die erste läuft weiter
+        expect(zeilen).to_contain_text("Bestellung läuft")
+        expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde abgebrochen.")
+        expect(seite.locator('[id="w-ben|2026-12-08"]')).to_be_checked()  # nichts gesendet: die Auswahl bleibt
+        weiter.set()
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna"])
+
+    def test_nach_unklarer_bestellung_startet_die_wartende_erst_mit_fortsetzen(self):
+        self.kinder_anlegen()
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        weiter = self.erster_lauf_haengt()
+        seite = self.seite("handy")
+        for zelle in ("anna|2026-12-07", "ben|2026-12-08"):
+            self.absenden(seite, zelle)
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(self.begonnen.wait(15))
+            seite.evaluate("document.getElementById('fenster').close()")
+            seite.locator(f'[data-zeile="{zelle}"][data-status="wird_bestellt"]').wait_for(state="attached")
+        weiter.set()
+        zeile = seite.locator("#bestellung-laeuft .lauf")
+        expect(zeile.get_by_role("button", name="Fortsetzen")).to_be_visible(timeout=20000)
+        expect(zeile).to_have_count(1)
+        expect(zeile).to_contain_text("angehalten")
+        self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna"])
+        self.absenden(seite, "ben|2026-12-09")  # Review PR #65, Runde 1: Bei angehaltener Reihe verspricht das Fenster keinen Start
+        expect(seite.locator("#eingereiht")).to_contain_text("startet aber nicht von selbst")
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#bestaetigen")).to_have_text("Eingereiht")
+        expect(seite.locator("#eingereiht")).to_contain_text("Eingereiht, startet aber nicht von selbst")
+        seite.evaluate("document.getElementById('fenster').close()")
+        self.absenden(seite, "ben|2026-12-10")
+        seite.locator("#bestaetigen").click()
+        expect(seite.locator("#bestaetigen")).to_have_text("Eingereiht")
+        seite.evaluate("document.getElementById('fenster').close()")
+        self.absenden(seite, "ben|2026-12-11")  # Review PR #65, Runde 4: Bei voller Reihe verspricht das Fenster kein Einreihen
+        expect(seite.locator("#eingereiht")).to_contain_text("Eine weitere geht erst, wenn eine davon startet oder abgebrochen wird. Die Reihe ist angehalten.")
+        expect(seite.locator("#eingereiht")).not_to_contain_text("wird eingereiht")
+        seite.evaluate("document.getElementById('fenster').close()")
+        klick = threading.Event()
+        self.addCleanup(klick.set)
+        self.anbieter.beim_klick = lambda kind, tag: klick.wait(20)
+        zeile.get_by_role("button", name="Fortsetzen").first.press("Enter")
+        expect(zeile.first.get_by_role("button", name="Abbrechen")).to_be_focused()  # Review PR #65, Runde 5: Der Fokus ging verloren
+        klick.set()
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
+        self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben", "ben", "ben"])
+
+    def test_wartende_bestellung_mit_ungelesenen_tagen_sperrt_den_abruf_nicht(self):
+        # Review PR #65, Runde 3: Bei angehaltener Reihe blieb „Abrufen“ ohne Erklärung gesperrt, bis jemand fortsetzte.
+        seite = self.ungelesene_woche()
+        weiter = self.erster_lauf_haengt()
+        with self.dienst.auftrag_laufend("auto-2026-12-07", [("anna", MONTAG)]):  # darauf wartet die Bestellung zuerst
+            seite.locator('[id="w-anna|2026-12-14"]').check()
+            seite.locator("#aktion").click()
+            seite.locator("#bestaetigen").click()
+            expect(seite.locator("#bestellung-laeuft")).to_contain_text("Bestellung wartet")
+            expect(seite.locator("#eingereiht")).to_contain_text("Startet von selbst")
+            expect(seite.get_by_text("MensaMax wird je Woche gelesen")).to_be_hidden()  # Review PR #65, Runde 5: Beides stand untereinander
+            seite.evaluate("document.getElementById('fenster').close()")
+            expect(seite.locator("#abrufen")).to_be_enabled()
+        self.assertTrue(self.begonnen.wait(15))  # jetzt liest sie selbst
+        expect(seite.locator("#abrufen")).to_be_disabled()
+        weiter.set()
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
+        expect(seite.locator("#abrufen")).to_be_enabled()
+
+    def test_fenster_einer_fertigen_bestellung_kuendigt_kein_einreihen_an(self):
+        # Review PR #65, Runde 5: Bis zum Ergebnis stand dort „Diese wird eingereiht und startet danach von selbst.“
+        seite = self.ungelesene_woche()
+        weiter = self.erster_lauf_haengt()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        self.assertTrue(self.begonnen.wait(15))
+        expect(seite.locator("#bestellung-laeuft .lauf")).to_have_count(1)
+        for weg in ("**/api/status*", "**/api/bestellungen"):  # Das Ergebnis braucht noch den Status, die Leiste kennt das Ende noch nicht
+            seite.route(weg, lambda route: None)
+        weiter.set()
+        seite.wait_for_function("() => zustand.leseAuftraege.size === 0 && zustand.bestellungen.laufend.length === 1")
+        self.assertTrue(seite.locator("#eingereiht").is_hidden(), seite.locator("#eingereiht").text_content())
+        seite.unroute_all()  # gibt die gehaltenen Anfragen frei
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
 
     def test_abgebrochene_kombination_mit_unklarem_tag_nennt_ihn_auch_auf_einer_anderen_seite(self):
         self.anbieter.bestellt.add(("anna", MONTAG))
@@ -4132,7 +4318,7 @@ class Oberflaeche(unittest.TestCase):
             seite.locator("#bestaetigen").click()
             seite.route("**/api/status*", lambda route: gehalten.append(route))  # die Abrufe nach der Antwort hängen
         self.assertEqual(antwort.value.status, 409)
-        seite.wait_for_function("() => zustand.abrufLokal === false")
+        seite.wait_for_function("() => zustand.leseAuftraege.size === 0")
         self.assertEqual(len(self.dienst.abschluesse()), 1)
         seite.close()  # App-Fenster zu, bevor die Meldung gezeigt wurde
         self.assertEqual(len(self.dienst.abschluesse()), 1)

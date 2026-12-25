@@ -571,7 +571,7 @@ class Fuenfte(DienstBasis):
         with self.dienst.auftrag_laufend("auftrag-konto-1", [("anna", MONTAG)]):
             status, antwort_ = self.aendern({**anna, "benutzer": "anna-neu", "kennwort": "neues-kennwort"})
             self.assertEqual(status, HTTPStatus.CONFLICT, antwort_)
-            self.assertIn("Gerade läuft eine Bestellung", antwort_["fehler"])
+            self.assertIn("Gerade läuft oder wartet eine Bestellung", antwort_["fehler"])
             self.assertEqual(self.aendern({**anna, "menue": "Vegetarische Alternative"})[0], HTTPStatus.CONFLICT)
             self.assertEqual(self.aendern({**anna, "name": "Anna S.", "wochentage": ["mo", "di"]})[0], HTTPStatus.OK)
             self.assertEqual(self.aendern({"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne",
@@ -600,7 +600,7 @@ class Fuenfte(DienstBasis):
         with self.dienst.auftrag_laufend("auftrag-einst-1", [("anna", MONTAG)]):
             status, antwort_ = self.dienst.einstellungen_speichern({"menue": "Vegetarische Alternative"})
             self.assertEqual(status, HTTPStatus.CONFLICT, antwort_)
-            self.assertIn("Gerade läuft eine Bestellung", antwort_["fehler"])
+            self.assertIn("Gerade läuft oder wartet eine Bestellung", antwort_["fehler"])
             self.assertEqual(self.dienst.einstellungen_speichern({"menue": self.dienst.anbieter.menue})[0], HTTPStatus.OK)  # unverändert
         self.assertEqual(self.dienst.einstellungen_speichern({"menue": "Vegetarische Alternative"})[0], HTTPStatus.OK)  # danach erlaubt
 
