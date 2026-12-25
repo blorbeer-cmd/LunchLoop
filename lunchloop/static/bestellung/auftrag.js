@@ -22,7 +22,7 @@ export function bestaetigung(v, gewaehlt) {
 /* Solange ein Auftrag läuft, steht im Fenster „Bestellung abbrechen“ statt „Abbrechen“ (Entscheidung vom 20.12.2026): Schon gesendete Tage bleiben, danach
    wird nichts mehr bestellt oder abbestellt, und das Ergebnis zeigt den Bericht. Schließen des Fensters bricht nichts ab; das Ergebnis kommt dann als Hinweis.
    Rückgabe: Funktion, die den gewohnten Knopf zurückbringt. */
-export function abbruchAnbieten(knopf, id) {
+export function abbruchAnbieten(knopf, id, status = null) {
   const zeile = knopf.closest(".v-aktionen");
   if (!zeile) return () => {};
   const andere = [...zeile.querySelectorAll("button")].filter((b) => b !== knopf && !b.hidden);
@@ -36,7 +36,7 @@ export function abbruchAnbieten(knopf, id) {
     else if (!r.daten.abgebrochen) stopp.textContent = "Schon fertig";  // das Ergebnis erscheint gleich
   }}, "Bestellung abbrechen");
   zeile.append(stopp);
-  imFenster(id, knopf);
+  imFenster(id, knopf, status);
   return () => { nichtImFenster(id); stopp.remove(); for (const b of andere) b.hidden = false; };
 }
 
@@ -112,7 +112,7 @@ export async function lesenDannBestellen(erst, knopf, status) {
   melden("MensaMax wird je Woche gelesen und gleich bestellt …", false);
   const id = kennung();  // vor dem Senden festgehalten: bei unklarem Ausgang wird damit nachgelesen, nie neu gesendet
   const ctx = {marke, id};
-  const zurueck = abbruchAnbieten(knopf, id);
+  const zurueck = abbruchAnbieten(knopf, id, status);
   zustand.leseAuftraege.add(id);  // solange der Dienst dafür liest, startet dieses Fenster keinen zweiten Abruf
   abrufSperreAnwenden();
   const ende = lesenFortschritt(id, melden, knopf);
@@ -216,7 +216,7 @@ async function ausgangAbwarten(ctx, lesen) {
         if (s.status === "ohne") {
           ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Ausgang unklar", el("p", {klasse: "meldung"}, `${app.name} hat keine Antwort bekommen, die Bestellung kann trotzdem bei MensaMax angekommen sein. Es wird nachgelesen. Bitte nicht erneut bestellen.`)), UNKLAR);
         } else if ($("#fenster").open && zustand.dialogNr === ctx.marke) {
-          ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Bestellung läuft noch", el("p", {klasse: "meldung", id: "laeuft-weiter"}, `Die Verbindung war kurz unterbrochen. ${app.name} arbeitet weiter an der Bestellung. Den Fortschritt zeigt die Essen-Ansicht.`), schliessenKnopf()));
+          ergebnisAnzeigen(vorlaeufig, () => fensterOeffnen("Bestellung noch nicht fertig", el("p", {klasse: "meldung", id: "laeuft-weiter"}, `Die Verbindung war kurz unterbrochen. Die Bestellung ist bei ${app.name} angekommen und läuft oder wartet noch. Den Stand zeigt die Essen-Ansicht.`), schliessenKnopf()));
         } else hinweisEntfernen(ctx.id);  // den Fortschritt nennt schon die Leiste
         ctx.marke = vorlaeufig.marke;
       }

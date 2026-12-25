@@ -3911,7 +3911,7 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("""() => { const echt = window.fetch;  // nur die Antwort auf die Bestellung geht verloren, der Dienst arbeitet weiter
             window.fetch = (ziel, ...rest) => { const r = echt(ziel, ...rest); return String(ziel).endsWith("api/bestellen") ? new Promise((_, weg) => setTimeout(() => weg(new TypeError("weg")), 800)) : r; }; }""")
         weiter = self.bestellung_haengt(seite, ("anna",))
-        expect(seite.get_by_role("heading", name="Bestellung läuft noch")).to_be_visible()
+        expect(seite.get_by_role("heading", name="Bestellung noch nicht fertig")).to_be_visible()
         expect(seite.get_by_text("Ausgang unklar")).to_have_count(0)
         weiter.set()
         expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt", timeout=15000)
@@ -4133,7 +4133,8 @@ class Oberflaeche(unittest.TestCase):
         zeilen = seite.locator("#bestellung-laeuft .lauf")
         expect(zeilen).to_have_count(2)
         self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
-        zeilen.nth(1).get_by_role("button", name="Abbrechen").click()
+        expect(zeilen.nth(1)).to_contain_text("Ben · Di., 08.12.")  # Review PR #65, Runde 5: Wartende waren nicht zu unterscheiden
+        seite.get_by_role("button", name="Abbrechen: Ben · Di., 08.12.").click()
         expect(zeilen).to_have_count(1)  # die wartende ist weg, die erste läuft weiter
         expect(zeilen).to_contain_text("Bestellung läuft")
         expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde abgebrochen.")
@@ -4174,7 +4175,12 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#eingereiht")).to_contain_text("Eine weitere geht erst, wenn eine davon startet oder abgebrochen wird. Die Reihe ist angehalten.")
         expect(seite.locator("#eingereiht")).not_to_contain_text("wird eingereiht")
         seite.evaluate("document.getElementById('fenster').close()")
-        zeile.get_by_role("button", name="Fortsetzen").first.click()
+        klick = threading.Event()
+        self.addCleanup(klick.set)
+        self.anbieter.beim_klick = lambda kind, tag: klick.wait(20)
+        zeile.get_by_role("button", name="Fortsetzen").first.press("Enter")
+        expect(zeile.first.get_by_role("button", name="Abbrechen")).to_be_focused()  # Review PR #65, Runde 5: Der Fokus ging verloren
+        klick.set()
         expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
         self.assertEqual([k for k, _, _ in self.anbieter.gesendet], ["anna", "ben", "ben", "ben"])
 
@@ -4187,6 +4193,8 @@ class Oberflaeche(unittest.TestCase):
             seite.locator("#aktion").click()
             seite.locator("#bestaetigen").click()
             expect(seite.locator("#bestellung-laeuft")).to_contain_text("Bestellung wartet")
+            expect(seite.locator("#eingereiht")).to_contain_text("Startet von selbst")
+            expect(seite.get_by_text("MensaMax wird je Woche gelesen")).to_be_hidden()  # Review PR #65, Runde 5: Beides stand untereinander
             seite.evaluate("document.getElementById('fenster').close()")
             expect(seite.locator("#abrufen")).to_be_enabled()
         self.assertTrue(self.begonnen.wait(15))  # jetzt liest sie selbst
@@ -4194,6 +4202,23 @@ class Oberflaeche(unittest.TestCase):
         weiter.set()
         expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
         expect(seite.locator("#abrufen")).to_be_enabled()
+
+    def test_fenster_einer_fertigen_bestellung_kuendigt_kein_einreihen_an(self):
+        # Review PR #65, Runde 5: Bis zum Ergebnis stand dort „Diese wird eingereiht und startet danach von selbst.“
+        seite = self.ungelesene_woche()
+        weiter = self.erster_lauf_haengt()
+        seite.locator('[id="w-anna|2026-12-14"]').check()
+        seite.locator("#aktion").click()
+        seite.locator("#bestaetigen").click()
+        self.assertTrue(self.begonnen.wait(15))
+        expect(seite.locator("#bestellung-laeuft .lauf")).to_have_count(1)
+        for weg in ("**/api/status*", "**/api/bestellungen"):  # Das Ergebnis braucht noch den Status, die Leiste kennt das Ende noch nicht
+            seite.route(weg, lambda route: None)
+        weiter.set()
+        seite.wait_for_function("() => zustand.leseAuftraege.size === 0 && zustand.bestellungen.laufend.length === 1")
+        self.assertTrue(seite.locator("#eingereiht").is_hidden(), seite.locator("#eingereiht").text_content())
+        seite.unroute_all()  # gibt die gehaltenen Anfragen frei
+        expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
 
     def test_abgebrochene_kombination_mit_unklarem_tag_nennt_ihn_auch_auf_einer_anderen_seite(self):
         self.anbieter.bestellt.add(("anna", MONTAG))

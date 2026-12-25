@@ -1012,7 +1012,7 @@ class Beides(DienstBasis):
         status, antwort = self.beides()
         self.dienst.abschluss_merken("auftrag-beides-1", status, antwort)  # wie der Server
         kopf = {"id": "auftrag-beides-1", "aktion": "beides", "automatik": False, "abbruch": False, "gesamt": 2,
-                "wartet": False}
+                "wartet": False, "kinder": ["anna", "ben"], "von": MONTAG.isoformat(), "bis": DIENSTAG.isoformat()}
         self.assertEqual([s[0] for s in staende], [[{**kopf, "bearbeitet": 1}], [{**kopf, "bearbeitet": 2}]])
         for _, tage in staende:  # beide Teile von Anfang an; nie „bestellt“, bevor MensaMax es bestätigt
             self.assertEqual(tage, {("anna", MONTAG.isoformat()): ("unbekannt", "abbestellen"), ("ben", DIENSTAG.isoformat()): ("unbekannt", "bestellen")})
