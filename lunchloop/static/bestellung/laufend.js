@@ -1,5 +1,6 @@
 /* Laufende Bestellungen: Fortschritt und „Abbrechen“ über der Ansicht, auch wenn das Bestellfenster oder die App geschlossen war oder ein anderes Gerät
    bestellt hat. Der Dienst nennt sie (GET bestellungen, im Status dasselbe Feld); diese Datei sendet nur den Wunsch abzubrechen. */
+import {abrufSperreAnwenden} from "./abruf.js";
 import {ansichtAbgleichen} from "./ansicht.js";
 import {abbruchHinweis, beidesLesen, stoppHinweis} from "./auftrag.js";
 import {ergebnisAnzeigen, ergebnisZeigen, hinweisEntfernen} from "./ergebnis.js";
@@ -109,6 +110,7 @@ export function bestellungenUebernehmen(daten) {
   const alt = Object.fromEntries(zustand.bestellungen.laufend.map((b) => [b.id, b]));
   zustand.bestellungen = {laufend: daten.laufend.map((b) => ({...b, abbruchLaeuft: alt[b.id]?.abbruchLaeuft, fehler: alt[b.id]?.fehler})), ohneAntwort: false};
   zeigen();
+  abrufSperreAnwenden();  // eine Bestellung, die selbst liest, wartet jetzt oder ist an der Reihe
   for (const f of daten.fertig) fertigZeigen(f);
   for (const h of document.querySelectorAll("#ergebnis-hinweis [data-vom-dienst]"))  // inzwischen auf einem anderen Gerät angesehen
     if (!daten.fertig.some((f) => f.id === h.dataset.auftrag)) hinweisEntfernen(h.dataset.auftrag);

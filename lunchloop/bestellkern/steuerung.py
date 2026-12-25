@@ -391,14 +391,17 @@ class Bestellsteuerung:
         return jetzt["start_url"] != anbieter.get("start_url") or jetzt["menue"].get(kind) != (anbieter.get("menue") or {}).get(kind)
 
     def bestellung_laeuft(self) -> bool:
-        """Ob gerade irgendein Auftrag (von Hand oder Automatik) läuft."""
+        """Ob gerade irgendein Auftrag (von Hand oder Automatik) läuft oder wartet, auch eine kombinierte Aktion vor ihrem ersten Teil."""
         with self._laufend_sperre:
-            return bool(self._laufend)
+            return bool(self._laufend or self._vorgemerkt or self._beides)
 
     def kind_bestellt_gerade(self, kind: str) -> bool:
-        """Ob ein laufender Auftrag (von Hand oder Automatik) Tage dieses Kindes enthält."""
-        with self._laufend_sperre:
-            return any(k == kind for versuche in self._laufend.values() for versuch in versuche for k, _ in versuch)
+        """Ob ein laufender oder wartender Auftrag (von Hand oder Automatik) Tage dieses Kindes enthält."""
+        return any(k == kind for k, _ in self.laufende_tage())
+
+    def reihe_steht(self) -> bool:
+        """Ob wartende Bestellungen erst nach „Fortsetzen“ starten: Dann hilft Warten allein nicht. Ohne Sperre lesbar, auch in einer Transaktion."""
+        return self._reihe.angehalten
 
     def auftrag_laeuft(self, anfrage_id: str) -> bool:
         with self._laufend_sperre:

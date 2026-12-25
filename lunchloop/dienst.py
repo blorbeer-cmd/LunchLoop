@@ -158,8 +158,8 @@ class Dienst(steuerung.Bestellsteuerung):
                 neu_anbieter = einstellungen.pruefen(self.anbieter, anbieter_felder) if anbieter_felder else self.anbieter
                 if neu_anbieter.als_parameter() != self.anbieter.als_parameter() and self.bestellung_laeuft():
                     # Adresse und Standardmenü gelten für jeden laufenden Auftrag (Kinder ohne eigenes Menü): erst danach ändern
-                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Adresse und Standardmenü können erst "
-                                                       "danach geändert werden. Bitte in einer Minute erneut speichern.")
+                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft oder wartet eine Bestellung bei MensaMax. Adresse und Standardmenü können erst "
+                                                       f"danach geändert werden. {self._erneut_speichern()}")
                 neu_fristen = einstellungen_pruefen(self.einstellungen, frist_felder) if frist_felder else self.einstellungen
                 self.speicher.einstellungen_speichern({**{k: v for k, v in alt.items() if k not in FRIST_FELDER},
                                                        **neu_anbieter.als_parameter(), **einstellungen_als_json(neu_fristen)})
@@ -245,8 +245,8 @@ class Dienst(steuerung.Bestellsteuerung):
                 if (alt is not None and alt.geheimnis != konto.geheimnis or menue_neu) and self.kind_bestellt_gerade(kind):
                     # Aus homebase: Ein laufender Auftrag hält Konto und Menü des Kindes bis zum Klick fest. Ohne diese Sperre würde er
                     # die übrigen Tage mit „Konto geändert – nichts gesendet“ abbrechen.
-                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft eine Bestellung bei MensaMax. Konto und Standardmenü dieses Kindes "
-                                                       "können erst danach geändert werden. Bitte in einer Minute erneut speichern.")
+                    return fehler(HTTPStatus.CONFLICT, "Gerade läuft oder wartet eine Bestellung bei MensaMax. Konto und Standardmenü dieses Kindes "
+                                                       f"können erst danach geändert werden. {self._erneut_speichern()}")
                 if not kennwort and (alt is None or alt.geheimnis != konto.geheimnis) and not self.geheim().lesen(konto.geheimnis):
                     raise ValueError("Bitte das Kennwort des MensaMax-Kontos angeben.")
                 neu_geschrieben = False
@@ -442,11 +442,15 @@ class Dienst(steuerung.Bestellsteuerung):
             return "Die Wochentage des Kindes wurden inzwischen geändert – nichts gesendet."
         return None
 
+    def _erneut_speichern(self) -> str:
+        return ("Die Reihe ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen und danach erneut speichern." if self.reihe_steht()
+                else "Bitte in einer Minute erneut speichern.")
+
     def beenden_anfordern(self) -> str | None:
         """Nimmt „LunchLoop beenden“ an und gibt None zurück, oder nennt den Grund, warum gerade nicht (laufende Bestellung oder
         Automatik). Prüfen und Annehmen geschehen unter beiden Sperren in einem Schritt: Danach beginnt keine Bestellung und kein
         Automatik-Lauf mehr, bis der Prozess endet. Ein Abruf liest nur und darf abbrechen."""
-        angehalten = self._reihe.stand()[1]
+        angehalten = self.reihe_steht()
         with self._laufend_sperre, self._auto_sperre:  # Reihenfolge laufend → auto; umgekehrt wird nirgends verschachtelt
             if angehalten and (self._laufend or self._vorgemerkt or self._beides):
                 return "Eine Bestellung wartet noch, die Reihe ist angehalten. Bitte unter „Essen“ fortsetzen oder abbrechen und dann beenden."

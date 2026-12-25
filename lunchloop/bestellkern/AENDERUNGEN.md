@@ -298,3 +298,5 @@ Weitere Bestellungen einreihen (Entscheidung des Nutzers vom 25.12.2026).
 - Lädt eine fertige Bestellung weitere Wochen nach, kehrt kein Häkchen mehr auf einen Tag zurück, an dem noch eine andere Bestellung arbeitet.
 - Gespeichert wird je Kind das Guthaben der zuletzt gelesenen Woche, bisher das der ersten. Nach einer Bestellung über mehrere Wochen fehlte sonst ein Teil
   der Abbuchungen.
+- `bestellung_laeuft()` und `kind_bestellt_gerade()` zählen auch wartende kombinierte Aktionen. Neu `reihe_steht()`: Die App nennt damit „Fortsetzen“ statt
+  „bitte warten“. Eine wartende Bestellung mit ungelesenen Tagen sperrt „Abrufen“ nicht mehr.

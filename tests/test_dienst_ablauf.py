@@ -896,6 +896,25 @@ class Einreihen(DienstBasis):
         self.dienst.bestellung_abbrechen("auftrag-beides-1")
         self.fertig()
 
+    def test_konto_und_menue_bleiben_auch_fuer_wartende_bestellungen_fest(self):
+        # Review PR #65, Runde 3: Eine wartende kombinierte Aktion wurde übersehen, und bei angehaltener Reihe half Warten nicht.
+        ben = {"kind": "ben", "name": "Ben", "projekt": "Testprojekt", "einrichtung": "KitaSonne", "benutzer": "ben-test", "menue": "Allergikeressen"}
+        self.anbieter.bestellt = {("ben", MONTAG)}
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        self.abrufen()
+        self.erste_und()
+        self.starten("auftrag-beides-1", lambda: Beides.beides_von(self, "auftrag-beides-1", ("ben", MONTAG), ("ben", DIENSTAG)))
+        self.bis(lambda: self.wartende() == ["auftrag-beides-1"])
+        self.assertIn("in einer Minute", self.aendern(ben)[1]["fehler"])
+        self.weiter.set()
+        self.bis(lambda: "auftrag-eins" in self.antworten)
+        for status, daten in (self.aendern(ben), self.dienst.einstellungen_speichern({"menue": "Vegetarische Alternative"})):
+            self.assertEqual(status, HTTPStatus.CONFLICT, daten)
+            self.assertIn("fortsetzen oder abbrechen", daten["fehler"])
+        self.dienst.bestellung_abbrechen("auftrag-beides-1")
+        self.fertig()
+        self.assertEqual(self.aendern(ben)[0], HTTPStatus.OK)
+
     def test_guthaben_nach_einer_bestellung_ueber_zwei_wochen_ist_das_zuletzt_gelesene(self):
         # Review PR #65, Runde 2: Gespeichert wurde das der ersten Woche, für Ben (nur zweite Woche) gar keines.
         self.weiter.set()
