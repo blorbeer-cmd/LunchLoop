@@ -1,4 +1,11 @@
-# Aktueller Auftrag: Filter in Essen beim Neuladen behalten
+# Aktueller Auftrag: Fortschritt der Bestellung auch bei geschlossenem Fenster
+
+**25.12.2026** · Rückmeldung des Nutzers: Wer Fenster oder App während einer größeren Bestellung schließt, sieht nur „Stand unbekannt“. Künftig zeigt eine
+Leiste den Fortschritt mit „Abbrechen“, auch nach dem erneuten Öffnen, und die Tage heißen „Wird bestellt“ oder „Wird abbestellt“ (Kern 1.15.0). homebase
+übernimmt den Kern danach. Weitere Bestellungen einreihen (Warteschlange) ist ein eigener, späterer Auftrag. Nur Simulator und erfundene Daten, kein Merge
+durch Claude.
+
+## Früherer Auftrag: Filter in Essen beim Neuladen behalten, erledigt (PR #63)
 
 **25.12.2026** · Rückmeldung des Nutzers zu homebase („Auch in lunchloop fixen“): Beim Aktualisieren der Seite verliert Essen die eingestellten Filter.
 Zeitraum, Kinder und Wochentage bleiben jetzt erhalten, bis das Fenster geschlossen wird (`lunchloop/static/app.js`). Angehakte Tage gehören nicht dazu.

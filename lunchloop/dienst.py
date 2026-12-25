@@ -328,6 +328,7 @@ class Dienst(steuerung.Bestellsteuerung):
         """Wochenansicht aller Kinder: je Tag Status (bestellt, nicht bestellt, kein Angebot, Stand unbekannt), Gericht, Preis und
         Abrufzeit. Ein Tag mit offenem Auftrag gilt als „Stand unbekannt“, nie als „nicht bestellt“."""
         with self.speicher.eine_transaktion():  # ein Stand: erst die offenen Aufträge, dann Essensdaten, Einstellungen und Konten
+            in_arbeit = self.laufende_tage()
             offen = self.laufende_paare()  # ein Auftrag, der danach endet, hat seine Daten schon gespeichert und wird mitgelesen
             daten = self.speicher.daten()
             jetzt, einst = self.jetzt(), self.einstellungen
@@ -342,7 +343,8 @@ class Dienst(steuerung.Bestellsteuerung):
             for tag in tage:
                 eintrag = regeln.essen_eintrag(daten, kind["id"], tag)
                 status = regeln.UNBEKANNT if (kind["id"], tag.isoformat()) in offen else regeln.essensstatus(eintrag, jetzt, einst)
-                zeilen.append({"datum": tag.isoformat(), "status": status, "gericht": (eintrag or {}).get("gericht"),
+                auftrag = in_arbeit.get((kind["id"], tag.isoformat())) if (kind["id"], tag.isoformat()) in offen else None
+                zeilen.append({"datum": tag.isoformat(), "status": status, **({"auftrag": auftrag} if auftrag else {}), "gericht": (eintrag or {}).get("gericht"),
                                "preis_cent": (eintrag or {}).get("preis_cent"), "keine_ausgabe": (eintrag or {}).get("keine_ausgabe"),
                                # Menüs des Tages nur bei belastbarem Stand: angebote (Name, Gericht, Preis) und das bestellte Menü
                                # Auch an einem Tag ohne Standardmenü („kein Angebot“), wenn MensaMax andere Menüs anbietet und der Tag nicht ausfällt.
@@ -371,7 +373,7 @@ class Dienst(steuerung.Bestellsteuerung):
                 "abruf": self.abruf_status()[1], "automatik": self.automatik_als_json(), "einstellungen": self.einstellungen_json(),
                 "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds"),
                 "darstellung": self.speicher.darstellung_laden(), "erststart": not self.erststart_gelesen(), "update": self.update_hinweis(),
-                "abschluesse": self.abschluesse(),
+                "abschluesse": self.abschluesse(), "bestellungen": self.bestellungen(),
                 "abrufbar_bis": (mensamax.montag(regeln.lokal(self.jetzt()).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)).isoformat()}
 
     # --- Erster Start und Updates ---------------------------------------------------------------------------------
