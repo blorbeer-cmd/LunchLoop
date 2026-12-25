@@ -607,6 +607,8 @@ class Bestellsteuerung:
             raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (Einzelpreise oder Konto fehlen).")
         trotz_frist = trotz_frist_eingabe(eingabe, aktion, bestaetigt[0])
         paare = self.bestell_paare(eingabe, extra={"anfrage_id", "aktion", "bestaetigt", "trotz_frist", "lesen"})
+        if not any((k, t.isoformat()) in bestaetigt[0] for k, t in paare):  # stünde sonst ohne Tage in der Reihe, unsichtbar und nicht abbrechbar
+            raise ValueError("Bitte die Vorschau neu anzeigen und bestätigen (kein bestätigter Tag).")
         menues = self.bestell_menues(eingabe) if aktion == "bestellen" else {}
         menues_bestaetigt = bestaetigte_menues(eingabe)
         return aktion, bestaetigt, preise, konto, trotz_frist, paare, menues, menues_bestaetigt

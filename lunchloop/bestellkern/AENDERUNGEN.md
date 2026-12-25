@@ -303,3 +303,4 @@ Weitere Bestellungen einreihen (Entscheidung des Nutzers vom 25.12.2026).
 - Eine volle Reihe, die angehalten ist, nennt „fortsetzen oder abbrechen“ (`VOLL_ANGEHALTEN`), und das Bestellfenster verspricht kein Einreihen, wenn schon drei
   warten.
 - `bestellungen()` nennt je Auftrag `kinder`, `von` und `bis`. Die Leiste zeigt sie („Ben · Di., 08.12.“), auch im zugänglichen Namen der Knöpfe.
+- Eine Bestellung ohne bestätigten Tag aus der Auswahl wird sofort abgelehnt (400), statt sich einzureihen.
