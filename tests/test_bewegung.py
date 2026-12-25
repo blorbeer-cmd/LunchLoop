@@ -77,16 +77,18 @@ class Bewegung(test_oberflaeche.Oberflaeche):
                 # Angehalten in der Bewegung: Der Text nennt schon den neuen Wert, darüber liegen die rollenden Ziffern.
                 seite.evaluate("""() => { const alt = Element.prototype.animate; Element.prototype.animate = function (...a) { const l = alt.apply(this, a);
                   if (this.classList.contains("rolle")) { l.pause(); l.currentTime = 150; } return l; }; }""")
-                tag, hoehe = seite.locator('dialog [data-tag="anna|2026-12-07"] input'), knopf.bounding_box()["height"]
+                tag = seite.locator('dialog [data-tag="anna|2026-12-07"] input')
                 for text, woche, zahl, waehlen in (("9 Essen bestellen (34,20 €)", "9 Essen · 34,20 €", "4", tag.uncheck), ("10 Essen bestellen (38,00 €)", "10 Essen · 38,00 €", "5", tag.check)):
                     waehlen()
                     expect(knopf).to_have_text(text)
                     expect(knopf).to_be_enabled()
                     expect(summe).to_have_text(woche)
                     expect(konto.locator(".zahl-bestellen")).to_have_text(zahl)
-                    self.assertEqual(knopf.bounding_box()["height"], hoehe)  # der Text bricht beim Rollen nicht anders um
                     for ort in (knopf, summe, konto):
                         self.assertEqual(ort.locator(".rolle").count() > 0, not ruhig)
+                    # Beim Rollen bricht der Text im Knopf genauso um wie derselbe Text in Ruhe.
+                    rollend, ruhend = knopf.evaluate("""(k) => { const h = k.offsetHeight, t = k.firstElementChild; t.textContent = t.textContent; return [h, k.offsetHeight]; }""")
+                    self.assertEqual(rollend, ruhend)
                 self.assertEqual(self.anbieter.gesendet, [])
                 seite.close()
 
