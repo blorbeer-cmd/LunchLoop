@@ -443,25 +443,29 @@ function essenSichtbar() { return (location.hash || "#/woche").startsWith("#/woc
 /* Zeitraum, Kinder und Wochentage überstehen das Neuladen der Seite (Rückmeldung des Nutzers vom 25.12.2026), nur in diesem Fenster. Der Speicher des
    Browsers genügt dafür: Beim Neuladen bleibt der Port gleich, nach einem neuen Start gilt wieder die Vorgabe. Angehakte Tage gehören nicht dazu. */
 const WAHL_SCHLUESSEL = "lunchloop-essen-wahl";
+let gewaehlt = {von: null, in: null};  // angezeigter Montag und die Woche, in der er gewählt wurde: Sonst sähe eine Woche, die bei offenem Fenster vergeht, wie zurückgeblättert aus
+function wahlMerken() { if (zustand.von !== gewaehlt.von) gewaehlt = {von: zustand.von, in: montagVon(heuteIso())}; }
 function wahlSpeichern() {
-  const {von, laufendeWoche, spanne, eigen, kinderAus, wochentageAus} = zustand;
+  wahlMerken();  // auch wenn der neue Zeitraum gerade noch lädt
+  const {von, spanne, eigen, kinderAus, wochentageAus} = zustand;
   try {
     if (!von) sessionStorage.removeItem(WAHL_SCHLUESSEL);
-    else sessionStorage.setItem(WAHL_SCHLUESSEL, JSON.stringify({von, laufendeWoche, spanne, eigen, kinderAus: [...kinderAus], wochentageAus: [...wochentageAus]}));
+    else sessionStorage.setItem(WAHL_SCHLUESSEL, JSON.stringify({von, gewaehltIn: gewaehlt.in, spanne, eigen, kinderAus: [...kinderAus], wochentageAus: [...wochentageAus]}));
   } catch (_) { /* ohne Speicher gilt die Wahl bis zum Neuladen */ }
 }
 function wahlLaden() {
   let wahl = null;
   try { wahl = JSON.parse(sessionStorage.getItem(WAHL_SCHLUESSEL) || "null"); } catch (_) { /* nicht lesbar: Vorgabe */ }
   const tag = (wert) => typeof wert === "string" && /^\d{4}-\d{2}-\d{2}$/.test(wert) && !Number.isNaN(Date.parse(wert));
-  if (!wahl || !tag(wahl.von) || !tag(wahl.laufendeWoche) || !Number.isInteger(wahl.spanne) || wahl.spanne < 1 || wahl.spanne > WOCHEN_MAX) return;
+  if (!wahl || !tag(wahl.von) || !tag(wahl.gewaehltIn) || !Number.isInteger(wahl.spanne) || wahl.spanne < 1 || wahl.spanne > WOCHEN_MAX) return;
   if (!Array.isArray(wahl.kinderAus) || !Array.isArray(wahl.wochentageAus)) return;
-  let {von, laufendeWoche, spanne, eigen} = wahl;
+  let {von, gewaehltIn, spanne, eigen} = wahl;
   if (eigen && !(tag(eigen.von) && tag(eigen.bis) && eigen.von <= eigen.bis)) return;
   // Lag das Fenster seit der letzten Woche offen, beginnt ein inzwischen vergangener Zeitraum wieder mit der laufenden. Selbst zurückgeblättert bleibt.
   const heute = heuteIso(), woche = montagVon(heute);
-  if (eigen ? eigen.bis < heute : von >= laufendeWoche && von < woche) { von = woche; eigen = null; }
-  Object.assign(zustand, {von, laufendeWoche: woche, spanne, eigen: eigen || null, kinderAus: new Set(wahl.kinderAus), wochentageAus: new Set(wahl.wochentageAus)});
+  if (eigen ? eigen.bis < heute : von >= gewaehltIn && von < woche) { von = gewaehltIn = woche; eigen = null; }
+  gewaehlt = {von, in: gewaehltIn};
+  Object.assign(zustand, {von, spanne, eigen: eigen || null, kinderAus: new Set(wahl.kinderAus), wochentageAus: new Set(wahl.wochentageAus)});
 }
 
 let ladekette = Promise.resolve();
@@ -479,6 +483,7 @@ async function neuLadenEinmal() {
     a.dataset.ansicht === bereich ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
   await ANSICHTEN[ansicht]($("#inhalt"));
+  if (ansicht === "woche") wahlMerken();
 }
 window.addEventListener("hashchange", neuLaden);
 // Beim Schließen eines Fensters (Vorschau, Ergebnis …) den Essensstand sofort abgleichen: Der Timer überspringt offene Fenster.

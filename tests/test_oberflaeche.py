@@ -574,15 +574,37 @@ class Oberflaeche(unittest.TestCase):
             seite.locator(".ueberblick").wait_for()
             return self.wahl(seite)
         heute = "2026-11-30"
-        basis = {"von": heute, "laufendeWoche": heute, "spanne": 2, "eigen": None, "kinderAus": ["ben"], "wochentageAus": ["fr"]}
+        basis = {"von": heute, "gewaehltIn": heute, "spanne": 2, "eigen": None, "kinderAus": ["ben"], "wochentageAus": ["fr"]}
         # Seit einer früheren Woche offen: Der Zeitraum beginnt wieder mit der laufenden. Selbst zurückgeblättert bleibt.
-        alt = {"laufendeWoche": "2026-11-16"}
+        alt = {"gewaehltIn": "2026-11-16"}
         self.assertEqual(neu_laden(json.dumps({**basis, **alt, "von": "2026-11-23"})), [heute, 2, None, ["ben"], ["fr"], 0])
         self.assertEqual(neu_laden(json.dumps({**basis, **alt, "von": "2026-11-16", "eigen": {"von": "2026-11-17", "bis": "2026-11-20"}})), [heute, 2, None, ["ben"], ["fr"], 0])
         self.assertEqual(neu_laden(json.dumps({**basis, "von": "2026-11-23"})), ["2026-11-23", 2, None, ["ben"], ["fr"], 0])
         for wert in ("kaputt", "[]", json.dumps({**basis, "von": "morgen"}), json.dumps({**basis, "spanne": 99}), json.dumps({**basis, "kinderAus": None})):
             with self.subTest(wert=wert):
                 self.assertEqual(neu_laden(wert), [heute, 1, None, [], [], 0])
+
+    def test_neuladen_nach_einem_wochenwechsel_bei_offenem_fenster(self):
+        # Review PR #63: Der Abgleich nach dem Wochenende ließ die vergangene Woche wie selbst zurückgeblättert aussehen.
+        self.kinder_anlegen()
+        def essen(neu=False):
+            if neu:
+                seite.reload()
+            seite.locator(".ueberblick").wait_for()
+            seite.evaluate("statusLaden().then(neuLaden)")
+            seite.evaluate("neuLaden()")
+            return self.wahl(seite)[:2]
+        seite = self.seite("pc", woche=None)
+        self.assertEqual(essen(), ["2026-11-30", 1])
+        self.assertEqual(essen(neu=True), ["2026-11-30", 1])
+        self.dienst.jetzt_fest = JETZT + timedelta(weeks=1)
+        self.assertEqual(essen(), ["2026-11-30", 1])  # offen bleibt sie stehen wie bisher
+        self.assertEqual(essen(neu=True), ["2026-12-07", 1])
+        self.assertEqual(essen(neu=True), ["2026-12-07", 1])
+        seite.get_by_role("button", name="Woche zurück").click()  # selbst zurückgeblättert bleibt
+        seite.wait_for_function("zustand.von === '2026-11-30' && !zustand.laedt")
+        self.assertEqual(essen(), ["2026-11-30", 1])
+        self.assertEqual(essen(neu=True), ["2026-11-30", 1])
 
     def test_vorschau_abwahl_aktualisiert_preis_und_sendet_nur_den_rest(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
