@@ -240,6 +240,20 @@ class NurWochenliste(Bestellansicht):
         expect(kopf).to_have_attribute("aria-expanded", "false")
         expect(seite.locator("[data-einzelheit]")).to_have_count(0)
 
+    def test_legende_folgt_einem_auftrag_der_bei_offener_ansicht_beginnt(self):
+        self.kinder_anlegen()
+        seite = self.liste("handy")
+        legende = seite.locator(".legende")
+        expect(legende).to_contain_text("Nicht bestellt")
+        self.assertNotIn("Wird bestellt", legende.inner_text())
+        with self.dienst.auftrag_laufend("auftrag-anzeige-1", [("anna", MONTAG)]):
+            seite.evaluate("statusZeilenAktualisieren()")
+            expect(seite.locator('[data-quadrat="anna|2026-12-07"]')).to_have_class("sq wird_bestellt starr")
+            self.assertIn("Wird bestellt", legende.inner_text())
+            self.assertNotIn("Wird abbestellt", legende.inner_text())
+        seite.evaluate("statusZeilenAktualisieren()")
+        self.assertNotIn("Wird bestellt", legende.inner_text())
+
     def test_laufende_bestellung_als_flache_zeile_mit_eigener_marke(self):
         self.anbieter.bestellt.add(("ben", DIENSTAG))
         self.kinder_anlegen()

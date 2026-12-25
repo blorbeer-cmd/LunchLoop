@@ -10,7 +10,7 @@ import {bestellungenUebernehmen, laufendLeiste} from "./laufend.js";
 import {auswahlAktualisieren, auswahlLeiste} from "./leiste.js";
 import {gerichteJeKind, wochenKarte, wochenZaehlung, zelleBedienbar} from "./tafel.js";
 import {bestelltesMenue, kindAktiv, menueWaehlbar, preiseMerken, statusEff, tagAnzeige, tageImBereich, tagSichtbar, uebersichtNormalisieren, waehlbar} from "./tage.js";
-import {aufgabenListe, blockTage, einzelheitenZeigen, guthabenZahl, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
+import {aufgabenListe, blockTage, einzelheitenZeigen, guthabenZahl, legendeAktualisieren, quadratSetzen, uebersichtLeiste, uebersichtMenues, wochenblockName, wochenwahlSetzen} from "./uebersicht.js";
 import {bereichBis, gezeigteWochen, UEBERSICHT_WOCHEN, uebersichtPfad, zeitraumFestlegen} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -143,6 +143,7 @@ export async function statusZeilenAktualisieren() {
   for (const g of document.querySelectorAll("[data-gerichte]")) g.textContent = gerichteJeKind(r.daten.kinder, g.dataset.gerichte);
   for (const z of document.querySelectorAll("[data-zaehlung]")) { const text = wochenZaehlung(r.daten.kinder, z.dataset.zaehlung); z.textContent = text ? "· " + text : ""; }
   for (const block of document.querySelectorAll("[data-montag]")) block.setAttribute("aria-label", wochenblockName(block.dataset.montag, r.daten.kinder));
+  legendeAktualisieren(r.daten);
   zustand.uebersicht = r.daten;
   einzelheitenZeigen();
   zustand.kinder = r.daten.kinder;  // Gruppenkästchen und Sammelknöpfe prüfen denselben, aktuellen Stand wie die Zeilen
