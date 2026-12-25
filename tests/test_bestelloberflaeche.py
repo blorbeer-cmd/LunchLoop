@@ -711,6 +711,50 @@ class Wischen(Bestellansicht):
         expect(erste).to_have_attribute("data-montag", start)
         self.assertEqual(seite.evaluate("window.geladen"), 0)
 
+    def test_schnell_nacheinander_wischen_verliert_keinen_schritt(self):
+        # Review PR #60: Die zweite Geste brach das Einrasten ab, der erste Schritt verfiel.
+        self.kinder_anlegen()
+        for dx, wochen in ((-150, 56), (-20, 28)):  # ein zweiter Wischer, ein kurzer Ruck
+            with self.subTest(dx=dx):
+                seite = self.liste()
+                wischen, erste = self.finger(seite), seite.locator("[data-montag]").first
+                start = erste.get_attribute("data-montag")
+                seite.evaluate("""() => { const alt = Element.prototype.animate; Element.prototype.animate = function (s, o) { return alt.call(this, s, o?.duration === 320 ? {...o, duration: 4000} : o); }; }""")  # die zweite Geste beginnt sicher mitten im Einrasten
+                wischen(".wochenliste", -150)
+                seite.wait_for_function("() => document.querySelector('.wochenliste').getAnimations().length > 0")
+                wischen(".wochenwahl-mitte", dx)
+                expect(erste).to_have_attribute("data-montag", tage_spaeter(start, wochen))
+                self.ruhe(seite)
+                self.assertEqual(self.lage(seite), ["", "", 0])
+                expect(seite.locator(".nachbar")).to_have_count(0)
+                seite.context.close()
+
+    def test_ausfall_macht_auch_den_nachbarn_unbekannt(self):
+        # Review PR #60: Der Nachbar behielt beim Verbindungsausfall die alten Status, auch während der neue Zeitraum lädt.
+        self.kinder_anlegen()
+        for beim_laden in (False, True):
+            with self.subTest(beim_laden=beim_laden):
+                seite, wartend = self.liste(), []
+                wischen = self.finger(seite)
+                if beim_laden:
+                    seite.route("**/api/uebersicht*", lambda r: wartend.append(r))
+                wischen(".wochenliste", -150, loslassen=beim_laden)
+                nachbar = seite.locator(".nachbar")
+                expect(nachbar.locator(".sq").first).to_be_attached()
+                if beim_laden:
+                    self.angehalten(seite, wartend)
+                seite.route("**/api/status*", lambda r: r.abort())
+                seite.evaluate("""async () => { const {ansichtAbgleichen} = await import('/bestellung/index.js'); await ansichtAbgleichen(await statusLaden()); }""")
+                expect(nachbar).to_have_text("Stand unbekannt")
+                if beim_laden:
+                    seite.unroute("**/api/uebersicht*")
+                    for r in wartend:
+                        r.abort()
+                else:
+                    self.loslassen("touchCancel")
+                expect(nachbar).to_have_count(0)
+                seite.context.close()
+
     def punkte(self, seite, *schritte):
         """Freie Folge von Berührungen, je Schritt (Art, Punkte der Finger)."""
         kanal = seite.context.new_cdp_session(seite)
@@ -883,6 +927,21 @@ class WischenTafel(Bestellansicht):
         Wischen.ruhe(self, seite)
         self.assertEqual(Wischen.lage(self, seite, ".tafel-rahmen"), ["", "", 0])
         self.assertEqual(seite.evaluate("document.documentElement.scrollWidth"), 375)
+
+    def test_hoeherer_nachbar_bleibt_in_der_karte(self):
+        # Review PR #60: Am Donnerstag zeigt die laufende Woche zwei Tage, die nächste fünf; die Zeilen lagen über den Knöpfen darunter.
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        seite.evaluate("scrollTo(0, 0)")
+        Wischen.finger(self, seite)(".tafel-rahmen", -150, loslassen=False)
+        expect(seite.locator(".nachbar .tafel-rahmen")).to_have_count(1)
+        Wischen.gezogen(self, seite, -150, "#wochenkarte > .tafel-rahmen")
+        seite.locator(".nachbar").evaluate("(n) => Object.assign(n.style, {minHeight: '3000px', transform: '', opacity: 1, pointerEvents: 'auto'})")
+        frei = seite.evaluate("""() => { const k = document.querySelector('#wochenkarte').getBoundingClientRect(), n = document.querySelector('.nachbar');
+          n.inert = false; scrollTo(0, k.bottom - innerHeight / 2);
+          const u = document.querySelector('#wochenkarte').getBoundingClientRect().bottom, trifft = (y) => !!document.elementFromPoint(187, y)?.closest('.nachbar'); return [trifft(u - 30), trifft(u + 30)]; }""")
+        self.assertEqual(frei, [True, False])
+        self.loslassen("touchCancel")
 
     def test_zu_breite_tafel_scrollt_seitlich_statt_zu_blaettern(self):
         # Review PR #59: Mit vier Kindern war der Status des letzten Kindes quer am Handy nicht mehr erreichbar.
