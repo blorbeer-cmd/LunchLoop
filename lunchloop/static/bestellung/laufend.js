@@ -61,12 +61,15 @@ export function nichtImFenster(id = null) { if (!id || gesendet?.id === id) gese
 /* Schon vor dem Bestätigen: Läuft etwas, wird diese Bestellung eingereiht. */
 const VORAB = "Gerade läuft eine andere Bestellung. Diese wird eingereiht und startet danach von selbst.";
 const STEHT = "Bei einer früheren Bestellung fehlt eine Bestätigung von MensaMax. Bitte dort prüfen und danach in der Ansicht „Essen“ auf „Fortsetzen“ tippen.";
+const PLATZ = 3;  // so viele dürfen warten (MAX_WARTEND im Dienst, der darüber entscheidet)
+const VOLL = "Es warten schon drei Bestellungen. Eine weitere geht erst, wenn eine davon startet oder abgebrochen wird.";
 export function reihenHinweis() {
   const p = $("#eingereiht");
   if (!p) return;
   const b = gesendet && zustand.bestellungen.laufend.find((x) => x.id === gesendet.id);
   const steht = zustand.bestellungen.laufend.some((x) => x.angehalten);  // dann startet nichts von selbst
   const text = gesendet ? (b?.wartet ? steht ? "Eingereiht, startet aber nicht von selbst: " + STEHT : "Eingereiht: Startet von selbst, sobald die vorige Bestellung fertig ist. Das Fenster kann geschlossen werden." : "")
+    : zustand.bestellungen.laufend.filter((x) => x.wartet).length >= PLATZ ? VOLL + (steht ? " Die Reihe ist angehalten. " + STEHT : "")
     : steht ? "Diese Bestellung wird eingereiht, startet aber nicht von selbst: " + STEHT : zustand.bestellungen.laufend.length ? VORAB : "";
   if (p.textContent !== text) p.textContent = text;
   p.hidden = !text;

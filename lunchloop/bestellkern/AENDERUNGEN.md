@@ -300,3 +300,5 @@ Weitere Bestellungen einreihen (Entscheidung des Nutzers vom 25.12.2026).
   der Abbuchungen.
 - `bestellung_laeuft()` und `kind_bestellt_gerade()` zählen auch wartende kombinierte Aktionen. Neu `reihe_steht()`: Die App nennt damit „Fortsetzen“ statt
   „bitte warten“. Eine wartende Bestellung mit ungelesenen Tagen sperrt „Abrufen“ nicht mehr.
+- Eine volle Reihe, die angehalten ist, nennt „fortsetzen oder abbrechen“ (`VOLL_ANGEHALTEN`), und das Bestellfenster verspricht kein Einreihen, wenn schon drei
+  warten.

@@ -296,6 +296,9 @@ class Dienst(steuerung.Bestellsteuerung):
                     return fehler(HTTPStatus.CONFLICT, "Das Konto dieses Kindes wurde inzwischen geändert. Bitte die Kinderliste neu laden und erneut bestätigen.")
             if any(b["kind"] == kind for b in self.speicher.buchungen(nur_offen=True)):
                 return fehler(HTTPStatus.CONFLICT, "Für dieses Kind ist noch eine Bestellung offen. Bitte erst klären lassen.")
+            if self.kind_bestellt_gerade(kind):  # auch wartend: Ohne das Kind verfiele die ganze Bestellung, auch für die anderen Kinder
+                return fehler(HTTPStatus.CONFLICT, "Gerade läuft oder wartet eine Bestellung für dieses Kind. Bitte unter „Essen“ abbrechen oder das Ergebnis "
+                                                   "abwarten und das Kind danach entfernen.")
             alle = self.speicher.mensamax_stand()[0]
             konto = next((k for k in alle if k.kind == kind), None)
             wert = None
@@ -373,9 +376,11 @@ class Dienst(steuerung.Bestellsteuerung):
     def status(self) -> dict:
         """Alles für den Kopf der Oberfläche: Kinder, Pause bei geänderter Seite, offene Hinweise, Abruf, Automatik."""
         pause = self.speicher.seitencheck_laden()
+        laufend = self.laufende_auftraege()  # deren Buchungen zeigt schon der Fortschritt, der Hinweis nennt nur die ungeklärten
         return {"kinder": self.kinder_json(), "max_essen": 200, "seitencheck": pause, "hinweise": self.speicher.hinweise(),
                 "abruf": self.abruf_status()[1], "automatik": self.automatik_als_json(), "einstellungen": self.einstellungen_json(),
-                "offene_buchungen": len(self.speicher.buchungen(nur_offen=True)), "jetzt": self.jetzt().isoformat(timespec="seconds"),
+                "offene_buchungen": sum(b["anfrage_id"] not in laufend for b in self.speicher.buchungen(nur_offen=True)),
+                "jetzt": self.jetzt().isoformat(timespec="seconds"),
                 "darstellung": self.speicher.darstellung_laden(), "erststart": not self.erststart_gelesen(), "update": self.update_hinweis(),
                 "abschluesse": self.abschluesse(), "bestellungen": self.bestellungen(),
                 "abrufbar_bis": (mensamax.montag(regeln.lokal(self.jetzt()).date()) + timedelta(weeks=abruf_modul.MENSAMAX_MAX_WOCHEN_VORAUS)).isoformat()}

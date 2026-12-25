@@ -13,13 +13,14 @@ import threading
 from dataclasses import dataclass, field
 
 MAX_WARTEND = 3  # jede wartende Bestellung hält eine Anfrage offen; ein Browser hat ohne HTTPS nur sechs je Seite
-VOLL = "Es warten schon drei Bestellungen. Es wurde nichts gesendet. Bitte warten, bis eine davon fertig ist."
+VOLL = "Es warten schon drei Bestellungen. Es wurde nichts gesendet. Bitte warten, bis die nächste davon startet, oder eine abbrechen."
+VOLL_ANGEHALTEN = "Es warten schon drei Bestellungen, und die Reihe ist angehalten. Es wurde nichts gesendet. Bitte unter „Essen“ fortsetzen oder eine abbrechen."
 ANGEHALTEN = "Bei der vorigen Bestellung fehlt eine Bestätigung von MensaMax. Bitte dort prüfen, dann hier fortsetzen oder abbrechen."
 NEUSTART = "{name} wurde neu gestartet, bevor diese Bestellung an der Reihe war. Es wurde nichts gesendet."
 
 
 class WarteschlangeVoll(Exception):
-    pass
+    """str(…) ist die Meldung für den Nutzer (VOLL oder VOLL_ANGEHALTEN)."""
 
 
 @dataclass(eq=False)
