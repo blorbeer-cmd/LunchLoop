@@ -1,8 +1,8 @@
-# Aktueller Auftrag: Vorschau und Leiste ohne „außerhalb“
+# Aktueller Auftrag: Vorschau ohne „außerhalb“, kürzere Leiste
 
-**25.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Vorschau soll nicht unterscheiden, ob gewählte Tage gerade zu sehen sind, und die Zahlen in
-der Auswahlleiste sind missverständlich. Die Unterscheidung entfällt, die Leiste nennt je Kind nur die Tage der gewählten Aktion (Kern 1.14.0). homebase
-übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+**25.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die Vorschau soll nicht unterscheiden, ob gewählte Tage gerade zu sehen sind, und der Hinweis
+„außerhalb“ in der Auswahlleiste ist missverständlich. Die Unterscheidung in der Vorschau entfällt; in der Leiste steht „✓ 10 (3)“, die Zahlen je Kind
+bleiben (Kern 1.14.0). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Früherer Auftrag: Karussell beim Wischen, erledigt (PR #60)
 

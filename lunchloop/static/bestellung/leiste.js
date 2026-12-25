@@ -1,5 +1,6 @@
 /* Aktionsleiste: Zahlen je Kind, Knopf mit Pfeil, Auswahl aufheben. */
 import {abrufSperreAnwenden} from "./abruf.js";
+import {anzahlAusserhalb} from "./auswahl.js";
 import {welleVorbereiten, zahlenRollen} from "./bewegung.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, el, euro, isoPlus, kalenderwoche, kurzname, symbol} from "./grund.js";
@@ -20,7 +21,7 @@ export function auswahlLeiste(kinder) {
     el("strong", {}, titel), el("span", {klasse: "muted small"}));
   return el("section", {klasse: "auswahlleiste", "aria-label": "Bestellen und abbestellen"},
     app.detailtafel ? null : heuteKnopf(),
-    el("div", {klasse: "auswahl-text"}, el("strong", {id: "auswahlzahl", role: "status"}, ""), el("span", {klasse: "muted small", id: "auswahlsumme"}, "")),
+    el("div", {klasse: "auswahl-text"}, el("span", {klasse: "auswahl-stand", role: "status"}, el("span", {klasse: "nur-vorleser", id: "auswahl-wort"}, ""), symbol("haken"), el("strong", {id: "auswahlzahl"}, ""), el("span", {klasse: "nur-vorleser", id: "auswahl-ausserhalb"}, "")), el("span", {klasse: "muted small", id: "auswahlsumme"}, "")),
     el("button", {klasse: "knopf symbolknopf kreuz", type: "button", id: "auswahl-leeren", "aria-label": "Auswahl aufheben", title: "Auswahl aufheben", "aria-haspopup": "dialog", onclick: auswahlAufhebenFragen}, symbol("schliessen")),
     el("div", {klasse: "auswahl-knoepfe"},
       el("div", {klasse: "teilknopf"},
@@ -141,6 +142,12 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
   const z = $("#auswahlzahl");
   if (!z) return;
   z.classList.toggle("zeitraum", !zustand.unbekannt && !zustand.auswahl.size);  // am Handy nur für den Vorleser: Der Zeitraum steht schon oben
+  // „✓ 10 (3)“: gewählte Tage, in Klammern die davon, die gerade nicht zu sehen sind; Tooltip und Vorleser sagen es ausgeschrieben.
+  const aussen = zustand.unbekannt ? 0 : anzahlAusserhalb();
+  const aussenText = aussen ? `${aussen} davon ${aussen === 1 ? "liegt" : "liegen"} außerhalb der Ansicht` : "";
+  z.parentElement.title = zustand.unbekannt || !zustand.auswahl.size ? "" : `${zustand.auswahl.size} gewählt` + (aussen ? `, ${aussenText}` : "");
+  $("#auswahl-wort").textContent = z.parentElement.title ? "Gewählt " : "";
+  $("#auswahl-ausserhalb").textContent = aussen ? `, ${aussenText}` : "";
   if (zustand.unbekannt) {  // kein gültiger Stand: keine Zahlen, keine Summe, nichts zu bestellen oder abzubestellen
     z.textContent = "Stand unbekannt";
     $("#auswahlsumme").textContent = "Bitte MensaMax neu abrufen.";
@@ -170,6 +177,33 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
   const lesen = (zahl ? mitStatus(gewaehlt, "unbekannt") : imZeitraum("unbekannt")).filter((st) => ungelesenLesbar(st));
   const namen = Object.fromEntries((zustand.kinder || []).map((k) => [k.id, k.name]));
   const alle = [...bestellen, ...abbestellen, ...lesen];
+  // Je Kind: wie viele Tage bestellt, abbestellt und (mit „?“) erst nach dem Lesen bestellt werden („Anna 25 / 12 / 5 ?“). Mit Auswahl zählt die Auswahl,
+  // ohne Auswahl der angezeigte Zeitraum: dieselben Tage, die der Hauptknopf bei einem Klick nehmen würde.
+  const jeKind = Object.create(null);  // ohne geerbte Schlüssel: ein Kinderkürzel wie „constructor“ ist gültig
+  for (const s of bestellen) (jeKind[s.split("|")[0]] ||= [0, 0, 0])[0] += 1;
+  for (const s of abbestellen) (jeKind[s.split("|")[0]] ||= [0, 0, 0])[1] += 1;
+  for (const s of lesen) (jeKind[s.split("|")[0]] ||= [0, 0, 0])[2] += 1;
+  const ids = [...(zustand.kinder || []).map((k) => k.id).filter((id) => jeKind[id]), ...Object.keys(jeKind).filter((id) => !(zustand.kinder || []).some((k) => k.id === id))];
+  const kindZahlen = () => ids.flatMap((id, i) => {
+    const [b, a, l] = jeKind[id];
+    const name = namen[id] || id;
+    const text = `${name}: ${b} zu bestellen, ${a} abzubestellen` + (lesen.length ? `, ${l} nach dem Lesen zu bestellen` : "");
+    return [i ? " · " : "", el("span", {klasse: "je-kind", title: text},
+      el("span", {"aria-hidden": "true"}, el("span", {klasse: "name-lang"}, `${name} `), el("span", {klasse: "name-kurz"}, `${kurzname(name, Object.values(namen))} `), el("span", {klasse: "zahl-bestellen"}, String(b)), " / ", el("span", {klasse: "zahl-abbestellen"}, String(a)),
+        lesen.length ? [" / ", el("span", {klasse: "zahl-lesen"}, `${l} ?`)] : null),
+      el("span", {klasse: "nur-vorleser"}, text))];
+  });
+  if (zahl) {
+    z.textContent = `${zahl}` + (aussen ? ` (${aussen})` : "");
+    $("#auswahlsumme").replaceChildren(...kindZahlen());
+  } else {
+    const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)).map((t) => (ungelesenBestellbar(t) ? "gelesen-wird" : fristVorbei(t) ? "frist" : statusEff(k.id, t))));  // Tage, die beim Bestellen gelesen werden, stehen als „?“ in den Zahlen
+    const unbekannt = tage.filter((st) => st === "unbekannt").length, gesperrt = tage.filter((st) => st === "nicht_bestellbar").length, frist = tage.filter((st) => st === "frist").length;  // frist: das Essen wird angeboten, ist aber nicht mehr änderbar
+    z.textContent = zustand.von ? (zustand.spanne === 1 ? wochenName(zustand.von) : `${zustand.spanne} Wochen, KW ${kalenderwoche(zustand.von)}–${kalenderwoche(isoPlus(zustand.von, 7 * zustand.spanne - 7))}`) : "";
+    // Die zweite Zeile ist nie leer, sonst springt die Höhe der Leiste in Wochen ohne Kita-Tage (Ferien, Schließzeit).
+    if (ids.length) $("#auswahlsumme").replaceChildren(...kindZahlen(), unbekannt ? ` · ${unbekannt} unbekannt` : "", gesperrt ? el("span", {klasse: "gesperrt-zahl"}, ` · ${gesperrt} noch nicht bestellbar`) : "");
+    else $("#auswahlsumme").textContent = unbekannt ? `${unbekannt} unbekannt` : gesperrt ? "Noch nicht bestellbar" : frist ? "Frist vorbei" : (tage.length ? "Kein Angebot" : `Kein ${app.tag}`);
+  }
   // Der Knopf mit Pfeil: die gewählte Aktion, sonst Bestellen. Eine Wahl, die keine Tage mehr hat, gilt nicht mehr; mit Auswahl nur bestellter Tage steht
   // von selbst Abbestellen da. Ohne Auswahl wird nie von selbst abbestellt.
   // „Bestellen“ umfasst auch die noch nicht gelesenen Tage (nl); „Beides“ nur die sicheren: Das Abbestellen geht nie auf einen ungelesenen Stand.
@@ -180,39 +214,11 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
   if (modus === "bestellen" && !(nb + nl) || modus === "abbestellen" && !na || modus === "beides" && !(nb && na)) modus = null;
   if (!modus) modus = zahl && !(nb + nl) && na ? "abbestellen" : "bestellen";
   zustand.aktionEff = modus;
-  // Je Kind genau die Tage, die der Hauptknopf bei einem Klick nehmen würde („Anna 6 · Ben 4“, bei „beides“ „Anna 3 / 2“: bestellen / abbestellen). Mit Auswahl
-  // zählt die Auswahl, ohne Auswahl der angezeigte Zeitraum. Ungelesene Tage zählen beim Bestellen mit; Tooltip, Vorleser, Menü und Vorschau nennen sie einzeln.
-  const jeKind = Object.create(null);  // ohne geerbte Schlüssel: ein Kinderkürzel wie „constructor“ ist gültig
-  for (const s of bestellen) (jeKind[s.split("|")[0]] ||= [0, 0, 0])[0] += 1;
-  for (const s of abbestellen) (jeKind[s.split("|")[0]] ||= [0, 0, 0])[1] += 1;
-  for (const s of lesen) (jeKind[s.split("|")[0]] ||= [0, 0, 0])[2] += 1;
-  const ids = [...(zustand.kinder || []).map((k) => k.id).filter((id) => jeKind[id]), ...Object.keys(jeKind).filter((id) => !(zustand.kinder || []).some((k) => k.id === id))];
-  const jeAktion = ([b, a, l]) => ({bestellen: [["bestellen", b + l]], abbestellen: [["abbestellen", a]], beides: [["bestellen", b], ["abbestellen", a]]})[modus];
-  const betroffen = ids.filter((id) => jeAktion(jeKind[id]).some(([, n]) => n));
-  const kindZahlen = () => betroffen.flatMap((id, i) => {
-    const [b, a, l] = jeKind[id];
-    const name = namen[id] || id;
-    const text = `${name}: ${b} zu bestellen, ${a} abzubestellen` + (lesen.length ? `, ${l} nach dem Lesen zu bestellen` : "");
-    return [i ? " · " : "", el("span", {klasse: "je-kind", title: text},
-      el("span", {"aria-hidden": "true"}, el("span", {klasse: "name-lang"}, `${name} `), el("span", {klasse: "name-kurz"}, `${kurzname(name, Object.values(namen))} `), jeAktion(jeKind[id]).flatMap(([art, n], j) => [j ? " / " : "", el("span", {klasse: "zahl-" + art}, String(n))])),
-      el("span", {klasse: "nur-vorleser"}, text))];
-  });
-  if (zahl) {
-    z.textContent = `${zahl} gewählt`;
-    $("#auswahlsumme").replaceChildren(...kindZahlen());
-  } else {
-    const tage = (zustand.uebersicht ? zustand.uebersicht.kinder : []).filter((k) => kindAktiv(k.id)).flatMap((k) => k.tage.filter((t) => zustand.von && t.datum >= zustand.von && t.datum <= bereichBis(zustand.von) && !wochentagAus(t.datum) && tagSichtbar(t)).map((t) => (ungelesenBestellbar(t) ? "gelesen-wird" : fristVorbei(t) ? "frist" : statusEff(k.id, t))));  // Tage, die beim Bestellen gelesen werden, stehen als „?“ in den Zahlen
-    const unbekannt = tage.filter((st) => st === "unbekannt").length, gesperrt = tage.filter((st) => st === "nicht_bestellbar").length, frist = tage.filter((st) => st === "frist").length;  // frist: das Essen wird angeboten, ist aber nicht mehr änderbar
-    z.textContent = zustand.von ? (zustand.spanne === 1 ? wochenName(zustand.von) : `${zustand.spanne} Wochen, KW ${kalenderwoche(zustand.von)}–${kalenderwoche(isoPlus(zustand.von, 7 * zustand.spanne - 7))}`) : "";
-    // Die zweite Zeile ist nie leer, sonst springt die Höhe der Leiste in Wochen ohne Kita-Tage (Ferien, Schließzeit).
-    if (betroffen.length) $("#auswahlsumme").replaceChildren(...kindZahlen(), unbekannt ? ` · ${unbekannt} unbekannt` : "", gesperrt ? el("span", {klasse: "gesperrt-zahl"}, ` · ${gesperrt} noch nicht bestellbar`) : "");
-    else $("#auswahlsumme").textContent = unbekannt ? `${unbekannt} unbekannt` : na ? "Alles bestellt" : gesperrt ? "Noch nicht bestellbar" : frist ? "Frist vorbei" : (tage.length ? "Kein Angebot" : `Kein ${app.tag}`);
-  }
   const kosten = kontoAuswahl(bestellen, "bestellen").cent;
   const preisText = kosten != null && nb && !nl ? " · " + euro(-kosten) : "";
   const erstattung = saldoText(kontoAuswahl(abbestellen, "abbestellen").cent);
   const netto = saldoText(kontoAuswahl(alle, "beides").cent);
-  const zahlBestellen = `${nb + nl}`;
+  const zahlBestellen = nl ? (nb ? `${nb} + ${nl}` : `${nl}`) : `${nb}`;
   const tageText = (n) => `${n} ${n === 1 ? "Tag" : "Tage"}`;
   const haupt = $("#aktion");
   const [lang, kurz, anzahl] = {
@@ -223,7 +229,7 @@ export function auswahlAktualisieren({bewegt = false} = {}) {
   haupt.querySelector(".lang").textContent = lang; haupt.querySelector(".kurz").textContent = kurz;
   haupt.querySelector(".kurz").dataset.reserve = na && (nb + nl) ? `${na} abbestellen\n${erstattung} …` : "";
   haupt.disabled = !anzahl;
-  const lesenText = nl ? (nb ? `${nb} bestellen und ${nl} nach dem Lesen bestellen` : `${nl} nach dem Lesen bestellen`) : "";  // für den Vorleser: Die Zahl im Knopf fasst beide zusammen
+  const lesenText = nl ? (nb ? `${nb} bestellen und ${nl} nach dem Lesen bestellen` : `${nl} nach dem Lesen bestellen`) : "";  // für den Vorleser: die Zahlen „9 + 10“ allein sagen das nicht
   haupt.setAttribute("aria-label", modus === "bestellen" && nl ? `${lesenText} …` : lang);
   $("#aktion-menue").disabled = false;
   const eintraege = {
