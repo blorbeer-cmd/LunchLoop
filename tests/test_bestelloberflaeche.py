@@ -558,6 +558,7 @@ class NurWochenliste(Bestellansicht):
                 self.assertEqual((zeile["x"], zeile["width"]), (leiste["x"], leiste["width"]))
                 self.assertAlmostEqual(seite.locator(".navigation").bounding_box()["y"] - zeile["y"] - zeile["height"], 8, delta=1)
                 self.assertEqual(seite.evaluate("['.woche.karte', '.auswahlleiste'].map((k) => getComputedStyle(document.querySelector(k)).borderRadius)"), ["14px", "14px"])
+                self.assertEqual(seite.evaluate("getComputedStyle(document.querySelector('.auswahlleiste')).borderColor"), seite.evaluate("getComputedStyle(document.querySelector('.woche.karte')).borderColor"))  # beide Kästen im selben Rahmen
                 self.assertLessEqual(zeile["height"], 50)
                 self.assertLessEqual(seite.locator("#auswahlzahl").bounding_box()["width"], 1)  # der Zeitraum steht in der Zeile darunter, dem Vorleser sagt ihn die Leiste weiter
                 expect(seite.locator("#auswahlsumme")).to_contain_text("A ")
