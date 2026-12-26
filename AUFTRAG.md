@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Zeitraum und Auswahl als zwei Kästen
+# Aktueller Auftrag: Schnellere CI
+
+**26.12.2026** · Frage des Nutzers, ob Tests und CI schneller gehen, und sein „Ja“ zum Vorschlag: Die Python-Tests laufen in der CI auf drei Rechnern statt auf
+einem, mit je drei Prozessen (`.github/workflows/qa.yml`, `tests/teilen.py`). Es entfällt kein Test, der Pflicht-Check heißt weiter „QA“. homebase folgt in
+einem eigenen PR. App und Bestellkern bleiben unverändert, kein Merge durch Claude.
+
+## Früherer Auftrag: Zeitraum und Auswahl als zwei Kästen, erledigt (PR #67)
 
 **26.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die schwebenden Kästen für Zeitraum und Auswahl sollen doch getrennt sein. Ganz unten steht der
 Zeitraum, auf derselben Höhe wie in der Übersicht von homebase, knapp darüber die Auswahl (Kern 1.18.0). homebase übernimmt den Kern danach. Nur
