@@ -51,6 +51,8 @@ Zustimmung des Nutzers.
   `requirements.txt` und Microsoft Edge (lokal ersatzweise ein Chromium über `LUNCHLOOP_TEST_BROWSER`; ohne Browser werden
   die Browsertests übersprungen, in der CI sind sie Pflicht). Der Prüfbefehl lässt sie in drei gleichzeitigen Teilen laufen
   (`tests/teilen.py`, `QA_TEILE`; mit `QA_TEILE=1` nacheinander).
+- In der CI (`qa.yml`) laufen die Python-Tests auf drei Rechnern mit je drei Prozessen, die übrigen Prüfungen in einem eigenen Job
+  (`QA_TESTS=aus`). Pflicht-Check für `main` ist „QA“; er ist nur grün, wenn alle Jobs davor erfolgreich waren.
 - Die Klick- und Testportal-Tests verkürzen die MensaMax-Zeitlimits (`ZEITLIMIT_MS`, `NACH_KLICK_SEKUNDEN`) auf wenige
   Sekunden, weil die Testseiten sofort antworten. Im Betrieb gelten die vollen Werte.
 - Mensahaus wird in Tests immer simuliert (erfundene lokale Seiten und `Anbieter`-Simulator, aus homebase übernommen). Keine
