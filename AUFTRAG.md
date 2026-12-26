@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Weitere Bestellungen einreihen
+# Aktueller Auftrag: Zeitraum in Daumennähe
+
+**26.12.2026** · Entscheidung des Nutzers nach vier Entwurfsrunden zu homebase („Ja, mach es so“): In der Wochenliste am Handy steht die Zeile mit dem Zeitraum
+nicht mehr oben, sondern bildet unten mit der Aktionsleiste eine schwebende Karte. Das Filterfeld öffnet nach oben (Kern 1.17.0). homebase übernimmt den
+Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Weitere Bestellungen einreihen, erledigt (PR #65)
 
 **25.12.2026** · Auftrag des Nutzers („Starte auch das einreihen“): Während eine Bestellung läuft, lassen sich weitere abschicken. Sie warten, starten von
 selbst nacheinander und werden vor dem Senden neu geprüft (Kern 1.16.0). Einzeln abbrechbar; nach einer unklaren Buchung hält die Reihe
