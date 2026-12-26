@@ -606,6 +606,40 @@ class LesedienstGegenTestportal(unittest.TestCase):
         self.assertEqual(ergebnis[MO]["tage"][tag]["grund"], mensamax.WOCHE_OHNE_AKTIONEN)
         self.assertEqual(ergebnis[danach]["tage"][spaeter]["ergebnis"], "bestaetigt")
 
+    def test_alte_pause_endet_auch_wenn_die_gelesene_woche_vorbei_ist(self):
+        # Meldung des Nutzers vom 27.12.2026: Am Sonntag sagte die laufende Woche nichts mehr über die Knöpfe, die Pause blieb für immer.
+        from .hilfen import JETZT, speicher_mit_zwei_kindern
+        speicher, geheim_ = speicher_mit_zwei_kindern(self)
+        self.heute = MO + timedelta(days=6)
+        self.portal.gesperrt = {MO + timedelta(days=7)}  # danach Ferien, erst dann wieder Knöpfe
+        laufende = {MO + timedelta(days=i) for i in range(7)}
+        abrufen = lambda **zusatz: abruf.mensamax_abrufen(  # noqa: E731
+            speicher, geheim_, JETZT, browser_kanal(), [MO], anbieter=None, **zusatz)
+        echt = mensamax.lesen
+        with patch.object(mensamax, "lesen", lambda *a, **k: echt(*a, **{**k, "start_url": self.start_url})):
+            for alle_wochen, bleibt in ((True, True), (False, False)):
+                with self.subTest(knoepfe_fehlen_ueberall=alle_wochen):
+                    speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+                    tage = {MO + timedelta(days=i) for i in range(7 * (mensamax.NACHSEHEN_WOCHEN + 1))} if alle_wochen else laufende
+                    self.portal.ohne_knopf = {**self.portal.ohne_knopf, "anna-test": set(tage), "ben-test": set(tage)}
+                    meldungen = abrufen()
+                    self.assertEqual(len(meldungen), 2)
+                    self.assertFalse([m for m in meldungen if seitencheck.SEITE_GEAENDERT in m], meldungen)
+                    self.assertEqual(automatik.pause_grund(speicher) is not None, bleibt)
+            gezeigt, schnappschuss = [], mensamax.Portal._schnappschuss
+
+            def zaehlen(portal, start):
+                gezeigt.append(start)
+                return schnappschuss(portal, start)
+            with patch.object(mensamax.Portal, "_schnappschuss", zaehlen):
+                abrufen()  # ohne Pause liest der Abruf nur, was verlangt ist
+                self.assertEqual(gezeigt, [MO, MO])
+                speicher.seitencheck_setzen(seitencheck.meldung([seitencheck.AKTIONEN]), JETZT)
+                gezeigt.clear()
+                abrufen(abbruch=lambda: len(gezeigt) >= 1)
+            self.assertIsNotNone(automatik.pause_grund(speicher))  # abgebrochen: nichts belegt
+        self.assertEqual(self.portal.klicks, [])
+
     def test_abbrechen_beendet_auch_das_nachsehen_in_nachbarwochen(self):
         from .hilfen import JETZT, speicher_mit_zwei_kindern
         speicher, _ = speicher_mit_zwei_kindern(self)
