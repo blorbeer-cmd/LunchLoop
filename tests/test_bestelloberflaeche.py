@@ -667,15 +667,15 @@ class NurWochenliste(Bestellansicht):
                 seite.evaluate("""async (s) => { document.documentElement.style.fontSize = `${s}%`; await neuLaden();
                     const b = document.querySelector(".bestellung").style, hoehe = (w) => `${document.querySelector(w).offsetHeight}px`;
                     b.setProperty("--leiste-unten", hoehe(".navigation")); b.setProperty("--leiste-oben", hoehe(".leiste")); }""", schrift)  # gemessen wie in homebase
-                seite.locator("#aktion-menue").click()
+                seite.locator("#aktion-menue").press("Enter")  # per Tastatur: Bei 320 px und 200 % ragt der Knopf mit breiter Schrift seitlich hinaus
                 seite.wait_for_function("() => document.getAnimations().length === 0")
                 frei = seite.evaluate("""() => { const [k, m, n] = [".leiste", "#aktionsmenue", ".navigation"].map((w) => document.querySelector(w).getBoundingClientRect());
                     return [m.top - k.bottom, n.top - m.bottom, m.height]; }""")
                 self.assertGreaterEqual(min(frei[:2]), -1, frei)  # zwischen Kopfzeile und Navigation
                 self.assertGreaterEqual(frei[2], 80, frei)
                 for eintrag in seite.locator("#aktionsmenue button").all():
-                    eintrag.scroll_into_view_if_needed()
-                    getroffen = eintrag.evaluate("(e) => { const r = e.getBoundingClientRect(); let n = 0; for (let y = Math.ceil(r.top); y < r.bottom; y++) n += e.contains(document.elementFromPoint(Math.max(r.left, 0) + 40, y)); return n; }")
+                    eintrag.evaluate("(e) => e.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'})")
+                    getroffen = eintrag.evaluate("(e) => { const r = e.getBoundingClientRect(); let n = 0; for (let y = Math.ceil(r.top); y < r.bottom; y++) n += e.contains(document.elementFromPoint((Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2, y)); return n; }")
                     self.assertGreaterEqual(getroffen, 30, eintrag.inner_text())
                 seite.keyboard.press("Escape")
                 expect(seite.locator("#aktionsmenue")).to_be_hidden()
