@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Zeitraum in Daumennähe
+# Aktueller Auftrag: Zeitraum und Auswahl als zwei Kästen
+
+**26.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Die schwebenden Kästen für Zeitraum und Auswahl sollen doch getrennt sein. Ganz unten steht der
+Zeitraum, auf derselben Höhe wie in der Übersicht von homebase, knapp darüber die Auswahl (Kern 1.18.0). homebase übernimmt den Kern danach. Nur
+Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Zeitraum in Daumennähe, erledigt (PR #66)
 
 **26.12.2026** · Entscheidung des Nutzers nach vier Entwurfsrunden zu homebase („Ja, mach es so“): In der Wochenliste am Handy steht die Zeile mit dem Zeitraum
 nicht mehr oben, sondern bildet unten mit der Aktionsleiste eine schwebende Karte. Das Filterfeld öffnet nach oben (Kern 1.17.0). homebase übernimmt den
