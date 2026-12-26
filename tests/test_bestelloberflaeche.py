@@ -648,9 +648,9 @@ class NurWochenliste(Bestellansicht):
         seite.evaluate("scrollTo(0, 500)")
         seite.locator("#aktion-menue").click()
         seite.wait_for_function("() => document.getAnimations().length === 0")
-        kopf, menue, leiste = (seite.locator(wo).bounding_box() for wo in (".leiste", "#aktionsmenue", ".auswahlleiste"))
-        self.assertGreaterEqual(menue["y"], kopf["y"] + kopf["height"])  # beginnt unter der Kopfzeile und endet über der Aktionsleiste
-        self.assertLessEqual(menue["y"] + menue["height"], leiste["y"])
+        kopf, menue, knopf = (seite.locator(wo).bounding_box() for wo in (".leiste", "#aktionsmenue", "#aktion-menue"))
+        self.assertGreaterEqual(menue["y"], kopf["y"] + kopf["height"])  # beginnt unter der Kopfzeile und endet über seinem Knopf; mit breiter Schrift steht der in der zweiten Zeile der Leiste
+        self.assertLessEqual(menue["y"] + menue["height"], knopf["y"])
         letzter = seite.locator("#aktionsmenue button").last
         letzter.scroll_into_view_if_needed()
         kasten = letzter.bounding_box()
