@@ -67,7 +67,10 @@ class Ordnergrenzen(unittest.TestCase):
         liste = (ORDNER / "README.md").read_text(encoding="utf-8")
         genannt = set(re.findall(r"--[a-z][\w-]*", liste)) | {f"--space-{n}" for n in range(1, 6)}
         app = (STATISCH / "app.css").read_text(encoding="utf-8")
-        for variable in sorted(set(re.findall(r"var\((--[\w-]+)", text))):
+        # Die Höhen der schwebenden Karte misst die Oberfläche selbst (heute.js); alles andere liefert die App.
+        gemessen = set(re.findall(r'\["(--[\w-]+)", "\.', (ORDNER / "heute.js").read_text(encoding="utf-8")))
+        self.assertEqual(gemessen, {"--leiste-hoehe", "--zeile-hoehe"})
+        for variable in sorted(set(re.findall(r"var\((--[\w-]+)", text)) - gemessen):
             with self.subTest(variable=variable):
                 self.assertIn(variable, genannt)  # die Liste für homebase bleibt vollständig
                 self.assertRegex(app, re.escape(variable) + r"\s*:")
@@ -529,7 +532,7 @@ class NurWochenliste(Bestellansicht):
                 expect(feld).to_be_hidden()  # der Fokus liegt nie verdeckt unter dem Feld
                 expect(knopf).to_have_attribute("aria-expanded", "false")
 
-    def test_zeitraum_bleibt_oben_stehen_und_leiste_ist_flach(self):
+    def test_zeitraum_und_leiste_schweben_unten_als_eine_flache_karte(self):
         self.kinder_anlegen()
         seite = self.liste()
         seite.locator("#filter-umschalten").click()
@@ -545,10 +548,13 @@ class NurWochenliste(Bestellansicht):
                 seite.set_viewport_size({"width": breite, "height": 700})
                 self.assertTrue(seite.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                 seite.evaluate("scrollTo(0, 900)")
-                zeile, kopf = seite.locator("#wochenkarte").bounding_box(), seite.locator(".leiste").bounding_box()
-                self.assertAlmostEqual(zeile["y"], kopf["y"] + kopf["height"] + 4, delta=2)
+                # Entscheidung des Nutzers vom 26.12.2026: in Daumennähe statt oben, auch mitten in der Liste.
+                zeile, leiste = seite.locator("#wochenkarte").bounding_box(), seite.locator(".auswahlleiste").bounding_box()
+                self.assertAlmostEqual(zeile["y"] + zeile["height"], leiste["y"], delta=1)
+                self.assertEqual((zeile["x"], zeile["width"]), (leiste["x"], leiste["width"]))
+                self.assertLess(leiste["y"] + leiste["height"], seite.locator(".navigation").bounding_box()["y"])
                 self.assertLessEqual(zeile["height"], 50)
-                self.assertLessEqual(seite.locator("#auswahlzahl").bounding_box()["width"], 1)  # der Zeitraum steht nur noch oben, dem Vorleser sagt ihn die Leiste weiter
+                self.assertLessEqual(seite.locator("#auswahlzahl").bounding_box()["width"], 1)  # der Zeitraum steht in der Zeile darüber, dem Vorleser sagt ihn die Leiste weiter
                 expect(seite.locator("#auswahlsumme")).to_contain_text("A ")
                 expect(seite.locator(".gesperrt-zahl")).to_be_hidden()
         self.assertLessEqual(seite.locator(".auswahlleiste").bounding_box()["height"], 52)
@@ -556,8 +562,12 @@ class NurWochenliste(Bestellansicht):
         seite.get_by_role("button", name="12 Wochen weiter").click()
         erste = seite.locator('[data-montag="2027-02-22"]')
         expect(erste).to_be_in_viewport()
-        zeile = seite.locator("#wochenkarte").bounding_box()
-        self.assertGreaterEqual(erste.bounding_box()["y"], zeile["y"] + zeile["height"])
+        kopf = seite.locator(".leiste").bounding_box()
+        self.assertGreaterEqual(erste.bounding_box()["y"], kopf["y"] + kopf["height"])
+        # Am Ende der Liste liegt nichts unter der Karte.
+        seite.evaluate("scrollTo(0, document.body.scrollHeight)")
+        ende = seite.locator(".ueberblick").bounding_box()
+        self.assertLessEqual(ende["y"] + ende["height"], seite.locator("#wochenkarte").bounding_box()["y"])
 
     def test_zeitraumzeile_nennt_die_zahl_der_wochen(self):
         # Wunsch des Nutzers vom 24.12.2026: am Handy ohne Antippen sehen, wie viele Wochen gezeigt werden.
@@ -596,6 +606,8 @@ class NurWochenliste(Bestellansicht):
             seite.wait_for_timeout(120)  # ein neuer Zug: Erst nach einer Pause geht das Scrollen vom Feld auf die Seite über
         tag, leiste = seite.locator('.chip:has([data-wochentag="fr"])').bounding_box(), seite.locator(".navigation").bounding_box()
         self.assertLessEqual(tag["y"] + tag["height"], leiste["y"])
+        self.assertGreaterEqual(feld.bounding_box()["y"], 0)  # öffnet nach oben und bleibt im Bild
+        self.assertLessEqual(feld.bounding_box()["y"] + feld.bounding_box()["height"], seite.locator("#wochenkarte").bounding_box()["y"])
         seite.keyboard.press("Escape")
         seite.set_viewport_size({"width": 320, "height": 340})
         seite.evaluate("scrollTo(0, 500)")
@@ -606,11 +618,11 @@ class NurWochenliste(Bestellansicht):
         x, y = menue["x"] + 30, max(menue["y"], zeile["y"]) + 6
         self.assertTrue(seite.evaluate("([x, y]) => !!document.elementFromPoint(x, y).closest('#aktionsmenue')", [x, y]))
 
-    def test_heute_erscheint_sobald_die_zeitraumzeile_die_woche_verdeckt(self):
+    def test_heute_erscheint_sobald_die_kopfzeile_die_woche_verdeckt(self):
         self.kinder_anlegen()
         seite = self.liste()
         block, zeile = seite.locator('.wochenblock:has([data-montag="2026-11-30"])'), seite.locator("#wochenkarte")
-        rest = """([b, frei]) => { const z = document.querySelector("#wochenkarte").getBoundingClientRect().bottom; scrollBy(0, b.getBoundingClientRect().bottom - z - frei); }"""
+        rest = """([b, frei]) => { const z = document.querySelector(".leiste").getBoundingClientRect().bottom + 4; scrollBy(0, b.getBoundingClientRect().bottom - z - frei); }"""
         seite.evaluate("scrollTo(0, 60)")
         seite.evaluate(rest, [block.element_handle(), 60])
         expect(seite.locator("#heute-sprung")).to_be_hidden()
