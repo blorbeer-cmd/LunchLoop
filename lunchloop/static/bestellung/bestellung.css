@@ -435,7 +435,7 @@
     .wochenansicht .filterknopf > :not(:first-child) { display: none; }
     .wochenansicht .filterknopf[aria-expanded="true"] { background: var(--lilac); }
     .wochenansicht .filterknopf.gefiltert::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--plum); }
-    .wochenansicht .filterfeld { inset: auto 0 calc(100% + var(--space-1)); max-height: calc(100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--leiste-hoehe, 0px) - var(--zeile-hoehe, 0px) - var(--space-5)); overflow-y: auto; overscroll-behavior: contain; }  /* öffnet nach oben */
+    .wochenansicht .filterfeld { inset: auto 0 calc(100% + var(--space-1)); max-height: calc(100dvh - var(--leiste-oben, 0px) - var(--leiste-unten) - var(--leiste-hoehe, 0px) - var(--zeile-hoehe, 0px) - var(--space-1) - var(--touch)); overflow-y: auto; overscroll-behavior: contain; }  /* öffnet nach oben; darüber bleibt immer Platz zum Danebentippen */
     .wochenansicht > .filter-offen ~ .ueberblick { min-height: 0; }
     .wochenansicht:has(.aktionsmenue:not([hidden])) > .woche.karte { z-index: 4; }  /* das Aktionsmenü öffnet über der Zeile */
     .wochenliste :is(button, input, a) { scroll-margin-top: calc(var(--leiste-oben, 0px) + var(--space-3)); }
