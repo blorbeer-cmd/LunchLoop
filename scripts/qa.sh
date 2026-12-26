@@ -6,6 +6,7 @@
 # Prüft: Markdown, YAML, gleiche Review-Skills, Python-Tests, Secret-Scan.
 # Python-Tests brauchen für die Browsertests playwright (requirements.txt) und Microsoft Edge; ohne beides werden sie lokal übersprungen,
 # mit CI=true und LUNCHLOOP_UI_PFLICHT=1 sind sie Pflicht.
+# QA_TESTS=aus lässt nur die Python-Tests weg: In der CI laufen sie in eigenen Jobs (.github/workflows/qa.yml).
 # Lokal fehlende Werkzeuge werden als "übersprungen" gemeldet; mit CI=true sind sie Pflicht.
 set -uo pipefail
 
@@ -79,7 +80,9 @@ elif command -v python3 >/dev/null 2>&1; then
 elif command -v python >/dev/null 2>&1; then
   PY="python"
 fi
-if [ ! -d tests ]; then
+if [ "${QA_TESTS:-}" = "aus" ]; then
+  skipped+=("Python-Tests (QA_TESTS=aus, in der CI eigene Jobs)"); echo "ÜBERSPRUNGEN: Python-Tests (QA_TESTS=aus)"
+elif [ ! -d tests ]; then
   echo "Noch keine Tests (Ordner tests/ fehlt)."
 elif [ -n "$PY" ]; then
   # Die Tests laufen in QA_TEILE gleichzeitigen Teilen (tests/teilen.py, Standard 3; 1 = nacheinander wie früher).
