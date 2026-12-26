@@ -64,12 +64,14 @@ export function abrufGesperrt() { return abrufLaeuft() || !!zustand.laedt; }
 export function abrufSperreAnwenden() {
   const an = abrufGesperrt();
   for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an;
+  if (fokusOffen && !an) { fokusOffen = false; fokusZurueck("#abrufen"); }
 }
 
 /* --- Laufender Abruf ------------------------------------------------------------------------------------------------- */
 /* Die Leiste „Abruf läuft“ für die Ansicht, gebaut wie „Bestellung läuft“ (laufend.js). Ohne laufenden Abruf ist sie verborgen und nimmt keinen Platz ein. */
 const ABSTAND_MS = 2000;
 let timer = null;
+let fokusOffen = false;  // die Leiste verschwand mit dem Fokus auf „Abbrechen“: Er geht auf den Abrufknopf, sobald der wieder frei ist (abrufSperreAnwenden)
 
 export function abrufLeiste() {
   const leiste = el("section", {id: "abruf-laeuft", klasse: "laufend", "aria-label": "Laufender Abruf"}, el("div", {klasse: "lauf"},
@@ -84,6 +86,7 @@ export function abrufLeiste() {
 function leisteFuellen(leiste = $("#abruf-laeuft")) {
   if (!leiste) return;
   const a = zustand.abrufLauf;
+  if (!a && leiste.contains(document.activeElement)) { fokusOffen = true; document.activeElement.blur(); }
   leiste.hidden = !a;
   if (!a) return;
   const f = a.fortschritt, balken = leiste.querySelector("progress"), knopf = leiste.querySelector("button"), fehler = leiste.querySelector(".lauf-fehler");
@@ -93,7 +96,7 @@ function leisteFuellen(leiste = $("#abruf-laeuft")) {
   leiste.querySelector("[data-lauf-zahl]").textContent = a.ohneAntwort ? "Gerade keine Verbindung, der Stand ist unbekannt"
     : a.abbruch ? "Endet nach der aktuellen Woche" : f ? `${f.kinder > 1 ? `Kind ${f.kind_nr} von ${f.kinder}, ` : ""}Woche ${f.woche_nr} von ${f.wochen}` : "Wird gestartet …";
   const abbruch = a.abbruch || a.abbruchLaeuft, text = (!abbruch && a.fehler) || "";
-  knopf.disabled = !!abbruch;
+  knopf.setAttribute("aria-disabled", String(!!abbruch));  // nicht disabled: Sonst ginge der Tastaturfokus mit dem Drücken verloren
   knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen";
   knopf.setAttribute("aria-label", abbruch ? "Abruf wird abgebrochen …" : "Abruf abbrechen");
   if (fehler.textContent !== text) fehler.textContent = text;  // nur bei einer Änderung: Vorleser sagen es einmal an
@@ -120,19 +123,15 @@ async function nachsehen() {
   if (zustand.abrufLokal || !zustand.abrufLauf) return;  // inzwischen hier neu gestartet oder schon beendet
   if (!r.ok) { ohneAntwort(); return planen(); }
   if (r.daten.zustand === "laeuft") return laufUebernehmen(r.daten);
-  const fokus = fokusAufAbbrechen();
   laufUebernehmen(r.daten);
   const ok = await app.statusLaden();
-  if (fokus) fokusZurueck("#abrufen");
   if (app.sichtbar()) await ansichtAbgleichen(ok);
 }
-/* Mit dem Abruf verschwindet die Leiste: Der Fokus geht dann auf den Abrufknopf statt auf den Seitenanfang. */
-function fokusAufAbbrechen() { return document.activeElement?.id === "abruf-abbrechen"; }
 
 /* Bricht genau den angezeigten Abruf ab (Nummer): Der Dienst liest die aktuelle Woche zu Ende, der Stand der übrigen bleibt. */
 async function abrufAbbrechen() {
-  const nr = zustand.abrufLauf?.nr;
-  if (!nr) return;
+  const {nr, abbruch, abbruchLaeuft} = zustand.abrufLauf || {};
+  if (!nr || abbruch || abbruchLaeuft) return;
   const setzen = (werte) => { if (zustand.abrufLauf?.nr === nr) { Object.assign(zustand.abrufLauf, werte); leisteFuellen(); } };
   setzen({abbruchLaeuft: true, fehler: null});
   const r = await app.api("POST", "abruf/abbrechen", {nr});
@@ -189,11 +188,9 @@ export async function abrufen(alle = false) {
     if (!(teil && s.daten.zustand === "laeuft")) standSchreiben(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""), abrufstandKurz(s.daten));
     if (s.daten.zustand === "laeuft") { laufUebernehmen(s.daten); setTimeout(warten, 1500); return; }
     zustand.abrufLokal = false;
-    const fokus = fokusAufAbbrechen();
     laufUebernehmen(s.daten);
     sperren(false);
     await app.statusLaden();
-    if (fokus) fokusZurueck("#abrufen");
     if (app.sichtbar() && !$("#fenster").open) vonSelbstNeuLaden();
   };
   warten();

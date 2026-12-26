@@ -2285,6 +2285,7 @@ class Oberflaeche(unittest.TestCase):
                 if abbrechen:
                     knopf = leiste.locator("button")
                     knopf.focus()
+                    seite.locator("#abruf-laeuft button").focus()  # hier nur mit Fokus, ohne zu drücken
                     knopf.press("Enter")  # das andere Fenster bricht ab
                     expect(knopf).to_have_text("Wird abgebrochen …")
                     expect(knopf).to_be_disabled()
@@ -2295,6 +2296,24 @@ class Oberflaeche(unittest.TestCase):
                     expect(ansicht.locator("#abruf-laeuft")).to_be_hidden(timeout=15000)
                     expect(ansicht.locator("#abrufstand")).to_contain_text("abgebrochen: 14 von 24 Kind-Wochen gelesen" if abbrechen else "abgerufen für 12 Wochen")
                     expect(ansicht.locator("#abrufen")).to_be_enabled()
+                    if abbrechen:
+                        expect(ansicht.locator("#abrufen")).to_be_focused()  # der Fokus fällt nicht auf den Seitenanfang
+
+    def test_ende_des_abrufs_aus_der_statusabfrage_behaelt_den_fokus(self):
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=1)
+        self.assertEqual(self.dienst.abruf_starten("2026-12-07")[0], 202)
+        self.assertTrue(erreicht.wait(15))
+        seite = self.seite("pc")
+        seite.route("**/api/abruf", lambda route: route.abort())  # die eigene Nachfrage erfährt nichts, nur die regelmäßige Statusabfrage
+        seite.locator("#abruf-abbrechen").focus()
+        weiter.set()
+        browserlauf_abwarten(self.dienst)
+        while self.dienst.abruf_status()[1]["zustand"] == "laeuft":
+            seite.wait_for_timeout(20)
+        seite.evaluate("statusLaden()")
+        expect(seite.locator("#abruf-laeuft")).to_be_hidden()
+        expect(seite.locator("#abrufen")).to_be_focused()
 
     def test_abruf_ohne_verbindung_gilt_nicht_als_gescheitert_und_ein_abgelehnter_abbruch_steht_da(self):
         self.kinder_anlegen()

@@ -1328,7 +1328,7 @@ def _ohne_aktionen_melden(wochen_ergebnis: dict[date, dict | str], sitzung: Port
     lesbar = [start for start, wert in wochen_ergebnis.items() if isinstance(wert, dict)]
     if aktionen_suchen and lesbar and not ohne:
         belegt = sitzung._aktionen_in_nachbarwoche(lesbar[-1], gelesen, abbruch)
-        if belegt is None:
+        if belegt is None or (belegt is False and any(w is False for w in gelesen.values())):  # nicht entschieden, oder Tage ohne Knöpfe gefunden
             wochen_ergebnis[lesbar[-1]]["aktionen_offen"] = True
         elif belegt:
             wochen_ergebnis[lesbar[-1]]["aktionen_sichtbar"] = True
@@ -1396,7 +1396,18 @@ def lesen(konten, geheim, wochen: list[date], kanal: str | None = "msedge", star
                     _schliessen(kontext)
         finally:
             _schliessen(browser)
+    if aktionen_suchen:
+        _ungelesene_kinder_offen(konten, ergebnis)
     return ergebnis
+
+
+def _ungelesene_kinder_offen(konten, ergebnis: dict[str, dict]) -> None:
+    """Wurde ein Kind wegen Abbruch oder fehlender Verbindung gar nicht gelesen, belegen die Knöpfe der anderen Kinder nicht, dass eine Pause wegen
+    fehlender Aktionen enden darf. Andere Fehler (z. B. Kennwort) halten sie nicht fest, sonst endete sie erst mit deren Behebung."""
+    je_kind = [list(ergebnis.get(k.kind, {}).get("wochen", {}).values()) for k in konten]
+    if any(not any(isinstance(w, dict) for w in werte) and (not werte or NICHT_ERREICHBAR in werte) for werte in je_kind):
+        for wert in (w for werte in je_kind for w in werte if isinstance(w, dict)):
+            wert["aktionen_offen"] = True
 
 
 def buchen(konten, geheim, auftraege: dict[str, dict[date, dict[date, int | None]]], aktion: str, vor_senden, kanal: str | None = "msedge",
