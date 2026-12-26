@@ -658,7 +658,8 @@ class NurWochenliste(Bestellansicht):
 
     def test_aktionsmenue_bleibt_im_sehr_niedrigen_fenster_bedienbar(self):
         # Review PR #67 (Runde 1): Bei 320 × 256 px (stark vergrößerte Seite) schrumpfte das Menü auf einen Streifen von 10 px.
-        self.anbieter.bestellt.add(("anna", MONTAG + rahmen.timedelta(days=7)))
+        # Runde 2: Mit „Pfeil runter“ lag der gewählte Eintrag bei 320 × 340 px und 200 % ganz außerhalb des Menüs.
+        self.anbieter.bestellt.add(("anna", MONTAG))  # damit sind alle drei Aktionen wählbar
         self.kinder_anlegen()
         seite = self.liste()
         for breite, hoehe, schrift in ((320, 256, 100), (320, 300, 100), (320, 340, 200), (390, 400, 200)):
@@ -673,10 +674,15 @@ class NurWochenliste(Bestellansicht):
                     return [m.top - k.bottom, n.top - m.bottom, m.height]; }""")
                 self.assertGreaterEqual(min(frei[:2]), -1, frei)  # zwischen Kopfzeile und Navigation
                 self.assertGreaterEqual(frei[2], 80, frei)
-                for eintrag in seite.locator("#aktionsmenue button").all():
-                    eintrag.evaluate("(e) => e.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'})")
+                expect(seite.locator("#aktionsmenue button:enabled")).to_have_count(3)
+                gewaehlt = []
+                for _ in range(3):
+                    eintrag = seite.locator("#aktionsmenue button:focus")
+                    gewaehlt.append(eintrag.get_attribute("id"))
                     getroffen = eintrag.evaluate("(e) => { const r = e.getBoundingClientRect(); let n = 0; for (let y = Math.ceil(r.top); y < r.bottom; y++) n += e.contains(document.elementFromPoint((Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2, y)); return n; }")
                     self.assertGreaterEqual(getroffen, 30, eintrag.inner_text())
+                    seite.keyboard.press("ArrowDown")
+                self.assertEqual(len(set(gewaehlt)), 3, gewaehlt)
                 seite.keyboard.press("Escape")
                 expect(seite.locator("#aktionsmenue")).to_be_hidden()
 
