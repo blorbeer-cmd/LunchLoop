@@ -524,8 +524,12 @@ class NurWochenliste(Bestellansicht):
                 expect(feld).to_be_hidden()
                 expect(knopf).to_be_focused()
                 knopf.click()
-                seite.locator("h1").click()  # daneben tippen
+                seite.set_viewport_size({"width": breite, "height": 400})  # auch niedrig (quer, große Schrift) bleibt oben ein Streifen frei
+                oben = feld.bounding_box()["y"]
+                self.assertGreaterEqual(oben, 43.5)
+                seite.mouse.click(breite / 2, 20)  # daneben tippen
                 expect(feld).to_be_hidden()
+                seite.set_viewport_size({"width": breite, "height": hoehe})
                 knopf.click()
                 seite.locator('[data-wochentag="fr"]').focus()
                 seite.keyboard.press("Tab")
