@@ -573,6 +573,35 @@ class NurWochenliste(Bestellansicht):
         ende = seite.locator(".ueberblick").bounding_box()
         self.assertLessEqual(ende["y"] + ende["height"], seite.locator("#wochenkarte").bounding_box()["y"])
 
+    def test_grosse_schrift_die_karte_verdeckt_weder_den_fokus_noch_das_listenende(self):
+        # Review PR #66 (Runde 2): Mit eigener Textzeile in der Leiste galten feste Maße ohne die Zeile mit dem Zeitraum, die jetzt auch unten steht.
+        self.kinder_anlegen()
+        seite = self.liste()
+        for hoehe in (667, 844):
+            with self.subTest(hoehe=hoehe):
+                seite.set_viewport_size({"width": 375, "height": hoehe})
+                seite.evaluate("async () => { const w = document.documentElement.style; w.fontSize = '32px'; w.setProperty('--touch', '36px'); await neuLaden(); scrollTo(0, 0); }")  # 36 px wie homebase
+                for kind in ("anna", "ben"):
+                    woche = seite.locator(f'button.wochenwahl[data-kind="{kind}"][data-woche="2026-12-07"]')
+                    if woche.get_attribute("aria-pressed") != "true":
+                        woche.click()
+                expect(seite.locator(".auswahlleiste.zweizeilig")).to_have_count(1)
+                seite.locator('[data-montag="2026-11-30"]').focus()
+                verdeckt, besucht = [], 0
+                for _ in range(80):
+                    seite.keyboard.press("Tab")
+                    feld = seite.evaluate("""() => { const f = document.activeElement; if (!f.closest(".wochenliste")) return null; const r = f.getBoundingClientRect();
+                        return [f.dataset.quadrat || f.className, r.top + r.height / 2 >= document.querySelector(".woche.karte").getBoundingClientRect().top]; }""")
+                    if feld is None:
+                        break
+                    besucht += 1
+                    if feld[1]:
+                        verdeckt.append(feld[0])
+                self.assertGreater(besucht, 30)
+                self.assertEqual(verdeckt, [])
+                seite.evaluate("scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'})")
+                self.assertLessEqual(seite.evaluate("document.querySelector('.legende').getBoundingClientRect().bottom - document.querySelector('.woche.karte').getBoundingClientRect().top"), 0)
+
     def test_zeitraumzeile_nennt_die_zahl_der_wochen(self):
         # Wunsch des Nutzers vom 24.12.2026: am Handy ohne Antippen sehen, wie viele Wochen gezeigt werden.
         self.kinder_anlegen()
