@@ -56,3 +56,29 @@ class Aufteilung(unittest.TestCase):
                 text = ausgabe.buffer.getvalue().decode()
                 for nummer in (2, 5, 8):
                     self.assertIn(f"Ausgabe {nummer}", text)
+
+    def test_abbruch_zeigt_die_ausgaben_und_beendet_alle_prozesse(self):
+        echt, gestartet = subprocess.Popen, []
+
+        def starten(befehl, **optionen):
+            optionen["stdout"].write(f"Ausgabe {len(gestartet) + 1}\n".encode())
+            optionen["stdout"].flush()
+            prozess = echt([sys.executable, "-c", "import time; time.sleep(60)"], **optionen)
+            warten = prozess.wait
+
+            def abbruch():
+                prozess.wait = warten
+                raise KeyboardInterrupt
+
+            if not gestartet:
+                prozess.wait = abbruch
+            gestartet.append(prozess)
+            return prozess
+
+        ausgabe = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with patch.object(teilen.subprocess, "Popen", starten), contextlib.redirect_stdout(ausgabe):
+            with self.assertRaises(KeyboardInterrupt):
+                teilen.main(["2", "3", "3"])
+            ausgabe.flush()
+        self.assertEqual(ausgabe.buffer.getvalue().decode().split("\n")[:3], ["Ausgabe 1", "Ausgabe 2", "Ausgabe 3"])
+        self.assertTrue(all(prozess.poll() is not None for prozess in gestartet))

@@ -57,7 +57,8 @@ jobs:
       - name: Abhängigkeiten
         run: python -m pip install -r requirements.txt
       - name: Tests, Teil ${{ matrix.teil }}/3 in drei Prozessen
-        run: python -m tests.teilen "${{ matrix.teil }}" 3 3
+        # exec: Ein Abbruch oder das Zeitlimit erreicht so Python statt der Bash, und das Log zeigt, wie weit die Tests kamen.
+        run: exec python -m tests.teilen "${{ matrix.teil }}" 3 3
         env:
           CI: "true"
           LUNCHLOOP_UI_PFLICHT: "1"  # Browsertests mit Microsoft Edge sind in der CI Pflicht
