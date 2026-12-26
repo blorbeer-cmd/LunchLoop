@@ -2243,6 +2243,79 @@ class Oberflaeche(unittest.TestCase):
         buchstabe.click()
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
 
+    def abruf_haengt(self, bei=3):
+        """Hält das Lesen vor der angegebenen Kind-Woche an: Rückgabe (weiter, erreicht)."""
+        weiter, erreicht, echt = threading.Event(), threading.Event(), self.anbieter.lesen
+        self.addCleanup(weiter.set)
+
+        def lesen(konten, geheim_, wochen, *angaben, fortschritt=None, abbruch=None, **zusatz):
+            ergebnis, nr = {k.kind: {"wochen": {}} for k in konten}, 0
+            for kind_nr, konto in enumerate(konten, 1):
+                for woche_nr, w in enumerate(wochen, 1):
+                    if abbruch():
+                        return ergebnis
+                    fortschritt(kind_nr, len(konten), woche_nr, len(wochen))
+                    nr += 1
+                    if nr == bei:
+                        erreicht.set()
+                        weiter.wait(25)
+                    ergebnis[konto.kind]["wochen"].update(echt([konto], geheim_, [w], **zusatz)[konto.kind]["wochen"])
+            return ergebnis
+        patcher = patch.object(mensamax, "lesen", lesen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return weiter, erreicht
+
+    def test_abruf_zeigt_kind_und_woche_auch_in_einem_neuen_fenster_und_laesst_sich_dort_abbrechen(self):
+        self.kinder_anlegen()
+        for abbrechen in (False, True):
+            with self.subTest(abbrechen=abbrechen):
+                weiter, erreicht = self.abruf_haengt(bei=14)
+                self.dienst.abruf_pause = 0
+                seite = self.seite("pc")
+                expect(seite.locator("#abruf-laeuft")).to_be_hidden()
+                seite.locator("#abrufen-alle").click()
+                self.assertTrue(erreicht.wait(15))
+                for ansicht in (seite, self.seite("handy")):  # das startende und ein neu geöffnetes Fenster
+                    leiste = ansicht.locator("#abruf-laeuft")
+                    expect(leiste).to_contain_text("Kind 2 von 2, Woche 2 von 12")
+                    self.assertEqual(leiste.locator("progress").evaluate("(b) => [b.value, b.max]"), [13, 24])
+                    self.kein_seitwaerts_scrollen(ansicht)
+                    expect(ansicht.locator("#abrufen")).to_be_disabled()
+                if abbrechen:
+                    knopf = leiste.locator("button")
+                    knopf.focus()
+                    knopf.press("Enter")  # das andere Fenster bricht ab
+                    expect(knopf).to_have_text("Wird abgebrochen …")
+                    expect(knopf).to_be_disabled()
+                    expect(leiste).to_contain_text("Endet nach der aktuellen Woche")
+                    expect(seite.locator("#abruf-laeuft button")).to_have_text("Wird abgebrochen …")
+                weiter.set()
+                for ansicht in (seite, leiste.page):
+                    expect(ansicht.locator("#abruf-laeuft")).to_be_hidden(timeout=15000)
+                    expect(ansicht.locator("#abrufstand")).to_contain_text("abgebrochen: 14 von 24 Kind-Wochen gelesen" if abbrechen else "abgerufen für 12 Wochen")
+                    expect(ansicht.locator("#abrufen")).to_be_enabled()
+
+    def test_abruf_ohne_verbindung_gilt_nicht_als_gescheitert_und_ein_abgelehnter_abbruch_steht_da(self):
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=1)
+        seite = self.seite("pc")
+        seite.locator("#abrufen").click()
+        self.assertTrue(erreicht.wait(15))
+        leiste = seite.locator("#abruf-laeuft")
+        expect(leiste).to_contain_text("Kind 1 von 2, Woche 1 von 1")
+        seite.route("**/api/abruf/abbrechen", lambda route: route.fulfill(status=409, content_type="application/json", body=json.dumps({"fehler": "Gerade nicht möglich."})))
+        leiste.get_by_role("button", name="Abruf abbrechen").click()
+        expect(leiste.get_by_role("alert")).to_have_text("Gerade nicht möglich.")
+        expect(leiste.get_by_role("button", name="Abruf abbrechen")).to_be_enabled()
+        seite.route("**/api/abruf", lambda route: route.abort())
+        expect(leiste).to_contain_text("Gerade keine Verbindung, der Stand ist unbekannt")
+        expect(seite.locator("#abrufen")).to_be_disabled()
+        weiter.set()
+        seite.unroute("**/api/abruf")
+        expect(leiste).to_be_hidden(timeout=15000)
+        expect(seite.locator("#abrufstand")).to_contain_text("abgerufen für die Woche ab 07.12.2026")
+
     def test_abruf_bleibt_ab_dem_klick_bis_zur_startantwort_gesperrt(self):
         self.kinder_anlegen()
         seite = self.seite("pc")

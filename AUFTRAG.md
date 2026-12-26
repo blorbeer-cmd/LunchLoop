@@ -1,4 +1,11 @@
-# Aktueller Auftrag: Schnellere CI
+# Aktueller Auftrag: Fortschritt beim MensaMax-Abruf
+
+**27.12.2026** · Frage des Nutzers nach dem Fortschritt beim Abrufen und sein „ja, in lunchloop und homebase“: Während MensaMax gelesen wird, zeigt Essen Kind,
+Woche, Balken und „Abbrechen“, auch nach dem erneuten Öffnen (Kern 1.19.0). Dazu seine Meldung, dass „Mensahaus hat seine Seite geändert“ auch mit der neuen
+Version stehen bleibt: Die Pause endet jetzt auch, wenn die gelesene Woche keine änderbaren Tage mehr hat. homebase übernimmt den Kern danach. Nur Simulator und
+erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Schnellere CI, erledigt (PR #68)
 
 **26.12.2026** · Frage des Nutzers, ob Tests und CI schneller gehen, und sein „Ja“ zum Vorschlag: Die Python-Tests laufen in der CI auf drei Rechnern statt auf
 einem, mit je drei Prozessen (`.github/workflows/qa.yml`, `tests/teilen.py`). Es entfällt kein Test, der Pflicht-Check heißt weiter „QA“. homebase folgt in

@@ -38,6 +38,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     Tage mit „Stand unbekannt“ („Jetzt nachsehen“) und ein Guthaben, das für die Auswahl nicht reicht. Ohne gültigen Stand ist die Zeile ausgeblendet.
     Am Handy (bis 759 px) ist der Kopf eine flache Zeile: „Essen“, „Stand 06:56“ (bei einem Abruf von einem anderen Tag mit Datum, während des Abrufs „Wird gelesen …“) und der
     Abrufknopf. Antippen zeigt den ganzen Abrufstand darunter; Fehler, Ablehnung, Abbruch und ein nur teilweise gelesener Zeitraum stehen dort immer ausgeschrieben.
+    Während des Lesens steht unter dem Kopf „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen und in anderen Fenstern.
   - **Eine Ansicht für Woche und Zeitraum** (ein Rahmen, von oben nach unten):
     1. *Blättern und Kinder:* Pfeile (Tooltip „Eine Woche zurück/weiter“, bei mehreren Wochen „4 Wochen zurück/weiter“) springen um die Länge des
        Zeitraums; die Mitte nennt „Diese Woche · KW 50 · 07.12. bis 11.12.“ bzw. „KW 49–52“ mit Datum; „Heute“ springt zur heutigen Woche und
