@@ -2529,6 +2529,33 @@ class Oberflaeche(unittest.TestCase):
         stand()
         expect(seite.locator("#abrufen")).to_be_focused()
 
+    def test_tastaturfokus_am_ende_eines_abrufs_nur_auf_sichtbarem(self):
+        # Review PR #72: Der Fokus stand auf der weggescrollten Leiste und ging mit dem Ende des Abrufs auf den ebenso unsichtbaren Abrufknopf.
+        self.kinder_anlegen()
+        self.dienst.abruf_pause = 0
+        seite = self.seite("handy")
+        for weggescrollt in (True, False):
+            with self.subTest(weggescrollt=weggescrollt):
+                weiter, erreicht = self.abruf_haengt(bei=1)
+                self.assertEqual(self.dienst.abruf_starten("2026-12-07")[0], 202)
+                self.assertTrue(erreicht.wait(15))
+                seite.evaluate("statusLaden()")
+                expect(seite.locator("#abruf-laeuft")).to_be_visible()
+                seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+                self.kreis_frei(seite)
+                seite.locator("#laufkreis").focus()
+                seite.evaluate("scrollTo(0, 0)")
+                expect(seite.locator("#abruf-laeuft")).to_be_focused()
+                if weggescrollt:
+                    seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+                    self.kreis_frei(seite)
+                stelle = seite.evaluate("scrollY")
+                weiter.set()
+                expect(seite.locator("#abruf-laeuft")).to_be_hidden(timeout=15000)
+                expect(seite.locator('nav [aria-current="page"]' if weggescrollt else "#abrufen")).to_be_focused()
+                self.assertGreaterEqual(seite.evaluate("scrollY"), stelle / 2)
+                browserlauf_abwarten(self.dienst)
+
     def test_status_folgt_dem_abruf_auch_ausserhalb_von_essen_nach_jeder_woche(self):
         self.kinder_anlegen()
         weiter, erreicht = self.abruf_haengt(bei=(2, 5))
