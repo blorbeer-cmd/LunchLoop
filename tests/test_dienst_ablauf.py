@@ -15,6 +15,7 @@ from lunchloop import dienst as dienst_modul
 from lunchloop.bestellkern import ablauf, abruf, buchungen, seitencheck, warteschlange
 
 from .test_dienst import JETZT, DienstBasis
+from .kern import test_buchen as kern_buchen
 from .kern.test_buchen import MONTAG, DIENSTAG
 
 WOCHE3 = date(2026, 12, 14)  # beim Abruf der Tests nicht gelesen: „Stand unbekannt“
@@ -970,6 +971,33 @@ class Einreihen(DienstBasis):
         self.assertEqual(self.bestellen(("anna", MONTAG), ("anna", WOCHE3), ("ben", WOCHE3))[0], HTTPStatus.CREATED)
         self.assertEqual({k["id"]: k["guthaben_cent"] for k in self.dienst.uebersicht(MONTAG)["kinder"]}, {"anna": 1590, "ben": 1970})
 
+    def test_bestaetigte_tage_erscheinen_schon_waehrend_der_bestellung(self):
+        # Wunsch des Nutzers vom 27.12.2026: nicht erst am Ende der ganzen Bestellung. Guthaben und vorgemerkte Kosten ergeben dabei immer dasselbe.
+        self.weiter.set()
+        stand = {"anna": 2350, "ben": 2350}
+        echte_auswertung = kern_buchen.auswertung
+
+        def auswertung(montag, bestellt, preise, kind, *weitere):
+            woche = echte_auswertung(montag, bestellt, preise, kind, *weitere)
+            woche["guthaben_cent"] = stand[kind] - 380 * sum(k == kind for k, _ in bestellt)
+            return woche
+        staende = []
+
+        def fertig(kind, montag):
+            kinder = self.dienst.uebersicht(MONTAG, 3)["kinder"]
+            staende.append(({(k["id"], t["datum"]): t.get("auftrag") or t["status"] for k in kinder for t in k["tage"]
+                             if (k["id"], date.fromisoformat(t["datum"])) in paare},
+                            {k["id"]: k["guthaben_cent"] - k["vorgemerkt_cent"] for k in kinder}, self.dienst.bestellungen()["laufend"][0]["abgeschlossen"]))
+            self.assertTrue(self.dienst.kind_bestellt_gerade("anna"))  # Konto und Menü bleiben bis zum Ende gesperrt
+        paare = [("anna", MONTAG), ("anna", WOCHE3), ("ben", MONTAG)]
+        with patch.object(kern_buchen, "auswertung", auswertung):
+            abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), JETZT, None, [MONTAG, WOCHE3])
+            self.anbieter.nach_woche = fertig
+            self.assertEqual(self.bestellen(*paare)[0], HTTPStatus.CREATED)
+        self.assertEqual([list(s[0].values()) for s in staende], [["bestellt", "bestellen", "bestellen"], ["bestellt", "bestellt", "bestellen"], ["bestellt"] * 3])
+        self.assertEqual([s[1] for s in staende], [{"anna": 2350 - 760, "ben": 2350 - 380}] * 3)
+        self.assertEqual([s[2] for s in staende], [1, 2, 3])
+
     def test_hoechstens_drei_warten_auch_auf_die_automatik(self):
         # Review PR #65, Runde 1: Ohne laufende Bestellung von Hand warteten vier.
         with self.dienst.auftrag_laufend("auto-2026-12-07", [("ben", DIENSTAG)]):
@@ -1030,9 +1058,10 @@ class Beides(DienstBasis):
         self.dienst.abschluss_merken("auftrag-beides-1", status, antwort)  # wie der Server
         kopf = {"id": "auftrag-beides-1", "aktion": "beides", "automatik": False, "abbruch": False, "gesamt": 2,
                 "wartet": False, "kinder": ["anna", "ben"], "von": MONTAG.isoformat(), "bis": DIENSTAG.isoformat()}
-        self.assertEqual([s[0] for s in staende], [[{**kopf, "bearbeitet": 1}], [{**kopf, "bearbeitet": 2}]])
-        for _, tage in staende:  # beide Teile von Anfang an; nie „bestellt“, bevor MensaMax es bestätigt
-            self.assertEqual(tage, {("anna", MONTAG.isoformat()): ("unbekannt", "abbestellen"), ("ben", DIENSTAG.isoformat()): ("unbekannt", "bestellen")})
+        self.assertEqual([s[0] for s in staende], [[{**kopf, "bearbeitet": 1, "abgeschlossen": 0}], [{**kopf, "bearbeitet": 2, "abgeschlossen": 1}]])
+        # Beide Teile von Anfang an, nie „bestellt“, bevor MensaMax es bestätigt; die bestätigte Abbestellung ist danach nicht mehr in Arbeit (Kern 1.20.0).
+        ben = {("ben", DIENSTAG.isoformat()): ("unbekannt", "bestellen")}
+        self.assertEqual([tage for _, tage in staende], [{("anna", MONTAG.isoformat()): ("unbekannt", "abbestellen"), **ben}, ben])
         self.assertEqual(self.dienst.laufende_tage(), {})
         ende = self.dienst.bestellungen()
         self.assertEqual(ende["laufend"], [])
