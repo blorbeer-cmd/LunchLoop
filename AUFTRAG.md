@@ -1,4 +1,9 @@
-# Aktueller Auftrag: Stand von Abruf und Bestellung überall sichtbar
+# Aktueller Auftrag: Fortschrittskreis beim Scrollen ohne Lücke
+
+**27.12.2026** · Fund aus dem Review des Nutzers zu homebase PR #104: Beim Scrollen in Essen fehlte der Kreis kurz, obwohl „Abbrechen“ schon aus dem Bild war. Kleiner
+eigener PR (Kern 1.21.1), homebase übernimmt ihn in PR #104. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Stand von Abruf und Bestellung überall sichtbar, erledigt (PR #71)
 
 **27.12.2026** · Wunsch des Nutzers: Die Statusanzeige beim Abrufen, Bestellen und Abbestellen soll komprimiert überall sichtbar sein, auch beim Scrollen in
 Essen. Nach zwei

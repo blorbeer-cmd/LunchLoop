@@ -2374,6 +2374,18 @@ class Oberflaeche(unittest.TestCase):
                 self.kreis_frei(seite, "#abrufen")  # der Abrufknopf steht daneben
                 self.kein_seitwaerts_scrollen(seite)
                 expect(schwebend).to_be_hidden()  # nie doppelt
+                # Auf keiner Stelle dazwischen fehlt beides: „Abbrechen“ der Leiste und der Kreis (Review homebase PR #104).
+                luecken = seite.evaluate("""async () => {
+                    const zuSehen = (k) => { if (!k?.getClientRects().length) return false; const r = k.getBoundingClientRect(), y = (r.top + r.bottom) / 2;
+                      return y > 0 && y < innerHeight && k.contains(document.elementFromPoint(r.left + r.width / 2, y)); };
+                    const bild = () => new Promise(requestAnimationFrame), fehlt = [];
+                    const ende = document.querySelector("#abruf-laeuft").getBoundingClientRect().bottom + 20;
+                    for (let y = 0; y <= ende; y += 5) {
+                      scrollTo(0, y); await bild(); await bild(); await bild();
+                      if (!["#abruf-abbrechen", "#laufkreis-oben", "#laufkreis"].some((w) => zuSehen(document.querySelector(w)))) fehlt.push(y);
+                    }
+                    return fehlt; }""")
+                self.assertEqual(luecken, [])
                 hoehe = seite.evaluate("document.documentElement.scrollHeight")
                 seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
                 self.kreis_frei(seite)
