@@ -2599,6 +2599,45 @@ class Oberflaeche(unittest.TestCase):
     def test_abrufende_in_essen_trotz_haengender_uebersicht(self):
         self.abrufende_trotz_haengendem_abgleich("woche", "**/api/uebersicht*")
 
+    def test_gelesene_wochen_erscheinen_auch_bei_langsamer_uebersicht_waehrend_des_abrufs(self):
+        # Review PR #72: Jede Nachfrage meldet eine neue Woche, und die Übersicht antwortet erst zwei Nachfragen später.
+        self.kinder_anlegen()
+        naechste, echt = threading.Semaphore(0), self.anbieter.lesen
+        self.addCleanup(naechste.release, 100)
+
+        def lesen(konten, geheim_, wochen, *angaben, fortschritt=None, abbruch=None, **zusatz):
+            ergebnis = {k.kind: {"wochen": {}} for k in konten}
+            for kind_nr, konto in enumerate(konten, 1):
+                for woche_nr, w in enumerate(wochen, 1):
+                    fortschritt(kind_nr, len(konten), woche_nr, len(wochen))
+                    naechste.acquire(timeout=25)
+                    ergebnis[konto.kind]["wochen"].update(echt([konto], geheim_, [w], **zusatz)[konto.kind]["wochen"])
+            return ergebnis
+        patcher = patch.object(mensamax, "lesen", lesen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        seite = self.seite("pc")
+        name = seite.locator('[data-quadrat^="anna|"][title*="unbekannt"]').first.get_attribute("data-quadrat")
+        quadrat = seite.locator(f'[data-quadrat="{name}"]')
+        vorher = quadrat.get_attribute("title")
+        nachfragen, wartend = [], []
+
+        def nachfrage(route):
+            if route.request.method == "GET":
+                nachfragen.append(1)
+                naechste.release()
+                while wartend and wartend[0][0] <= len(nachfragen) - 2:
+                    wartend.pop(0)[1].continue_()
+            route.continue_()
+        seite.route("**/api/abruf", nachfrage)
+        seite.route("**/api/uebersicht*", lambda route: wartend.append((len(nachfragen), route)))
+        seite.locator("#abrufen-alle").click()
+        expect(quadrat).not_to_have_attribute("title", vorher, timeout=20000)
+        self.assertEqual(self.dienst.abruf_status()[1]["zustand"], "laeuft")
+        seite.unroute("**/api/uebersicht*")
+        naechste.release(100)
+        expect(seite.locator("#laufkreis")).to_be_hidden(timeout=15000)
+
     def test_kreis_stellt_angehaltenes_vor_laufendes_und_wartendes(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
