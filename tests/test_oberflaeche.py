@@ -2638,6 +2638,66 @@ class Oberflaeche(unittest.TestCase):
         naechste.release(100)
         expect(seite.locator("#laufkreis")).to_be_hidden(timeout=15000)
 
+    def test_ende_der_bestellung_wird_nicht_von_einem_vorgemerkten_zwischenstand_verdraengt(self):
+        # Review PR #72: Der vorgemerkte Zwischenstand startete nach dem Ende noch eine Abfrage und entwertete damit die Abschlussantwort.
+        self.kinder_anlegen()
+        laufend = []
+
+        def stand(abgeschlossen):
+            laufend[:] = [] if abgeschlossen is None else [{"id": "a", "aktion": "bestellen", "automatik": False, "abbruch": False, "kinder": ["anna"], "von": "2026-12-07",
+                                                            "bis": "2026-12-09", "bearbeitet": abgeschlossen, "abgeschlossen": abgeschlossen, "gesamt": 3}]
+        patcher = patch.object(self.dienst, "bestellungen", lambda: {"laufend": [dict(b) for b in laufend], "fertig": []})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        stand(0)
+        seite = self.seite("pc")
+        kreis = seite.locator("#laufkreis-oben")
+        expect(kreis).to_have_text("0/3")
+        name = seite.locator('[data-quadrat^="anna|"][title*="unbekannt"]').first.get_attribute("data-quadrat")
+        quadrat = seite.locator(f'[data-quadrat="{name}"]')
+        gehalten = []
+
+        def warten_auf(zahl, runden=500):
+            while len(gehalten) < zahl and runden:
+                seite.wait_for_timeout(20)
+                runden -= 1
+            return len(gehalten)
+        seite.route("**/api/uebersicht*", lambda route: gehalten.append(route))
+        stand(1)
+        self.assertEqual(warten_auf(1), 1)
+        stand(2)
+        expect(kreis).to_have_text("2/3")
+        stand(None)
+        expect(kreis).to_have_count(0)
+        self.assertEqual(warten_auf(2), 2)  # der Abschluss wartet nicht auf die erste Antwort
+        daten = gehalten[1].fetch().json()
+        next(t for t in next(k for k in daten["kinder"] if k["id"] == "anna")["tage"] if t["datum"] == name.split("|")[1])["status"] = "bestellt"
+        gehalten[0].continue_()
+        warten_auf(3, 40)  # so lange hätte der vorgemerkte Zwischenstand Zeit für seine Abfrage
+        gehalten[1].fulfill(json=daten)
+        expect(quadrat).to_have_attribute("title", re.compile("Bestellt"))
+
+    def test_kreis_klappt_die_karte_auch_neben_der_leiste_auf_und_zu(self):
+        # Review homebase PR #104: War die ausführliche Leiste im Bild, bekam sie nur den Fokus.
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=1)
+        self.assertEqual(self.dienst.abruf_starten("2026-12-07")[0], 202)
+        self.assertTrue(erreicht.wait(15))
+        for groesse in ("pc", "handy"):
+            with self.subTest(groesse=groesse):
+                seite = self.seite(groesse)
+                kreis, karte = seite.locator("#laufkreis-oben"), seite.locator("#laufkarte")
+                expect(seite.locator("#abruf-laeuft")).to_be_visible()
+                kreis.click()
+                expect(karte.get_by_role("button", name="Abbrechen")).to_be_visible()
+                expect(kreis).to_have_attribute("aria-expanded", "true")
+                self.kein_seitwaerts_scrollen(seite)
+                kreis.click()
+                expect(karte).to_have_count(0)
+                expect(kreis).to_have_attribute("aria-expanded", "false")
+        weiter.set()
+        browserlauf_abwarten(self.dienst)
+
     def test_kreis_stellt_angehaltenes_vor_laufendes_und_wartendes(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
