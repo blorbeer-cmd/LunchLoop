@@ -313,6 +313,9 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
             wochen = sorted({m for w in gelesen.values() for m in w})
             abruf_modul.mensamax_speichern(speicher, [konten[k] for k in gelesen], {kind: {"wochen": w} for kind, w in gelesen.items()},
                                            wochen, jetzt_fn(), kennzeichen, abgebrochen=True)
+            # Kennzeichnet die Einträge davor als Bestellung statt als Abruf (homebase: letzter_mensamax_abruf), auch wenn alle Tage schon
+            # während des Laufs geschlossen wurden und unten keiner mehr folgt.
+            speicher.protokollieren("mensamax-buchen", "Auftrag", fehler_text is None, "gelesener Stand gespeichert", jetzt_fn())
         for b in zeilen:
             neu = zustand_von(b)
             if neu is not None:

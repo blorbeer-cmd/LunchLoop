@@ -424,6 +424,7 @@ class Zwischenstand(BuchenBasis):
                 self.assertEqual([[z for z in s[0].values()].count("bestaetigt") for s in staende], [1, 2, 3])
                 self.assertEqual([s[1:] for s in staende], [(ziel, 1, 1), (ziel, 2, 2), (ziel, 3, 3)])
                 self.assertEqual(len(ergebnis["gebucht"]), 3)
+                self.assertEqual(self.speicher.protokoll(1)[0]["quelle"], "mensamax-buchen")  # sonst hielte homebase die Bestellung für einen Abruf
                 zeilen = [p for p in self.speicher.protokoll(200) if p["quelle"] == "mensamax-buchen" and p["ziel"].endswith(" " + aktion)]
                 self.assertEqual(len(zeilen), 3)  # je Tag eine Zeile, auch wenn am Ende noch einmal gespeichert wird
         self.assertEqual(len(self.anbieter.gesendet), 6)
