@@ -2510,6 +2510,23 @@ class Oberflaeche(unittest.TestCase):
         seite.locator("#laufkreis-oben").focus()
         stand()
         expect(seite.locator("#abrufen")).to_be_focused()
+        # Review PR #72: Der obere Kreis ist inzwischen weggescrollt, die Seite springt nicht zu ihm zurück.
+        stand("a")
+        seite.locator("#laufkreis-oben").focus()
+        seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+        self.kreis_frei(seite)
+        stelle = seite.evaluate("scrollY")
+        self.assertGreater(stelle, 300)
+        stand()
+        expect(navigation).to_be_focused()
+        self.assertGreater(seite.evaluate("scrollY"), stelle / 2)  # nur die Leiste oben fällt weg
+        # Und zurück nach oben: Der Fokus geht vom schwebenden Kreis auf die Leiste und mit ihrem Ende auf den Abrufknopf.
+        stand("a")
+        schwebend.focus()
+        seite.evaluate("scrollTo(0, 0)")
+        expect(seite.locator("#bestellung-laeuft")).to_be_focused()
+        stand()
+        expect(seite.locator("#abrufen")).to_be_focused()
 
     def test_status_folgt_dem_abruf_auch_ausserhalb_von_essen_nach_jeder_woche(self):
         self.kinder_anlegen()
@@ -2520,8 +2537,11 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#abruf-laeuft")).to_contain_text("Kind 1 von 2, Woche 2 von 12")
         seite.evaluate("location.hash = '#/automatik'")
         expect(seite.locator("#laufkreis")).to_have_text("1/24")
-        with seite.expect_response(lambda r: r.url.endswith("/api/status") and r.json()["abruf"]["fortschritt"]["woche_nr"] == 5, timeout=15000):
+        with seite.expect_response(lambda r: r.url.endswith("/api/status") and r.ok and r.json()["abruf"]["fortschritt"]["woche_nr"] == 5, timeout=15000):
+            gescheitert = []  # Review PR #72: Ein einzelner Fehler lässt den Stand nicht bis zur nächsten Woche veraltet stehen
+            seite.route("**/api/status", lambda route: (gescheitert.append(1), route.abort()) if not gescheitert else route.continue_())
             weiter.set()
+        self.assertEqual(gescheitert, [1])
 
     def test_kreis_stellt_angehaltenes_vor_laufendes_und_wartendes(self):
         self.kinder_anlegen()
