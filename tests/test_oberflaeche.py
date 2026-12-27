@@ -2571,6 +2571,34 @@ class Oberflaeche(unittest.TestCase):
             weiter.set()
         self.assertEqual(gescheitert, [1])
 
+    def abrufende_trotz_haengendem_abgleich(self, bereich, adresse):
+        """Review PR #72: Der Abgleich nach einer gelesenen Woche antwortet nicht, der Dienst ist längst fertig."""
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=(1, 3))
+        seite = self.seite("pc")
+        seite.locator("#abrufen-alle").click()
+        self.assertTrue(erreicht.wait(15))
+        expect(seite.locator("#abruf-laeuft")).to_contain_text("Woche 1 von 12")
+        seite.evaluate("(ort) => { location.hash = '#/' + ort; }", bereich)
+        gehalten = []
+        with seite.expect_request(adresse, timeout=15000):
+            seite.route(adresse, lambda route: gehalten.append(route))
+            weiter.set()
+        stand = seite.locator("#abruf-laeuft [data-lauf-zahl]" if bereich == "woche" else "#laufkreis")
+        expect(stand).to_have_text("Kind 1 von 2, Woche 3 von 12" if bereich == "woche" else "2/24")
+        weiter.set()
+        expect(seite.locator("#laufkreis")).to_be_hidden(timeout=10000)
+        expect(seite.locator("#abruf-laeuft")).to_be_hidden()
+        self.assertTrue(gehalten)
+        if bereich == "woche":
+            expect(seite.locator("#abrufen")).to_be_enabled()
+
+    def test_abrufende_ausserhalb_von_essen_trotz_haengender_statusantwort(self):
+        self.abrufende_trotz_haengendem_abgleich("automatik", "**/api/status")
+
+    def test_abrufende_in_essen_trotz_haengender_uebersicht(self):
+        self.abrufende_trotz_haengendem_abgleich("woche", "**/api/uebersicht*")
+
     def test_kreis_stellt_angehaltenes_vor_laufendes_und_wartendes(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
