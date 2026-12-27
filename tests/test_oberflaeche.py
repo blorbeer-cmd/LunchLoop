@@ -4455,8 +4455,9 @@ class Oberflaeche(unittest.TestCase):
         self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", JETZT)
         gehalten = []
         with seite.expect_response(lambda r: r.url.endswith("/api/bestellen")) as antwort:
-            seite.locator("#bestaetigen").click()
+            # Vor dem Klick sperren: Die Ablehnung kommt sofort, danach wäre der Abruf manchmal schon durch.
             seite.route("**/api/status*", lambda route: gehalten.append(route))  # die Abrufe nach der Antwort hängen
+            seite.locator("#bestaetigen").click()
         self.assertEqual(antwort.value.status, 409)
         seite.wait_for_function("() => zustand.leseAuftraege.size === 0")
         self.assertEqual(len(self.dienst.abschluesse()), 1)
