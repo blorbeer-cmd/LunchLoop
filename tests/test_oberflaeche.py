@@ -2529,6 +2529,35 @@ class Oberflaeche(unittest.TestCase):
         stand()
         expect(seite.locator("#abrufen")).to_be_focused()
 
+    def test_tastaturfokus_escape_springt_nicht_zum_weggescrollten_kreis(self):
+        # Review homebase PR #104: Der obere Kreis war schon weg, „Abbrechen“ der Leiste noch im Bild. Escape sprang zum Seitenanfang.
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=1)
+        self.assertEqual(self.dienst.abruf_starten("2026-12-07")[0], 202)
+        self.assertTrue(erreicht.wait(15))
+        seite = self.seite("handy")
+        leiste, karte = seite.locator("#abruf-laeuft"), seite.locator("#laufkarte")
+        kreis, abbrechen = seite.locator("#laufkreis-oben"), leiste.get_by_role("button", name="Abbrechen")
+        expect(leiste).to_be_visible()
+        # Wie weit die Mitte eines Knopfs von der haftenden Kopfzeile entfernt ist; ein Stück weiter liegt sie darunter.
+        abstand = "(k) => { const r = k.getBoundingClientRect(); return (r.top + r.bottom) / 2 - document.querySelector('header').getBoundingClientRect().bottom + 5; }"
+        for verdeckt, ziel in ((None, kreis), (kreis, leiste), (abbrechen, seite.locator("#laufkreis"))):
+            with self.subTest(ziel=str(ziel)):
+                seite.evaluate("scrollTo(0, 0)")
+                kreis.click()
+                expect(karte).to_be_focused()
+                if verdeckt:
+                    seite.evaluate("(y) => scrollTo(0, y)", verdeckt.evaluate(abstand))
+                    seite.evaluate("() => new Promise((fertig) => requestAnimationFrame(() => requestAnimationFrame(fertig)))")
+                stelle = seite.evaluate("scrollY")
+                self.assertEqual(stelle > 0, bool(verdeckt))
+                seite.keyboard.press("Escape")
+                expect(karte).to_have_count(0)
+                expect(ziel).to_be_focused()
+                self.assertEqual(seite.evaluate("scrollY"), stelle)
+        weiter.set()
+        browserlauf_abwarten(self.dienst)
+
     def test_tastaturfokus_am_ende_eines_abrufs_nur_auf_sichtbarem(self):
         # Review PR #72: Der Fokus stand auf der weggescrollten Leiste und ging mit dem Ende des Abrufs auf den ebenso unsichtbaren Abrufknopf.
         self.kinder_anlegen()
