@@ -40,9 +40,10 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     Abrufknopf. Antippen zeigt den ganzen Abrufstand darunter; Fehler, Ablehnung, Abbruch und ein nur teilweise gelesener Zeitraum stehen dort immer ausgeschrieben.
     Während eines Abrufs aus der App steht unter dem Kopf „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen und in anderen Fenstern.
     Jede Woche erscheint, sobald sie gelesen ist; die übrigen behalten so lange ihren bisherigen Stand.
-  - **Laufzeile (in allen Bereichen):** Solange gelesen, bestellt oder abbestellt wird, steht oben eine schmale Zeile mit Fortschritt und Balken („Abruf läuft · Kind 1 von 2, Woche 3 von 12“,
-    „Bestellung läuft · 3 von 10“), am Handy unter der Kopfzeile. In Essen erscheint sie erst, wenn die ausführliche Leiste aus dem Bild gescrollt ist, und verschiebt dort nichts. Antippen führt zur
-    ausführlichen Leiste mit „Abbrechen“. Laufen mehrere Vorgänge, nennt sie den wichtigsten und „+ 1 weiterer“; eine angehaltene Bestellung steht in Orange zuerst.
+  - **Fortschrittskreis (in allen Bereichen):** Solange gelesen, bestellt oder abbestellt wird, steht anstelle des Abrufknopfs ein Kreis mit dem Fortschritt („3/10“, ab 100 in Prozent). Ist der Knopf nicht
+    im Bild oder gibt es im Bereich keinen, schwebt der Kreis unten rechts über Aktionsleiste und Navigation. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder
+    Escape schließt sie. Laufen mehrere Vorgänge, zeigt er den wichtigsten. Eine angehaltene Bestellung geht vor: Der Kreis wird orange mit „!“ und lässt den Abrufknopf frei. „?“ heißt keine Verbindung,
+    „…“ startet, wartet oder endet gerade. Den ganzen Text hat der Vorleser.
   - **Eine Ansicht für Woche und Zeitraum** (ein Rahmen, von oben nach unten):
     1. *Blättern und Kinder:* Pfeile (Tooltip „Eine Woche zurück/weiter“, bei mehreren Wochen „4 Wochen zurück/weiter“) springen um die Länge des
        Zeitraums; die Mitte nennt „Diese Woche · KW 50 · 07.12. bis 11.12.“ bzw. „KW 49–52“ mit Datum; „Heute“ springt zur heutigen Woche und
