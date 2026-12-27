@@ -399,11 +399,9 @@ class Zwischenstand(BuchenBasis):
     def test_kontowechsel_waehrend_des_abrufs_speichert_nichts_mehr(self):
         def wechseln(kind, woche):
             if (kind, woche) == ("anna", MONTAG):
-                kennzeichen.update(anna="neu")
-        kennzeichen = dict(self.speicher.mensamax_kennzeichen())
+                kind_speichern(self.speicher, "anna", "Anna", MensaMaxKonto("anna", "Testprojekt", "Kita-Sonnenschein", "anna-neu"))
         self.anbieter.nach_woche = wechseln
-        with patch.object(self.speicher, "mensamax_kennzeichen", lambda: dict(kennzeichen)):
-            meldungen = self.abrufen([MONTAG, self.ZWEITE])
+        meldungen = self.abrufen([MONTAG, self.ZWEITE])
         self.assertIsNone(self.stand("anna", self.ZWEITE))
         self.assertEqual(self.stand("ben", self.ZWEITE), regeln.NICHT_BESTELLT)
         self.assertEqual(sum("Zuordnung" in m for m in meldungen), 2)
