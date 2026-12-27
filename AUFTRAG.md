@@ -2,7 +2,7 @@
 
 **27.12.2026** · Wunsch des Nutzers: Die Statusanzeige beim Abrufen, Bestellen und Abbestellen soll komprimiert überall sichtbar sein, auch beim Scrollen in
 Essen. Nach zwei
-Entwürfen hat er den Kreis statt einer Zeile gewählt: Er ersetzt den Abrufknopf, schwebt sonst unten rechts und klappt beim Antippen die ausführliche Leiste mit „Abbrechen“
+Entwürfen hat er den Kreis statt einer Zeile gewählt: Er steht neben dem Abrufknopf (Nachtrag des Nutzers), schwebt sonst unten rechts und klappt beim Antippen die ausführliche Leiste mit „Abbrechen“
 auf (Kern 1.21.0). homebase übernimmt den Kern danach. Nur Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Früherer Auftrag: Tage schon während des Vorgangs aktualisieren, erledigt (PR #70)

@@ -2371,7 +2371,8 @@ class Oberflaeche(unittest.TestCase):
                 self.kreis_frei(seite, "#laufkreis-oben")
                 expect(oben).to_have_text("13/24")
                 expect(oben).to_have_accessible_name("Abruf läuft, Kind 2 von 2, Woche 2 von 12")
-                expect(seite.locator("#abrufen")).to_be_hidden()
+                self.kreis_frei(seite, "#abrufen")  # der Abrufknopf steht daneben
+                self.kein_seitwaerts_scrollen(seite)
                 expect(schwebend).to_be_hidden()  # nie doppelt
                 hoehe = seite.evaluate("document.documentElement.scrollHeight")
                 seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
@@ -2411,7 +2412,7 @@ class Oberflaeche(unittest.TestCase):
             expect(seite.locator("#laufkreis")).to_be_hidden(timeout=15000)
             expect(seite.locator("#laufkarte")).to_have_count(0)
         seiten[1].evaluate("location.hash = '#/woche'")
-        expect(seiten[1].locator("#abrufen")).to_be_visible()  # der Abrufknopf ist zurück
+        expect(seiten[1].locator("#abrufen")).to_be_enabled()
         expect(seiten[1].locator(".laufkreis:visible")).to_have_count(0)
 
     def test_kreis_nennt_bestellung_und_abbruch_ausserhalb_von_essen(self):
@@ -2443,15 +2444,15 @@ class Oberflaeche(unittest.TestCase):
         ergebnis = seite.evaluate("""() => {
             const b = (id, mehr) => ({id, aktion: "bestellen", kinder: [], von: null, bis: null, bearbeitet: 0, abgeschlossen: 0, gesamt: 3, ...mehr});
             const stand = (laufend, abruf) => { laufkreisStand(laufend, abruf); const k = document.querySelector("#laufkreis");
-              return [k.textContent, k.getAttribute("aria-label"), document.querySelector("#abrufen").getClientRects().length > 0]; };
+              return [k.textContent, k.getAttribute("aria-label"), document.querySelector("#laufkreis-oben").nextElementSibling.id]; };
             const abruf = {nr: 1, zustand: "laeuft", fortschritt: null};
             return [stand([b("a", {wartet: true})], abruf), stand([b("a", {bearbeitet: 1}), b("b", {wartet: true})], abruf), stand([b("a", {wartet: true, angehalten: "Grund"}), b("b", {wartet: true})], null),
               stand([b("a", {aktion: "beides", bearbeitet: 3})], null), stand([b("a", {gesamt: 160, bearbeitet: 40})], null)];
         }""")
-        # Zuletzt: Ist der Abrufknopf da? Eine angehaltene Bestellung darf ihn nicht versperren.
-        self.assertEqual(ergebnis, [["…", "Abruf läuft, Wird gestartet …, 1 weiterer Vorgang", False], ["1/3", "Bestellung läuft, 1 von 3, 2 weitere Vorgänge", False],
-                                    ["!", "Bestellung angehalten, Bitte prüfen, 1 weiterer Vorgang", True], ["3/3", "Ab- und Bestellung läuft, Wird geprüft …", False],
-                                    ["25 %", "Bestellung läuft, 40 von 160", False]])
+        # Zuletzt: Der Kreis steht immer neben dem Abrufknopf, auch bei einer angehaltenen Bestellung.
+        self.assertEqual(ergebnis, [["…", "Abruf läuft, Wird gestartet …, 1 weiterer Vorgang", "abrufen"], ["1/3", "Bestellung läuft, 1 von 3, 2 weitere Vorgänge", "abrufen"],
+                                    ["!", "Bestellung angehalten, Bitte prüfen, 1 weiterer Vorgang", "abrufen"], ["3/3", "Ab- und Bestellung läuft, Wird geprüft …", "abrufen"],
+                                    ["25 %", "Bestellung läuft, 40 von 160", "abrufen"]])
 
     def test_ende_des_abrufs_aus_der_statusabfrage_behaelt_den_fokus(self):
         self.kinder_anlegen()

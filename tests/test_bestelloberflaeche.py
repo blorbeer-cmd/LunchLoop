@@ -61,7 +61,7 @@ class Ordnergrenzen(unittest.TestCase):
         for auswahl in re.findall(r"([^{}]+)\{", aussen):
             for teil in re.split(r",(?![^(]*\))", auswahl):
                 with self.subTest(auswahl=teil.strip()):
-                    self.assertRegex(teil.strip(), r"^(#laufkreis\b|#laufkarte\b|\.laufkreis\b|\.vom-laufkreis-ersetzt$|\.mit-laufkreis body$)")
+                    self.assertRegex(teil.strip(), r"^(#laufkreis\b|#laufkarte\b|\.laufkreis\b|\.mit-laufkreis body$)")
         self.assertNotIn(":root", text)
         # Einzige eigene Farben: die wählbaren der Kinder (Kern 1.7.0). Gespeichert wird ihr Name, deshalb sehen sie in beiden Apps gleich aus.
         text, farben = re.subn(r"\.farbe-\w+ \{ --kind: #[0-9a-f]{6}; \}|(?<=\{ background: var\(--kind\); )color: #fff;", "", text)
