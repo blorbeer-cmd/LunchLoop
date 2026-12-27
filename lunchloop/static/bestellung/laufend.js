@@ -5,7 +5,7 @@ import {ansichtAbgleichen} from "./ansicht.js";
 import {abbruchHinweis, beidesLesen, stoppHinweis} from "./auftrag.js";
 import {ergebnisAnzeigen, ergebnisZeigen, hinweisEntfernen} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
-import {$, datumKnapp, datumKurz, el} from "./grund.js";
+import {$, datumKnapp, datumKurz, einzeln, el} from "./grund.js";
 import {laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {app, zustand} from "./zustand.js";
 
@@ -60,7 +60,8 @@ function fuellen(leiste) {
     const abbruch = b.abbruch || b.abbruchLaeuft, fehler = z.querySelector(".lauf-fehler"), text = (!abbruch && b.fehler) || "";
     if (fehler.textContent !== text) fehler.textContent = text;  // nur bei einer Änderung: Vorleser sagen es einmal an
     fehler.hidden = !text;
-    if (knopf) { knopf.disabled = !!abbruch; knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen"; benennen(knopf, knopf.textContent); }
+    // nicht disabled: Sonst ginge der Tastaturfokus mit dem Drücken verloren
+    if (knopf) { knopf.setAttribute("aria-disabled", String(!!abbruch)); knopf.textContent = abbruch ? "Wird abgebrochen …" : "Abbrechen"; benennen(knopf, knopf.textContent); }
   }
   leiste.hidden = !laufend.length;
 }
@@ -113,6 +114,7 @@ async function fortsetzen(id, knopf) {
 /* Wie „Bestellung abbrechen“ im Fenster: Gesendetes bleibt, danach wird nichts mehr gesendet. */
 async function abbrechen(id) {
   const eintrag = () => zustand.bestellungen.laufend.find((b) => b.id === id);
+  if (!eintrag() || eintrag().abbruch || eintrag().abbruchLaeuft) return;
   const setzen = (werte) => { const b = eintrag(); if (b) Object.assign(b, werte); zeigen(); };
   setzen({abbruchLaeuft: true, fehler: null});
   const r = await app.api("POST", "bestellen/abbrechen", {anfrage_id: id});
@@ -152,9 +154,17 @@ async function nachsehen() {
   bestellungenUebernehmen(r.daten);
   if (!ansichtVeraltet) return;
   ansichtVeraltet = false;
-  const ok = await app.statusLaden();  // nennt auch Aufträge, die nichts gesendet haben (abschluesse)
-  if (app.sichtbar()) await ansichtAbgleichen(ok);
+  if (r.daten.laufend.length) return zwischenstand();
+  abschluesse += 1;  // das Ende wartet auf keinen früheren Abgleich
+  await tageAbgleichen();
 }
+let abschluesse = 0;
+async function tageAbgleichen() {
+  const nr = abschluesse, ok = await app.statusLaden();  // nennt auch Aufträge, die nichts gesendet haben (abschluesse im Status)
+  if (nr === abschluesse && app.sichtbar()) await ansichtAbgleichen(ok);  // sonst holt das Ende die Tage schon selbst: Eine weitere Abfrage verdrängte seine Antwort
+}
+/* Immer nur einmal zugleich: Sonst überholte bei langsamen Antworten jede bestätigte Woche den Abgleich der vorigen. */
+const zwischenstand = einzeln(async () => { if (zustand.bestellungen.laufend.length) await tageAbgleichen(); });
 
 /* Ein fertiger Auftrag, dessen Ergebnis noch keine Seite gezeigt hat: als Hinweis mit „Ansehen“. Wartet diese Seite selbst auf die Antwort, zeigt sie das
    Ergebnis dort. */

@@ -1,6 +1,6 @@
 /* Fortschrittskreis, solange MensaMax gelesen oder bestellt wird, in jedem Bereich der App. Er steht links neben dem Abrufknopf der Ansicht (#laufkreis-oben); ist
    der nicht im Bild oder gibt es keinen, schwebt er unten rechts (#laufkreis). Er nennt nur den Fortschritt, keine Namen. Antippen klappt die ausführliche
-   Leiste mit „Abbrechen“ auf (#laufkarte); steht sie in der Bestellansicht ohnehin im Bild, bekommt sie den Fokus. */
+   Leiste mit „Abbrechen“ auf (#laufkarte), auch wenn sie in der Bestellansicht schon im Bild ist. */
 import {abrufLeiste, fokusAufAbruf} from "./abruf.js";
 import {$, dargestellt, el} from "./grund.js";
 import {laufendLeiste} from "./laufend.js";
@@ -51,21 +51,37 @@ export function laufkreisZeigen() {
     document.body.append(schwebend);
   }
   if (!schwebend) return;
-  schwebend.hidden = !v || (oben && imBild(oben)) || LEISTEN.some((l) => imBild($(l)));
+  schwebend.hidden = !v || (oben && imBild(oben)) || LEISTEN.some((l) => leisteImBild($(l)));
   if (v) fuellen(schwebend, v, alle.length - 1);
   document.documentElement.classList.toggle("mit-laufkreis", !!v);
   platzieren();
   if (karte) v ? karteAusrichten() : karteSchliessen();
+  if (fokusHier && (document.activeElement === document.body || !dargestellt(document.activeElement))) fokusRetten(!!v);
 }
 
-/* Der Kreis links neben dem Abrufknopf, der dabei stehen bleibt. Danach geht der Fokus vom Kreis auf den Knopf. */
+/* Verschwindet von selbst, worauf der Fokus stand (Karte, ausführliche Leiste, Zeile darin oder Kreis), geht er auf etwas Sichtbares im selben Bereich: solange etwas läuft auf
+   Karte, Leiste oder Kreis, danach auf den Abrufknopf, sonst auf den Eintrag des Bereichs in der Navigation. Der liegt außerhalb des Inhalts, den die App neu zeichnet. */
+let fokusHier = false;  // zuletzt stand er dort
+const hier = (knoten) => !!knoten?.closest?.(["#laufkarte, .laufkreis", ...LEISTEN].join());
+export function fokusRetten(laeuft) {
+  fokusHier = false;
+  if (document.querySelector("dialog[open]")) return;
+  if (laeuft) {
+    const leiste = karte ? null : LEISTEN.map($).find(leisteImBild);
+    if (leiste) leiste.tabIndex = -1;
+    return (karte ?? leiste ?? sichtbarerKreis())?.focus({preventScroll: true});
+  }
+  const abruf = app.sichtbar() ? $("#abrufen") : app.abrufknopf();
+  if (imBild(abruf) && (app.sichtbar() || !abruf.disabled)) return abruf.id === "abrufen" ? fokusAufAbruf() : abruf.focus();
+  const bereich = [...document.querySelectorAll('nav [aria-current="page"]')].filter((k) => !k.closest("main"));
+  const ziel = [...bereich, ...document.querySelectorAll("main a[href], main button:not(:disabled)")].find(imBild);
+  (ziel ?? $("main"))?.focus({preventScroll: true});
+}
+
+/* Der Kreis links neben dem Abrufknopf, der dabei stehen bleibt. Wohin der Fokus danach geht, entscheidet fokusRetten. */
 function obenZeigen(v, weitere) {
   const ort = v ? app.sichtbar() ? $("#abrufen") : app.abrufknopf() : null, knopf = ort?.hidden ? null : ort, da = $("#laufkreis-oben");
-  if (da && (!knopf || da.nextElementSibling !== knopf)) {
-    const alt = da.nextElementSibling, fokus = document.activeElement === da;
-    da.remove();
-    if (fokus && alt) alt.id === "abrufen" ? fokusAufAbruf() : alt.focus();
-  }
+  if (da && (!knopf || da.nextElementSibling !== knopf)) da.remove();
   if (!knopf) return null;
   let kreis = $("#laufkreis-oben");
   if (!kreis) {
@@ -79,16 +95,22 @@ function obenZeigen(v, weitere) {
 }
 
 /* --- Was ist im Bild, und wo ist unten Platz? ------------------------------------------------------------------------ */
+/* Es zählt die Mitte: So lange lässt sich ein Knopf auch antippen. */
 function imBild(knoten) {
   if (!dargestellt(knoten)) return false;
-  const r = knoten.getBoundingClientRect();
-  if (r.bottom <= ABSTAND || r.top >= innerHeight - ABSTAND) return false;
+  const r = knoten.getBoundingClientRect(), mitte = (r.top + r.bottom) / 2;
+  if (mitte <= 0 || mitte >= innerHeight) return false;
   // Haftende Leisten der App können ihn verdecken; ein offenes Fenster oder die Karte darüber zählt nicht.
-  for (const e of document.elementsFromPoint(r.left + r.width / 2, Math.min(innerHeight - 1, Math.max(0, r.bottom - ABSTAND)))) {
+  for (const e of document.elementsFromPoint(r.left + r.width / 2, mitte)) {
     if (knoten.contains(e)) return true;
     if (["fixed", "sticky"].includes(getComputedStyle(e).position)) return !!e.closest("dialog, #laufkarte, .laufkreis");
   }
   return true;
+}
+/* Die ausführliche Leiste genügt nur, solange ihr erstes „Abbrechen“ zu sehen ist (die Automatik hat keins: ihr Text), nicht mit einem letzten Rand. */
+function leisteImBild(leiste) {
+  const erste = leiste?.querySelector(".lauf");
+  return !!erste && imBild(erste.querySelector(":scope > button") ?? erste.querySelector(".lauf-text"));
 }
 function platzieren() {
   const kreis = $("#laufkreis");
@@ -117,13 +139,19 @@ export function laufkreisEinrichten() {
   };
   window.addEventListener("resize", nachher);
   document.addEventListener("scroll", nachher, {passive: true, capture: true});
-  window.addEventListener("hashchange", () => { karteSchliessen(); nachher(); });
-  document.addEventListener("click", (e) => { if (karte && e.target.isConnected && !e.target.closest?.("#laufkarte, .laufkreis")) karteSchliessen(); });
+  document.addEventListener("focusin", (e) => { fokusHier = hier(e.target); });
+  window.addEventListener("hashchange", () => { karteSchliessen(); fokusHier = hier(document.activeElement); nachher(); });
+  document.addEventListener("click", (e) => {
+    if (!e.target.isConnected || e.target.closest?.("#laufkarte, .laufkreis")) return;
+    karteSchliessen();
+    fokusHier = hier(document.activeElement);
+  });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !karte || document.querySelector("dialog[open]")) return;
-    const kreis = sichtbarerKreis();
     karteSchliessen();
-    kreis?.focus();
+    laufkreisZeigen();  // ohne die Karte darüber kann der schwebende Kreis fällig sein
+    const kreis = sichtbarerKreis();
+    imBild(kreis) ? kreis.focus({preventScroll: true}) : fokusRetten(true);  // weggescrollt: auf die ausführliche Leiste, ohne zum Kreis zurückzuspringen
   });
 }
 
@@ -131,8 +159,6 @@ export function laufkreisEinrichten() {
 let karte = null;
 const sichtbarerKreis = () => { const oben = $("#laufkreis-oben"), unten = $("#laufkreis"); return unten && !unten.hidden ? unten : oben; };
 function antippen(kreis) {
-  const leiste = LEISTEN.map($).find(imBild);
-  if (leiste) { leiste.tabIndex = -1; leiste.focus(); return; }
   if (karte) return karteSchliessen();
   karte = el("div", {id: "laufkarte", role: "group", "aria-label": "Laufende Vorgänge bei MensaMax", tabIndex: -1}, el("div", {klasse: "bestellung"}, laufendLeiste(true), abrufLeiste(true)));
   document.body.append(karte);
@@ -148,9 +174,9 @@ function karteSchliessen() {
 /* Unter dem Kreis neben dem Abrufknopf, sonst über dem schwebenden; dort, wo mehr Platz ist. */
 function karteAusrichten(kreis = sichtbarerKreis()) {
   if (!dargestellt(kreis)) return karteSchliessen();
-  const r = kreis.getBoundingClientRect(), darunter = r.top < innerHeight / 2;
-  karte.style.top = darunter ? `${Math.max(r.bottom, 0) + ABSTAND}px` : "auto";
+  const r = kreis.getBoundingClientRect(), darunter = r.top < innerHeight / 2, unterkante = Math.max(r.bottom, 0);
+  karte.style.top = darunter ? `${unterkante + ABSTAND}px` : "auto";
   karte.style.bottom = darunter ? "auto" : `${innerHeight - r.top + ABSTAND}px`;
-  karte.style.maxHeight = `${(darunter ? innerHeight - r.bottom : r.top) - 2 * ABSTAND}px`;
+  karte.style.maxHeight = `${(darunter ? innerHeight - unterkante : r.top) - 2 * ABSTAND}px`;
   for (const k of document.querySelectorAll(".laufkreis")) k.setAttribute("aria-expanded", String(k === kreis));
 }

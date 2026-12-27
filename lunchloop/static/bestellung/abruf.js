@@ -1,8 +1,7 @@
 /* MensaMax abrufen: Stand und Fortschritt anzeigen, Knöpfe sperren, Abruf starten und abbrechen. */
 import {ansichtAbgleichen, statusZeilenAktualisieren, vonSelbstNeuLaden, zeilenUnbekannt} from "./ansicht.js";
-import {fokusZurueck} from "./fenster.js";
-import {$, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
-import {laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
+import {$, einzeln, el, isoPlus, kalendertage, montagVon, zeit} from "./grund.js";
+import {fokusRetten, laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {bereichBis, fensterVon} from "./zeitraum.js";
 import {app, heuteIso, zustand} from "./zustand.js";
 
@@ -65,17 +64,23 @@ export function abrufGesperrt() { return abrufLaeuft() || !!zustand.laedt; }
 export function abrufSperreAnwenden() {
   const an = abrufGesperrt();
   for (const k of document.querySelectorAll("#abrufen, #abrufen-alle, [data-abrufen]")) k.disabled = an;
-  if (fokusOffen && !an) { fokusOffen = false; fokusZurueck("#abrufen"); }
+  if (!fokusOffen || an) return;
+  fokusOffen = false;
+  if (document.activeElement === document.body) fokusRetten(false);  // neu entscheiden: Inzwischen kann der Knopf weggescrollt sein
 }
 
-/* Der Fokus geht auf den Abrufknopf, sobald er frei ist. */
-export function fokusAufAbruf() { if ($("#abrufen").disabled) fokusOffen = true; else $("#abrufen").focus(); }
+/* Der Fokus geht auf den Abrufknopf, sobald er frei ist (nur aus fokusRetten in laufkreis.js). */
+export function fokusAufAbruf() {
+  if (!$("#abrufen").disabled) return $("#abrufen").focus({preventScroll: true});
+  fokusOffen = true;
+  document.activeElement.blur();
+}
 
 /* --- Laufender Abruf ------------------------------------------------------------------------------------------------- */
 /* Die Leiste „Abruf läuft“ für die Ansicht, gebaut wie „Bestellung läuft“ (laufend.js). Ohne laufenden Abruf ist sie verborgen und nimmt keinen Platz ein. */
 const ABSTAND_MS = 2000;
 let timer = null;
-let fokusOffen = false;  // die Leiste verschwand mit dem Fokus auf „Abbrechen“: Er geht auf den Abrufknopf, sobald der wieder frei ist (abrufSperreAnwenden)
+let fokusOffen = false;  // der Fokus wartet, bis der Abrufknopf wieder frei ist (abrufSperreAnwenden)
 
 /* karte: dieselbe Leiste zum Aufklappen am Kreis (laufkreis.js), auch in anderen Bereichen. */
 export function abrufLeiste(karte = false) {
@@ -92,7 +97,6 @@ export function abrufLeiste(karte = false) {
 function leisteZeigen() { for (const leiste of document.querySelectorAll("#abruf-laeuft, #laufkarte-abruf")) leisteFuellen(leiste); laufkreisZeigen(); }
 function leisteFuellen(leiste) {
   const a = zustand.abrufLauf;
-  if (!a && leiste.id === "abruf-laeuft" && leiste.contains(document.activeElement)) { fokusOffen = true; document.activeElement.blur(); }
   leiste.hidden = !a;
   if (!a) return;
   const f = a.fortschritt, balken = leiste.querySelector("progress"), knopf = leiste.querySelector("button"), fehler = leiste.querySelector(".lauf-fehler");
@@ -116,14 +120,23 @@ function laufUebernehmen(abruf) {
   leisteZeigen();
   planen();
 }
-/* Der Dienst speichert jede Woche, bevor er die nächste meldet: Hat sich der Fortschritt geändert, gibt es in der Ansicht neue Tage. */
+/* Der Dienst speichert jede Woche, bevor er die nächste meldet: Hat sich der Fortschritt geändert, gibt es neue Tage. Der Abgleich läuft neben der Nachfrage
+   her und immer nur einmal (einzeln): Sonst überholte bei langsamen Antworten jede neue Woche die vorige, und die Tage erschienen erst am Ende. */
+let gemeldet = "";     // zuletzt gemeldeter Fortschritt
 let abgeglichen = "";  // Fortschritt, mit dem die Ansicht zuletzt abgeglichen wurde
-async function wocheUebernehmen(abruf) {
-  laufUebernehmen(abruf);
-  const stand = JSON.stringify([abruf.nr, abruf.fortschritt]);
-  if (stand === abgeglichen || !app.sichtbar() || zustand.laedt || zustand.unbekannt) return;
+const wocheAbgleichen = einzeln(async () => {
+  const stand = gemeldet;
+  if (!zustand.abrufLauf || stand === abgeglichen) return;  // am Ende gleicht der Abruf selbst ab
+  // So erfährt auch die App von der neuen Woche, falls andere Bereiche Essen zeigen. Scheitert die Statusabfrage, folgt mit der nächsten Nachfrage ein neuer Versuch.
+  if (!app.sichtbar()) { if (await app.statusLaden()) abgeglichen = stand; return; }
+  if (zustand.laedt || zustand.unbekannt) return;
   abgeglichen = stand;
   await ansichtAbgleichen(true);
+});
+function wocheUebernehmen(abruf) {
+  laufUebernehmen(abruf);
+  gemeldet = JSON.stringify([abruf.nr, abruf.fortschritt]);
+  if (gemeldet !== abgeglichen) wocheAbgleichen();
 }
 function ohneAntwort() { zustand.abrufLauf.ohneAntwort = true; leisteZeigen(); }
 
@@ -201,7 +214,7 @@ export async function abrufen(alle = false) {
     const s = await app.api("GET", "abruf");
     if (!s.ok && zustand.abrufLauf) { ohneAntwort(); setTimeout(warten, ABSTAND_MS); return; }  // der Dienst liest trotzdem weiter
     if (!(teil && s.daten.zustand === "laeuft")) standSchreiben(abrufText(s.daten) + (teil ? ` (nur ${wochen} von ${zustand.wochen} angezeigten Wochen)` : ""), abrufstandKurz(s.daten));
-    if (s.daten.zustand === "laeuft") { await wocheUebernehmen(s.daten); setTimeout(warten, 1500); return; }
+    if (s.daten.zustand === "laeuft") { wocheUebernehmen(s.daten); setTimeout(warten, 1500); return; }
     zustand.abrufLokal = false;
     laufUebernehmen(s.daten);
     sperren(false);
