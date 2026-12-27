@@ -50,12 +50,18 @@ class Ordnergrenzen(unittest.TestCase):
     def test_gestaltung_gilt_nur_im_bestellbereich_und_nutzt_die_farben_der_app(self):
         text = re.sub(r"/\*.*?\*/", "", (ORDNER / "bestellung.css").read_text(encoding="utf-8"), flags=re.S).strip()
         self.assertTrue(text.startswith(":where(.bestellung) {"))
-        tiefe = 0
+        tiefe, ende = 0, None
         for stelle, zeichen in enumerate(text):
             tiefe += {"{": 1, "}": -1}.get(zeichen, 0)
-            if zeichen == "}" and tiefe == 0:
-                self.assertEqual(text[stelle + 1:].strip(), "", "Regel außerhalb des Bestellbereichs")
+            if zeichen == "}" and tiefe == 0 and ende is None:
+                ende = stelle + 1
         self.assertEqual(tiefe, 0)
+        # Außerhalb steht nur der Fortschrittskreis mit seiner Karte (Kern 1.21.0): Er gilt in jedem Bereich der App, deshalb trifft jede Regel hier ausschließlich ihn.
+        aussen = re.sub(r"@media [^{]*\{((?:[^{}]*\{[^{}]*\})*)\s*\}", r"\1", text[ende:])
+        for auswahl in re.findall(r"([^{}]+)\{", aussen):
+            for teil in re.split(r",(?![^(]*\))", auswahl):
+                with self.subTest(auswahl=teil.strip()):
+                    self.assertRegex(teil.strip(), r"^(#laufkreis\b|#laufkarte\b|\.laufkreis\b|\.mit-laufkreis body$)")
         self.assertNotIn(":root", text)
         # Einzige eigene Farben: die wählbaren der Kinder (Kern 1.7.0). Gespeichert wird ihr Name, deshalb sehen sie in beiden Apps gleich aus.
         text, farben = re.subn(r"\.farbe-\w+ \{ --kind: #[0-9a-f]{6}; \}|(?<=\{ background: var\(--kind\); )color: #fff;", "", text)
@@ -63,13 +69,14 @@ class Ordnergrenzen(unittest.TestCase):
         text = text.replace("var(--kind)", "")
         self.assertEqual(re.findall(r"^\s*--[\w-]+\s*:", text, flags=re.M), [])  # keine eigenen Gestaltungswerte
         self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*[;}])|light-dark\(|\bhsl\(", text), [])
-        self.assertEqual(set(re.findall(r"rgb\([^)]*\)", text)), {"rgb(0 0 0 / 0.18)"})  # neutraler Schatten des Aktionsmenüs
+        self.assertEqual(set(re.findall(r"rgb\([^)]*\)", text)), {"rgb(0 0 0 / 0.18)"})  # neutraler Schatten des Aktionsmenüs und des Kreises
         liste = (ORDNER / "README.md").read_text(encoding="utf-8")
         genannt = set(re.findall(r"--[a-z][\w-]*", liste)) | {f"--space-{n}" for n in range(1, 6)}
         app = (STATISCH / "app.css").read_text(encoding="utf-8")
         # Die Höhen der schwebenden Kästen misst die Oberfläche selbst (heute.js); alles andere liefert die App.
         gemessen = set(re.findall(r'\["(--[\w-]+)", "\.', (ORDNER / "heute.js").read_text(encoding="utf-8")))
         self.assertEqual(gemessen, {"--leiste-hoehe", "--zeile-hoehe"})
+        gemessen |= {"--unten", "--anteil"}  # laufkreis.js
         for variable in sorted(set(re.findall(r"var\((--[\w-]+)", text)) - gemessen):
             with self.subTest(variable=variable):
                 self.assertIn(variable, genannt)  # die Liste für homebase bleibt vollständig

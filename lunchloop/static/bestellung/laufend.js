@@ -6,6 +6,7 @@ import {abbruchHinweis, beidesLesen, stoppHinweis} from "./auftrag.js";
 import {ergebnisAnzeigen, ergebnisZeigen, hinweisEntfernen} from "./ergebnis.js";
 import {fensterOeffnen} from "./fenster.js";
 import {$, datumKnapp, datumKurz, el} from "./grund.js";
+import {laufkreisZeigen, leisteBeobachten} from "./laufkreis.js";
 import {app, zustand} from "./zustand.js";
 
 const ABSTAND_MS = 2000;
@@ -15,10 +16,11 @@ let timer = null, nummer = 0;
 let ansichtVeraltet = false;  // ein Auftrag hat begonnen, eine Woche abgeschlossen oder ist zu Ende: Damit ändern sich auch die Tage der Ansicht
 let gesendet = null;  // Auftrag, den das offene Fenster gerade gesendet hat: {id, knopf, status, wartet}, danach {fertig: true}
 
-/* Die Leiste für die Ansicht. Ohne laufenden Auftrag ist sie verborgen und nimmt keinen Platz ein. */
-export function laufendLeiste() {
-  const leiste = el("section", {id: "bestellung-laeuft", klasse: "laufend", "aria-label": "Laufende Bestellungen"});
+/* Die Leiste für die Ansicht oder (karte) zum Aufklappen am Kreis (laufkreis.js). Ohne laufenden Auftrag ist sie verborgen und nimmt keinen Platz ein. */
+export function laufendLeiste(karte = false) {
+  const leiste = el("section", {id: karte ? "laufkarte-bestellung" : "bestellung-laeuft", klasse: "laufend", "aria-label": "Laufende Bestellungen"});
   fuellen(leiste);
+  if (!karte) leisteBeobachten(leiste);
   return leiste;
 }
 
@@ -62,7 +64,7 @@ function fuellen(leiste) {
   }
   leiste.hidden = !laufend.length;
 }
-function zeigen() { const leiste = $("#bestellung-laeuft"); if (leiste) fuellen(leiste); fensterZeigen(); }
+function zeigen() { for (const leiste of document.querySelectorAll("#bestellung-laeuft, #laufkarte-bestellung")) fuellen(leiste); laufkreisZeigen(); fensterZeigen(); }
 
 /* Das Fenster, aus dem gerade gesendet wurde: Muss der Auftrag warten, steht das dort, und das Fenster darf zu.
    status: Zeile, die vom Lesen und Bestellen spricht; sie ist beim Warten verborgen. */
@@ -142,7 +144,7 @@ export function planen(abstand = ABSTAND_MS) {
 }
 
 async function nachsehen() {
-  if (document.hidden || !app.sichtbar()) return planen();
+  if (document.hidden) return planen();  // sonst in jedem Bereich der App: Der Kreis zeigt den Fortschritt überall
   const nr = ++nummer;
   const r = await app.api("GET", "bestellungen");
   if (nr !== nummer) return;

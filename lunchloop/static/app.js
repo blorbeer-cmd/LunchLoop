@@ -500,7 +500,7 @@ einrichten({
   name: "LunchLoop", tag: "Kita-Tag", fristVon: "der Kita", menuewahl: true, detailtafel: true,
   leer: "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen.",
   spaeter: "LunchLoop später unter „Meldungen“ ansehen",
-  api, statusLaden, neuLaden, sichtbar: essenSichtbar,
+  api, statusLaden, neuLaden, sichtbar: essenSichtbar, abrufknopf: () => null, leistenUnten: ".navigation",
 });
 pruefzugang({statusLaden, neuLaden, kuerzelAus});
 (async () => {

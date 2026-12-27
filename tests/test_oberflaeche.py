@@ -2347,6 +2347,113 @@ class Oberflaeche(unittest.TestCase):
         for s in (seite, anderes):
             expect(s.locator('[data-zeile="ben|2026-12-07"]')).to_have_attribute("data-status", "bestellt", timeout=15000)
 
+    def kreis_frei(self, seite, wahl="#laufkreis"):
+        """Der Kreis ist ganz im Bild, und kein anderes Element verdeckt ihn."""
+        expect(seite.locator(wahl)).to_be_visible()
+        seite.wait_for_function("""(wahl) => { const k = document.querySelector(wahl), r = k.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+            return r.top >= 0 && r.bottom <= innerHeight && [[x, r.top + 3], [x, r.bottom - 3], [r.left + 3, y], [r.right - 3, y]].every((p) => k.contains(document.elementFromPoint(...p))); }""", arg=wahl)
+
+    def test_kreis_zeigt_den_abruf_in_jedem_bereich_und_beim_scrollen(self):
+        # Wünsche des Nutzers vom 27.12.2026: Stand überall sichtbar, als Kreis am Abrufknopf; Antippen klappt die große Leiste auf.
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=14)
+        self.dienst.abruf_pause = 0
+        startend = self.seite("pc")
+        expect(startend.locator(".laufkreis")).to_have_count(0)  # ohne Vorgang gibt es ihn nicht
+        startend.locator("#abrufen-alle").click()
+        self.assertTrue(erreicht.wait(15))
+        seiten = [startend, self.seite("handy")]  # das startende und ein neu geöffnetes Fenster
+        for seite in seiten:
+            with self.subTest(breite=seite.viewport_size["width"]):
+                oben, schwebend, leiste, karte = (seite.locator(w) for w in ("#laufkreis-oben", "#laufkreis", "#abruf-laeuft", "#laufkarte"))
+                expect(leiste).to_contain_text("Kind 2 von 2, Woche 2 von 12")
+                seite.evaluate("scrollTo(0, 0)")
+                self.kreis_frei(seite, "#laufkreis-oben")
+                expect(oben).to_have_text("13/24")
+                expect(oben).to_have_accessible_name("Abruf läuft, Kind 2 von 2, Woche 2 von 12")
+                self.kreis_frei(seite, "#abrufen")  # der Abrufknopf steht daneben
+                self.kein_seitwaerts_scrollen(seite)
+                expect(schwebend).to_be_hidden()  # nie doppelt
+                hoehe = seite.evaluate("document.documentElement.scrollHeight")
+                seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+                self.kreis_frei(seite)
+                expect(schwebend).to_have_text("13/24")
+                self.assertEqual(seite.evaluate("document.documentElement.scrollHeight"), hoehe)  # nichts verschiebt sich
+                stelle = seite.evaluate("scrollY")
+                for bereich in (None, "automatik", "meldungen", "info"):
+                    if bereich:
+                        seite.evaluate("(b) => { location.hash = '#/' + b; }", bereich)
+                        expect(leiste).to_have_count(0)
+                    self.kreis_frei(seite)
+                    self.kein_seitwaerts_scrollen(seite)
+                    schwebend.click()
+                    expect(karte).to_contain_text("Kind 2 von 2, Woche 2 von 12")
+                    expect(karte.get_by_role("button", name="Abruf abbrechen")).to_be_in_viewport(ratio=1)
+                    expect(schwebend).to_have_attribute("aria-expanded", "true")
+                    self.kreis_frei(seite)
+                    if bereich is None:
+                        self.assertEqual(seite.evaluate("scrollY"), stelle)
+                    if bereich == "automatik":
+                        seite.keyboard.press("Escape")
+                        expect(schwebend).to_be_focused()
+                    elif bereich == "meldungen":
+                        seite.locator("h1").first.click()  # daneben getippt
+                    elif bereich == "info":
+                        schwebend.click()
+                    if bereich:
+                        expect(karte).to_have_count(0)
+                        expect(schwebend).to_have_attribute("aria-expanded", "false")
+        startend.locator("#laufkreis").click()
+        startend.locator("#laufkarte").get_by_role("button", name="Abruf abbrechen").click()  # wirkt auch außerhalb von Essen
+        expect(startend.locator("#laufkarte")).to_contain_text("Wird abgebrochen …")
+        expect(startend.locator("#laufkreis")).to_have_text("…")
+        weiter.set()
+        for seite in seiten:  # ohne die Bestellansicht: Das Ende kommt von selbst an
+            expect(seite.locator("#laufkreis")).to_be_hidden(timeout=15000)
+            expect(seite.locator("#laufkarte")).to_have_count(0)
+        seiten[1].evaluate("location.hash = '#/woche'")
+        expect(seiten[1].locator("#abrufen")).to_be_enabled()
+        expect(seiten[1].locator(".laufkreis:visible")).to_have_count(0)
+
+    def test_kreis_nennt_bestellung_und_abbruch_ausserhalb_von_essen(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        weiter = self.bestellung_haengt(seite)
+        seite.evaluate("document.getElementById('fenster').close()")
+        kreis = seite.locator("#laufkreis")
+        seite.evaluate("location.hash = '#/automatik'")
+        expect(kreis).to_have_text("1/4")
+        expect(kreis).to_have_accessible_name("Bestellung läuft, 1 von 4")
+        kreis.click()
+        # Ohne auf die Antwort zu warten: Sie kommt erst nach dem laufenden Klick.
+        seite.evaluate("document.querySelector('#laufkarte .lauf > button').click()")
+        expect(kreis).to_have_accessible_name("Bestellung läuft, Wird abgebrochen …")
+        seite.route("**/api/bestellungen", lambda route: route.abort())
+        expect(kreis).to_have_text("?")  # nie ein alter Fortschritt als aktueller
+        expect(kreis).to_have_accessible_name("Bestellung läuft, Keine Verbindung")
+        seite.unroute("**/api/bestellungen")
+        weiter.set()
+        expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung ist fertig.", timeout=15000)
+        expect(kreis).to_be_hidden()
+        expect(seite.locator("#laufkarte")).to_have_count(0)
+
+    def test_kreis_stellt_angehaltenes_vor_laufendes_und_wartendes(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        expect(seite.locator("#abrufen")).to_be_visible()
+        ergebnis = seite.evaluate("""() => {
+            const b = (id, mehr) => ({id, aktion: "bestellen", kinder: [], von: null, bis: null, bearbeitet: 0, abgeschlossen: 0, gesamt: 3, ...mehr});
+            const stand = (laufend, abruf) => { laufkreisStand(laufend, abruf); const k = document.querySelector("#laufkreis");
+              return [k.textContent, k.getAttribute("aria-label"), document.querySelector("#laufkreis-oben").nextElementSibling.id]; };
+            const abruf = {nr: 1, zustand: "laeuft", fortschritt: null};
+            return [stand([b("a", {wartet: true})], abruf), stand([b("a", {bearbeitet: 1}), b("b", {wartet: true})], abruf), stand([b("a", {wartet: true, angehalten: "Grund"}), b("b", {wartet: true})], null),
+              stand([b("a", {aktion: "beides", bearbeitet: 3})], null), stand([b("a", {gesamt: 160, bearbeitet: 40})], null)];
+        }""")
+        # Zuletzt: Der Kreis steht immer neben dem Abrufknopf, auch bei einer angehaltenen Bestellung.
+        self.assertEqual(ergebnis, [["…", "Abruf läuft, Wird gestartet …, 1 weiterer Vorgang", "abrufen"], ["1/3", "Bestellung läuft, 1 von 3, 2 weitere Vorgänge", "abrufen"],
+                                    ["!", "Bestellung angehalten, Bitte prüfen, 1 weiterer Vorgang", "abrufen"], ["3/3", "Ab- und Bestellung läuft, Wird geprüft …", "abrufen"],
+                                    ["25 %", "Bestellung läuft, 40 von 160", "abrufen"]])
+
     def test_ende_des_abrufs_aus_der_statusabfrage_behaelt_den_fokus(self):
         self.kinder_anlegen()
         weiter, erreicht = self.abruf_haengt(bei=1)
