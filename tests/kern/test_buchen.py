@@ -417,6 +417,7 @@ class Zwischenstand(BuchenBasis):
                 def fertig(kind, woche):
                     kennung = f"auftrag-{self.nummer:04d}"
                     ergebnis = self.speicher.bestellanfrage_laden(kennung)
+                    self.assertFalse([p for p in self.speicher.protokoll(200) if p["ziel"].endswith(" " + aktion)])
                     staende.append(({(b["kind"], b["datum"]): b["zustand"] for b in self.speicher.buchungen(kennung)}, self.stand(kind, woche),
                                     len(ergebnis["gebucht"]), buchen.fortschritt(self.speicher, kennung)["abgeschlossen"]))
                 self.anbieter.nach_woche = fertig
@@ -424,7 +425,7 @@ class Zwischenstand(BuchenBasis):
                 self.assertEqual([[z for z in s[0].values()].count("bestaetigt") for s in staende], [1, 2, 3])
                 self.assertEqual([s[1:] for s in staende], [(ziel, 1, 1), (ziel, 2, 2), (ziel, 3, 3)])
                 self.assertEqual(len(ergebnis["gebucht"]), 3)
-                self.assertEqual(self.speicher.protokoll(1)[0]["quelle"], "mensamax-buchen")  # sonst hielte homebase die Bestellung für einen Abruf
+                self.assertEqual(self.speicher.protokoll(1)[0]["quelle"], "mensamax-buchen")  # immer nach dem gelesenen Stand: So unterscheidet homebase Bestellung und Abruf
                 zeilen = [p for p in self.speicher.protokoll(200) if p["quelle"] == "mensamax-buchen" and p["ziel"].endswith(" " + aktion)]
                 self.assertEqual(len(zeilen), 3)  # je Tag eine Zeile, auch wenn am Ende noch einmal gespeichert wird
         self.assertEqual(len(self.anbieter.gesendet), 6)

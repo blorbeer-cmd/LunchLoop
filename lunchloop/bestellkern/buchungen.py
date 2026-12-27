@@ -219,10 +219,15 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
 
     def zeile_setzen(b: dict, neu: tuple[str, str | None, bool]) -> None:
         speicher.buchung_setzen(anfrage_id, b["kind"], b["datum"], neu[0], neu[1], jetzt_fn(), nur_aus=("geplant", "gesendet"), manuell=neu[2])
+
+    def protokollieren(b: dict, neu: tuple[str, str | None, bool]) -> None:
         speicher.protokollieren("mensamax-buchen", f"{b['kind']} {b['datum']} {b['aktion']}", neu[0] == "bestaetigt",
                                 f"{neu[0]}: {neu[1]}" if neu[1] else neu[0], jetzt_fn())
 
     gesichert: set[tuple[str, date]] = set()  # (Kind, Montag) der Wochen, die woche_sichern gespeichert hat
+    # Ihre Tage kommen erst am Ende ins Protokoll, wie immer nach dem gelesenen Stand: An dieser Reihenfolge unterscheidet homebase eine
+    # Bestellung von einem Abruf (letzter_mensamax_abruf).
+    vorab: list[tuple[dict, tuple[str, str | None, bool]]] = []
 
     def woche_sichern(kind: str, montag: date, wert: dict) -> None:
         """Zwischenstand (Kern 1.20.0): Eine gesendete und nachgelesene Woche gilt sofort, während die übrigen noch laufen. Ausgang, gelesener Stand,
@@ -231,6 +236,7 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
         woche = wert.get("woche")
         if not isinstance(woche, dict):
             return
+        geschlossen = []
         try:
             with speicher.eine_transaktion():
                 if not speicher.essen_speichern(kind, woche["tage"], woche["guthaben_cent"], jetzt_fn(), kennzeichen.get(kind, "")):
@@ -238,12 +244,14 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
                 for b in speicher.buchungen(anfrage_id):
                     r = wert["tage"].get(date.fromisoformat(b["datum"])) if b["kind"] == kind else None
                     if r is not None and b["zustand"] in ("geplant", "gesendet"):
-                        zeile_setzen(b, (r["ergebnis"], r["grund"], bool(r.get("manuell"))))
+                        geschlossen.append((b, (r["ergebnis"], r["grund"], bool(r.get("manuell")))))
+                        zeile_setzen(*geschlossen[-1])
                 # Auch das Ergebnis: Endet die App jetzt, darf es nie hinter den schon geschlossenen Zeilen zurückbleiben.
                 ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, grundlage, jetzt_fn())
         except Exception:  # noqa: BLE001 - nichts davon ist gespeichert; am Ende wird alles noch einmal gespeichert oder als Fehler gemeldet
             return
         gesichert.add((kind, montag))
+        vorab.extend(geschlossen)
 
     ergebnisse: dict = {}
     fehler_text = None
@@ -313,13 +321,13 @@ def _block(speicher, geheim, anfrage_id: str, aktion: str, ergebnis: dict, sende
             wochen = sorted({m for w in gelesen.values() for m in w})
             abruf_modul.mensamax_speichern(speicher, [konten[k] for k in gelesen], {kind: {"wochen": w} for kind, w in gelesen.items()},
                                            wochen, jetzt_fn(), kennzeichen, abgebrochen=True)
-            # Kennzeichnet die Einträge davor als Bestellung statt als Abruf (homebase: letzter_mensamax_abruf), auch wenn alle Tage schon
-            # während des Laufs geschlossen wurden und unten keiner mehr folgt.
-            speicher.protokollieren("mensamax-buchen", "Auftrag", fehler_text is None, "gelesener Stand gespeichert", jetzt_fn())
+        for b, neu in vorab:
+            protokollieren(b, neu)
         for b in zeilen:
             neu = zustand_von(b)
             if neu is not None:
                 zeile_setzen(b, neu)
+                protokollieren(b, neu)
         return ergebnis_erneuern(speicher, speicher.daten(), anfrage_id, grundlage, jetzt_fn())
 
     try:
