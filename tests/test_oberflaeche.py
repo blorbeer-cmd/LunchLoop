@@ -2244,7 +2244,8 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 0)
 
     def abruf_haengt(self, bei=3):
-        """Hält das Lesen vor der angegebenen Kind-Woche an: Rückgabe (weiter, erreicht)."""
+        """Hält das Lesen vor der angegebenen Kind-Woche an, bei mehreren vor jeder: Rückgabe (weiter, erreicht)."""
+        stellen = bei if isinstance(bei, tuple) else (bei,)
         weiter, erreicht, echt = threading.Event(), threading.Event(), self.anbieter.lesen
         self.addCleanup(weiter.set)
 
@@ -2256,9 +2257,11 @@ class Oberflaeche(unittest.TestCase):
                         return ergebnis
                     fortschritt(kind_nr, len(konten), woche_nr, len(wochen))
                     nr += 1
-                    if nr == bei:
+                    if nr in stellen:
                         erreicht.set()
                         weiter.wait(25)
+                        if nr != stellen[-1]:
+                            weiter.clear()
                     ergebnis[konto.kind]["wochen"].update(echt([konto], geheim_, [w], **zusatz)[konto.kind]["wochen"])
             return ergebnis
         patcher = patch.object(mensamax, "lesen", lesen)
@@ -2448,6 +2451,77 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung ist fertig.", timeout=15000)
         expect(kreis).to_be_hidden()
         expect(seite.locator("#laufkarte")).to_have_count(0)
+
+    def test_tastaturfokus_bleibt_wenn_der_vorgang_hinter_der_karte_endet(self):
+        # Zweiter Review von homebase PR #104: Der Fokus auf „Abbrechen“ fiel mit der Karte auf die Seite zurück.
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        weiter = self.bestellung_haengt(seite)
+        seite.evaluate("document.getElementById('fenster').close()")
+        seite.evaluate("location.hash = '#/automatik'")
+        kreis, knopf = seite.locator("#laufkreis"), seite.locator("#laufkarte-bestellung .lauf > button")
+        expect(kreis).to_have_text("1/4")
+        kreis.focus()
+        seite.keyboard.press("Enter")
+        seite.keyboard.press("Tab")
+        expect(knopf).to_be_focused()
+        gesendet = []
+        seite.on("request", lambda r: gesendet.append(r.url) if r.url.endswith("/bestellen/abbrechen") else None)
+        seite.keyboard.press("Enter")
+        expect(knopf).to_have_text("Wird abgebrochen …")
+        seite.keyboard.press("Enter")  # schon unterwegs: kein zweiter Wunsch
+        expect(knopf).to_be_focused()
+        weiter.set()
+        expect(seite.locator("#laufkarte")).to_have_count(0, timeout=15000)
+        expect(seite.locator('nav [aria-current="page"]')).to_be_focused()
+        self.assertEqual(len(gesendet), 1)
+
+    def test_tastaturfokus_geht_zum_rest_der_karte_zum_kreis_und_zum_abrufknopf(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        expect(seite.locator("#abrufen")).to_be_visible()
+        jetzt = []
+
+        def stand(*ids):
+            jetzt[:] = [{"id": k, "aktion": "bestellen", "kinder": [], "von": None, "bis": None, "bearbeitet": 0, "abgeschlossen": 0, "gesamt": 3} for k in ids]
+            seite.evaluate("(laufend) => bestellungenUebernehmen({laufend, fertig: []})", jetzt)
+        seite.route("**/api/bestellungen", lambda route: route.fulfill(json={"laufend": jetzt, "fertig": []}))
+        karte, schwebend, navigation = seite.locator("#laufkarte"), seite.locator("#laufkreis"), seite.locator('nav [aria-current="page"]')
+        seite.evaluate("location.hash = '#/automatik'")
+        expect(seite.locator("#abrufen")).to_have_count(0)
+        stand("a", "b")
+        schwebend.click()
+        karte.locator("[data-lauf=a] > button").focus()
+        stand("b")  # nur eine von zwei Zeilen endet: Die Karte bleibt offen
+        expect(karte).to_be_focused()
+        seite.keyboard.press("Escape")
+        expect(schwebend).to_be_focused()
+        stand()
+        expect(navigation).to_be_focused()
+        stand("a")
+        schwebend.click()
+        seite.locator("h1").first.click()  # daneben getippt: Der Fokus gehört nicht mehr der Karte und bleibt, wo er ist
+        stand()
+        expect(navigation).not_to_be_focused()
+        seite.evaluate("location.hash = '#/woche'")
+        seite.evaluate("scrollTo(0, 0)")
+        expect(seite.locator("#abrufen")).to_be_visible()
+        stand("a")
+        seite.locator("#laufkreis-oben").focus()
+        stand()
+        expect(seite.locator("#abrufen")).to_be_focused()
+
+    def test_status_folgt_dem_abruf_auch_ausserhalb_von_essen_nach_jeder_woche(self):
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=(2, 5))
+        seite = self.seite("pc")
+        seite.locator("#abrufen-alle").click()
+        self.assertTrue(erreicht.wait(15))
+        expect(seite.locator("#abruf-laeuft")).to_contain_text("Kind 1 von 2, Woche 2 von 12")
+        seite.evaluate("location.hash = '#/automatik'")
+        expect(seite.locator("#laufkreis")).to_have_text("1/24")
+        with seite.expect_response(lambda r: r.url.endswith("/api/status") and r.json()["abruf"]["fortschritt"]["woche_nr"] == 5, timeout=15000):
+            weiter.set()
 
     def test_kreis_stellt_angehaltenes_vor_laufendes_und_wartendes(self):
         self.kinder_anlegen()
