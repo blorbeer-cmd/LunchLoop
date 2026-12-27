@@ -39,6 +39,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     Am Handy (bis 759 px) ist der Kopf eine flache Zeile: „Essen“, „Stand 06:56“ (bei einem Abruf von einem anderen Tag mit Datum, während des Abrufs „Wird gelesen …“) und der
     Abrufknopf. Antippen zeigt den ganzen Abrufstand darunter; Fehler, Ablehnung, Abbruch und ein nur teilweise gelesener Zeitraum stehen dort immer ausgeschrieben.
     Während eines Abrufs aus der App steht unter dem Kopf „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen und in anderen Fenstern.
+    Jede Woche erscheint, sobald sie gelesen ist; die übrigen behalten so lange ihren bisherigen Stand.
   - **Eine Ansicht für Woche und Zeitraum** (ein Rahmen, von oben nach unten):
     1. *Blättern und Kinder:* Pfeile (Tooltip „Eine Woche zurück/weiter“, bei mehreren Wochen „4 Wochen zurück/weiter“) springen um die Länge des
        Zeitraums; die Mitte nennt „Diese Woche · KW 50 · 07.12. bis 11.12.“ bzw. „KW 49–52“ mit Datum; „Heute“ springt zur heutigen Woche und
@@ -69,7 +70,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Schließen des Fensters oder der App bricht nichts ab; der Auftrag läuft zu Ende. Solange er läuft, steht unter der Überschrift die Leiste „Bestellung läuft“
        mit „12 von 40 bearbeitet“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen und auf anderen Geräten (automatische Bestellungen ohne Knopf). Die Tage
        tragen so lange „Wird bestellt“ (Flieder) oder „Wird abbestellt“ (Rosa) mit einer Uhr und sind nicht wählbar; „Bestellt“ steht erst da, wenn MensaMax es
-       bestätigt. Das Ergebnis erscheint als Hinweis, nach dem Schließen der App beim nächsten Öffnen („Eine Bestellung ist fertig“ mit „Ansehen“ bzw. „Eine
+       bestätigt, und zwar Woche für Woche schon während des Auftrags. Das Ergebnis erscheint als Hinweis, nach dem Schließen der App beim nächsten Öffnen („Eine Bestellung ist fertig“ mit „Ansehen“ bzw. „Eine
        Bestellung wurde nicht gesendet“).
        Weitere Bestellungen werden eingereiht (höchstens drei warten) und starten von selbst nacheinander. Die Vorschau sagt das vor dem Bestätigen, danach steht auf
        dem Knopf „Eingereiht“, und das Fenster kann zu. In der Leiste steht je wartender Bestellung „Bestellung wartet“ mit Kindern, Datum, Zahl der Tage und „Abbrechen“, ohne

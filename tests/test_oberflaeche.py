@@ -2299,6 +2299,54 @@ class Oberflaeche(unittest.TestCase):
                     if abbrechen:
                         expect(ansicht.locator("#abrufen")).to_be_focused()  # der Fokus fällt nicht auf den Seitenanfang
 
+    def test_gelesene_woche_erscheint_waehrend_der_abruf_noch_laeuft(self):
+        # Wunsch des Nutzers vom 27.12.2026, im startenden und in einem anderen Fenster; Auswahl und Fokus bleiben.
+        self.kinder_anlegen()
+        anderes = self.seite("handy")
+        weiter, erreicht = self.abruf_haengt(bei=3)
+        seite = self.seite("pc")
+        for s in (seite, anderes):
+            expect(s.locator('[data-quadrat="anna|2026-12-14"]')).to_have_class(re.compile("unbekannt|lesbar"))
+        seite.locator('[id="w-ben|2026-12-08"]').check()
+        self.anbieter.bestellt = {("anna", MONTAG), ("ben", MONTAG)}
+        seite.locator("#abrufen-alle").click()
+        self.assertTrue(erreicht.wait(15))
+        for s in (seite, anderes):
+            s.evaluate("statusLaden()")
+            expect(s.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "bestellt", timeout=15000)
+            expect(s.locator("#abruf-laeuft")).to_contain_text("Kind 1 von 2, Woche 3 von 12")
+            expect(s.locator('[data-zeile="ben|2026-12-07"]')).to_have_attribute("data-status", "nicht_bestellt")  # Ben ist noch nicht gelesen
+        expect(seite.locator('[id="w-ben|2026-12-08"]')).to_be_checked()
+        weiter.set()
+        for s in (seite, anderes):
+            expect(s.locator("#abruf-laeuft")).to_be_hidden(timeout=15000)
+            expect(s.locator('[data-zeile="ben|2026-12-07"]')).to_have_attribute("data-status", "bestellt")
+
+    def test_bestaetigte_woche_erscheint_waehrend_die_bestellung_noch_laeuft(self):
+        # Wunsch des Nutzers vom 27.12.2026: Nur was MensaMax noch nicht bestätigt hat, heißt weiter „Wird bestellt“.
+        self.kinder_anlegen()
+        weiter, erreicht = threading.Event(), threading.Event()
+        self.addCleanup(weiter.set)
+
+        def haengt(kind, montag):  # Annas Woche ist bestätigt, Bens noch nicht begonnen
+            if kind == "anna":
+                erreicht.set()
+                weiter.wait(30)
+        seite, anderes = self.seite("pc"), self.seite("handy")
+        self.absenden(seite, "anna|2026-12-07", "ben|2026-12-07")
+        self.anbieter.nach_woche = haengt
+        seite.locator("#bestaetigen").click()
+        self.assertTrue(erreicht.wait(15))
+        seite.evaluate("document.getElementById('fenster').close()")
+        anderes.evaluate("statusLaden()")
+        for s in (seite, anderes):
+            expect(s.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "bestellt", timeout=15000)
+            expect(s.locator('[data-zeile="ben|2026-12-07"]')).to_have_attribute("data-status", "wird_bestellt")
+            expect(s.locator("#bestellung-laeuft")).to_contain_text("1 von 2 bearbeitet")
+        weiter.set()
+        for s in (seite, anderes):
+            expect(s.locator('[data-zeile="ben|2026-12-07"]')).to_have_attribute("data-status", "bestellt", timeout=15000)
+
     def test_ende_des_abrufs_aus_der_statusabfrage_behaelt_den_fokus(self):
         self.kinder_anlegen()
         weiter, erreicht = self.abruf_haengt(bei=1)
@@ -4407,8 +4455,9 @@ class Oberflaeche(unittest.TestCase):
         self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", JETZT)
         gehalten = []
         with seite.expect_response(lambda r: r.url.endswith("/api/bestellen")) as antwort:
-            seite.locator("#bestaetigen").click()
+            # Vor dem Klick sperren: Die Ablehnung kommt sofort, danach wäre der Abruf manchmal schon durch.
             seite.route("**/api/status*", lambda route: gehalten.append(route))  # die Abrufe nach der Antwort hängen
+            seite.locator("#bestaetigen").click()
         self.assertEqual(antwort.value.status, 409)
         seite.wait_for_function("() => zustand.leseAuftraege.size === 0")
         self.assertEqual(len(self.dienst.abschluesse()), 1)
