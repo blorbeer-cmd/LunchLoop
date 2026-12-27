@@ -2,7 +2,7 @@
    homebase. Alle Inhalte aus der API werden als Text eingesetzt (nie als HTML). Kennwörter kommen nie zurück. */
 import {
   $, ansicht as bestellansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlVerwerfen, datumKurz, einrichten, el, ergebnisListe, ergebnisZeigen, euro,
-  fensterOeffnen, kinderzeichen, kinderzeichenFelder, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
+  fensterFuss, fensterOeffnen, kinderzeichen, kinderzeichenFelder, schliessenKnopf, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
 } from "./bestellung/index.js";
 import {montagVon} from "./bestellung/grund.js";
 import {heuteIso} from "./bestellung/zustand.js";
@@ -126,7 +126,7 @@ function erststartZeigen(status) {
       "Kennwörter liegen nur im Windows-Anmeldespeicher dieses PCs. LunchLoop spricht nur mit Mensahaus und fragt einmal am Tag bei GitHub nach einer neuen Version; sonst gehen keine Daten weg.",
       "Frage bitte vorher bei deiner Kita oder deinem Träger nach, ob automatisches Bestellen in Ordnung ist.",
     ].map((t) => el("li", {}, t))),
-    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf haupt", type: "button", id: "erststart-ok", onclick: async () => {
+    fensterFuss(el("button", {klasse: "knopf haupt", type: "button", id: "erststart-ok", onclick: async () => {
       const r = await api("POST", "erststart", {});
       if (r.ok) { zustand.status.erststart = false; f.close(); }
     }}, "Verstanden")));
@@ -199,8 +199,7 @@ function kindFormular(kind) {
       el("div", {klasse: "zeile"}, WOCHENTAGE_ALLE.map(([k, name]) => el("label", {klasse: "haken"}, el("input", {type: "checkbox", name: "tag-" + k, checked: tage.has(k)}), name)))),
     zeichen.feld,
     meldung,
-    el("div", {klasse: "zeile"}, el("button", {klasse: "knopf haupt", type: "submit"}, "Speichern"),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+    fensterFuss(schliessenKnopf("Abbrechen"), el("button", {klasse: "knopf haupt", type: "submit"}, "Speichern")));
   if (neu) {
     // Das Kürzel folgt dem Namen, bis es von Hand geändert wird; ein von Hand gelöschtes Kürzel folgt wieder dem Namen.
     const kuerzelFeld = formular.querySelector('[name="kind"]');
@@ -251,7 +250,7 @@ function kindFormular(kind) {
 function kindEntfernen(kind) {
   const meldung = el("p", {klasse: "meldung schlecht", role: "alert", hidden: true});
   fensterOeffnen(`${kind.name} entfernen?`, el("p", {}, "Das Konto und das gespeicherte Kennwort werden von diesem PC gelöscht. Bestellungen bei MensaMax bleiben bestehen."), meldung,
-    el("div", {klasse: "zeile"},
+    fensterFuss(schliessenKnopf("Abbrechen"),
       el("button", {klasse: "knopf gefahr", type: "button", onclick: async () => {
         const marke = zustand.dialogNr;  // dieser Dialog: eine späte Antwort darf keinen später geöffneten schließen
         const r = await api("DELETE", "kinder/" + encodeURIComponent(kind.id) + "?zuordnung=" + encodeURIComponent(kind.zuordnung));  // genau die bestätigte Zuordnung
@@ -259,8 +258,7 @@ function kindEntfernen(kind) {
         auswahlVerwerfen(kind.id);
         if (zustand.dialogNr === marke) $("#fenster").close();
         await statusLaden(); neuLaden();
-      }}, "Entfernen"),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+      }}, "Entfernen")));
 }
 
 /* --- Beenden ----------------------------------------------------------------------------------------------------- */
@@ -271,7 +269,7 @@ function beendenFragen() {
     el("p", {}, "LunchLoop wird auf diesem PC ganz beendet. Das Fenster zeigt danach keinen aktuellen Stand mehr."),
     el("p", {}, "Die Automatik bleibt eingerichtet: Die Windows-Aufgabenplanung startet LunchLoop montags und bei der Anmeldung von selbst. Öffnen kannst du es jederzeit wieder über das LunchLoop-Symbol."),
     meldung,
-    el("div", {klasse: "zeile"},
+    fensterFuss(schliessenKnopf("Abbrechen"),
       el("button", {klasse: "knopf haupt", type: "button", id: "beenden-ok", onclick: async (e) => {
         const marke = zustand.dialogNr, knopf = e.currentTarget;  // currentTarget gilt nur bis zum ersten await
         knopf.disabled = true;
@@ -291,8 +289,7 @@ function beendenFragen() {
         $("#inhalt").replaceChildren(el("p", {klasse: "meldung gut", role: "status"},
           "LunchLoop ist beendet. Du kannst dieses Fenster schließen. Zum Öffnen wieder auf das LunchLoop-Symbol klicken."));
         window.close();  // klappt nur, wenn Edge es erlaubt; sonst bleibt der Hinweis stehen
-      }}, "Beenden"),
-      el("button", {klasse: "knopf", type: "button", onclick: () => $("#fenster").close()}, "Abbrechen")));
+      }}, "Beenden")));
 }
 
 /* --- Automatik ---------------------------------------------------------------------------------------------------- */

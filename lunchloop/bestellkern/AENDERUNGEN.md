@@ -374,3 +374,14 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
   Der Abgleich läuft bei Abruf und Bestellung immer nur einmal zugleich (`einzeln` in `grund.js`), damit gelesene Wochen auch bei langsamen Antworten schon währenddessen erscheinen.
 - Antippen des Kreises klappt die Karte auch dann auf und zu, wenn die ausführliche Leiste im Bild ist (Review von homebase PR #104).
 - Python-Teil unverändert.
+
+## 1.22.0
+
+Einheitliche Abstände und Knöpfe in allen Fenstern (Rückmeldung des Nutzers vom 27.12.2026).
+
+- Jedes Fenster hat genau einen sichtbaren Knopf zum Schließen: „Abbrechen“ oder „Schließen“ unten, sonst das Kreuz oben rechts. Während des Sendens, wenn unten nur „Bestellung abbrechen“ steht, erscheint das
+  Kreuz wieder. Escape, Tipp daneben und Wegziehen bleiben.
+- Der Kopf ist so hoch wie der Titel (bisher machte ihn die Berührungsfläche des Kreuzes höher), über der Knopfreihe steht mehr Abstand als zwischen den Blöcken.
+- Knopfreihe überall gleich: links „Abbrechen“, rechts die Hauptaktion.
+- Neu für die App: `schliessenKnopf()` und `fensterFuss()` in `fenster.js`. Eigene Fenster kennzeichnen ihren Knopf zum Schließen mit `data-schliesst`.
+- Python-Teil unverändert.

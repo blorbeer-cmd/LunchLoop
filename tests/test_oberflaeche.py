@@ -667,7 +667,7 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("dialog[open]")).to_have_count(0)
         seite.locator("#aktion").click()
         feld.uncheck()
-        seite.get_by_role("button", name="Fenster schließen").click()
+        seite.get_by_role("button", name="Abbrechen", exact=True).click()
         seite.get_by_role("button", name="Bisherige Auswahl behalten").click()
         expect(seite.locator("dialog[open]")).to_have_count(0)
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 2)
@@ -3231,7 +3231,7 @@ class Oberflaeche(unittest.TestCase):
         route.fulfill(response=antwort)
         seite.locator("#ergebnis-hinweis").wait_for()
         self.assertEqual(seite.locator('input[name="name"]').input_value(), "Entwurf")
-        seite.get_by_role("button", name="Fenster schließen").click()  # erst nach dem Formular ist der Hinweis bedienbar
+        seite.get_by_role("button", name="Abbrechen", exact=True).click()  # erst nach dem Formular ist der Hinweis bedienbar
         seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         seite.unroute_all(behavior="ignoreErrors")
@@ -4281,6 +4281,7 @@ class Oberflaeche(unittest.TestCase):
             knopf = seite.get_by_role("button", name="Bestellung abbrechen")
             expect(knopf).to_be_visible()
             expect(seite.locator(".v-aktionen").get_by_role("button", name="Abbrechen", exact=True)).to_be_hidden()
+            expect(seite.get_by_role("button", name="Fenster schließen")).to_be_visible()  # „Bestellung abbrechen“ schließt nicht
             with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
                 knopf.click()
             weiter.set()
@@ -4953,7 +4954,7 @@ class Oberflaeche(unittest.TestCase):
                 seite = self.seite(breite)
                 filter_aufklappen(seite)
                 seite.locator("#eigener-zeitraum").click()
-                kleine = seite.evaluate("""() => [...document.querySelectorAll('#kalender [data-kal]:not(:disabled), #kalender .kal-leiste button, #kalender .kal-fuss button')]
+                kleine = seite.evaluate("""() => [...document.querySelectorAll('#kalender [data-kal]:not(:disabled), #kalender .kal-leiste button, #kalender .f-fuss button')]
                     .map((e) => { const r = e.getBoundingClientRect(), touch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--touch')); return e.classList.contains('knopf') ? [r.width, Math.max(r.height, touch)] : [r.width, r.height]; })
                     .filter(([w, h]) => w < 43.5 || h < 43.5).length""")  # Knöpfe vergrößern ihre Fläche über ::before
                 self.assertEqual(kleine, 0)
@@ -5258,9 +5259,38 @@ class Oberflaeche(unittest.TestCase):
         seite.goto(self.app.startadresse())
         self.assertIn("06:30", seite.evaluate("zeit('2026-12-07T06:30+01:00')"))
 
+    def test_jedes_fenster_hat_einen_knopf_zum_schliessen_und_gleiche_abstaende(self):
+        # Rückmeldung des Nutzers vom 27.12.2026: großer Abstand unter dem Titel, kleiner über den Knöpfen, Kreuz neben „Abbrechen“ überflüssig.
+        self.kinder_anlegen()
+        masse = """(f) => { const r = (e) => e.getBoundingClientRect(), k = f.querySelector('.kopf'), innen = parseFloat(getComputedStyle(f).paddingRight) + f.clientLeft;
+          const kreuz = f.querySelector('.kopf .schliessen'), fuss = f.querySelector('.f-fuss'), knoepfe = fuss ? [...fuss.querySelectorAll('button')].filter((b) => r(b).width) : [];
+          return {titelUeberstand: Math.round(r(k).height - parseFloat(getComputedStyle(k).paddingTop) - r(f.querySelector('h2')).height), titelUnten: Math.round(r(k.nextElementSibling).top - r(k).bottom),
+            kreuz: r(kreuz).width > 0, kreuzRechts: Math.round(r(f).right - innen - r(kreuz.querySelector('svg')).right),
+            fussOben: fuss && fuss.previousElementSibling ? Math.round(r(fuss).top - r(fuss.previousElementSibling).bottom) : null,
+            knoepfe: knoepfe.map((b) => b.textContent), fussRechts: knoepfe.length ? Math.round(r(fuss).right - r(knoepfe.at(-1)).right) : 0,
+            quer: f.scrollWidth - f.clientWidth}; }"""
+        for breite in ("handy", "pc"):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                self.kinder_oeffnen(seite)
+                seite.evaluate("fensterOeffnen('Test', Object.assign(document.createElement('p'), {textContent: 'Text'}))")
+                m = seite.locator("#fenster").evaluate(masse)
+                self.assertTrue(m["kreuz"])  # ohne eigenen Knopf schließt das Kreuz
+                self.assertEqual((m["titelUeberstand"], m["quer"]), (0, 0))
+                self.assertLessEqual(abs(m["kreuzRechts"]), 2)  # bündig mit dem Inhalt
+                abstand = m["titelUnten"]
+                self.assertLessEqual(abstand, 16)
+                seite.get_by_role("button", name="Fenster schließen").click()
+                seite.locator("#kind-neu").click()
+                m = seite.locator("#fenster").evaluate(masse)
+                self.assertFalse(m["kreuz"])  # „Abbrechen“ steht unten
+                self.assertEqual((m["titelUeberstand"], m["titelUnten"], m["quer"], m["fussRechts"]), (0, abstand, 0, 0))
+                self.assertEqual(m["knoepfe"][0], "Abbrechen")
+                self.assertGreaterEqual(m["fussOben"], abstand)
+
     def test_kennwort_wird_bei_jedem_schliessen_des_fensters_geleert(self):
         seite = self.seite("pc")
-        for schliessen in (lambda: seite.keyboard.press("Escape"), lambda: seite.get_by_role("button", name="Fenster schließen").click(),
+        for schliessen in (lambda: seite.keyboard.press("Escape"), lambda: seite.mouse.click(5, 5),
                            lambda: seite.get_by_role("button", name="Abbrechen").click()):
             self.kinder_oeffnen(seite)
             seite.locator("#kind-neu").click()

@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Fortschrittskreis beim Scrollen ohne Lücke
+# Aktueller Auftrag: Ausrichtung und Abstände aller Fenster
+
+**27.12.2026** · Rückmeldung des Nutzers zu „Auswahl aufheben?“ in homebase am Handy: Der Abstand unter dem Titel ist zu groß, der über den Knöpfen zu klein, das Kreuz neben „Abbrechen“ wohl überflüssig.
+Alle Fenster sollen geprüft werden. Einheitliche Regeln in `DESIGN.md` (Kern 1.22.0, baut auf PR #72 auf), homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein
+Merge durch Claude.
+
+## Früherer Auftrag: Fortschrittskreis beim Scrollen ohne Lücke, erledigt (PR #72)
 
 **27.12.2026** · Fund aus dem Review des Nutzers zu homebase PR #104: Beim Scrollen in Essen fehlte der Kreis kurz, obwohl „Abbrechen“ schon aus dem Bild war. Dazu aus dem
 zweiten Review: Der Tastaturfokus bleibt, wenn die aufgeklappte Karte von selbst schließt, und andere Bereiche erfahren von jeder gelesenen Woche. Kleiner

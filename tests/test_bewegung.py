@@ -282,11 +282,12 @@ class Bewegung(test_oberflaeche.Oberflaeche):
         self.ziehen(seite, 200, "#kalender")
         expect(seite.locator("#kalender")).to_be_hidden()
         self.assertEqual(seite.locator("#kalender").evaluate("(f) => [f.style.translate, f.classList.contains('gezogen')]"), ["", False])
-        for knopf in (seite.locator("#fenster").get_by_role("button", name="Fenster schließen"),
-                      seite.locator("#fenster").get_by_role("button", name="Abbrechen", exact=True)):
-            seite.locator("#aktion").click()
-            knopf.click()
-            expect(seite.locator("#fenster")).to_be_hidden()
+        seite.evaluate("fensterOeffnen('Test')")  # ohne „Abbrechen“ schließt das Kreuz
+        seite.locator("#fenster").get_by_role("button", name="Fenster schließen").click()
+        expect(seite.locator("#fenster")).to_be_hidden()
+        seite.locator("#aktion").click()
+        seite.locator("#fenster").get_by_role("button", name="Abbrechen", exact=True).click()
+        expect(seite.locator("#fenster")).to_be_hidden()
         # Mit abgewähltem Tag kommt weiter die Rückfrage, und die Vorschau bleibt offen.
         seite.locator("#aktion").click()
         seite.locator(".v-abwahl").first.uncheck()

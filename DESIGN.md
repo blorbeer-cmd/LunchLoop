@@ -144,6 +144,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
 ## Zustände und Regeln
 
 - Ein Zustand steht immer als Text, nie nur als Farbe. Ein Abruffehler oder alter Stand heißt „Stand unbekannt“, nie „nicht bestellt“.
-- Fenster (`<dialog>`) lassen sich mit dem Schließen-Kreuz, Escape oder einem Klick auf den Hintergrund schließen. Bei geänderter Seite ist „bestellen“ in der Vorschau gesperrt.
+- Fenster (`<dialog>`) haben genau einen sichtbaren Knopf zum Schließen: „Abbrechen“ oder „Schließen“ unten links vor der Hauptaktion, sonst das Kreuz oben rechts. Escape, ein Klick auf den Hintergrund und am Handy
+  das Wegziehen schließen ebenso. Abstände: unter dem Titel und zwischen Blöcken `space-3`, über der Knopfreihe `space-4`. Bei geänderter Seite ist „bestellen“ in der Vorschau gesperrt.
 - Alle Inhalte aus der API werden als Text eingesetzt, nie als HTML.
 - Darstellung wählbar (System, Hell, Dunkel; gespeichert im Dienst, daher unabhängig vom Port). Geprüft in 375 px (Handy) und 1280 px (PC) ohne seitliches Scrollen (`tests/test_oberflaeche.py`). Handy im WLAN folgt mit Etappe 7.
