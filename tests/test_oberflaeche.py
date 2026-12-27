@@ -2460,6 +2460,7 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("document.getElementById('fenster').close()")
         seite.evaluate("location.hash = '#/automatik'")
         kreis, knopf = seite.locator("#laufkreis"), seite.locator("#laufkarte-bestellung .lauf > button")
+        expect(kreis).to_be_visible()  # erscheint erst mit dem nächsten Bild nach dem Wechsel und nimmt vorher keinen Fokus an
         expect(kreis).to_have_text("1/4")
         kreis.focus()
         seite.keyboard.press("Enter")
