@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Tage schon während des Vorgangs aktualisieren
+# Aktueller Auftrag: Stand von Abruf und Bestellung überall sichtbar
+
+**27.12.2026** · Wunsch des Nutzers: Die Statusanzeige beim Abrufen, Bestellen und Abbestellen soll komprimiert überall sichtbar sein, auch beim Scrollen in
+Essen. Umgesetzt als schmale Zeile am oberen Rand in allen Bereichen (Kern 1.21.0). homebase übernimmt den Kern danach. Nur Simulator und erfundene Daten,
+kein Merge durch Claude.
+
+## Früherer Auftrag: Tage schon während des Vorgangs aktualisieren, erledigt (PR #70)
 
 **27.12.2026** · Frage des Nutzers, ob sich beim Abrufen und Bestellen die Tage schon währenddessen richtig anzeigen lassen, und sein „Ja“ zum Vorschlag: Beim
 Abrufen erscheint jede Woche, sobald sie gelesen ist. Beim Bestellen und Abbestellen wechseln die Tage, sobald MensaMax ihre Woche bestätigt (Kern 1.20.0).

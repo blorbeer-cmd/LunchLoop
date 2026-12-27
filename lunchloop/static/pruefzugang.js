@@ -8,6 +8,7 @@ import {ergebnisAnzeigen} from "./bestellung/ergebnis.js";
 import {fensterOeffnen} from "./bestellung/fenster.js";
 import {el, isoPlus, zeit} from "./bestellung/grund.js";
 import {guthabenHinweise, guthabenStand, guthabenText} from "./bestellung/guthaben.js";
+import {laufzeileZeigen} from "./bestellung/laufzeile.js";
 import {aktionModusWaehlen, aktionStarten, auswahlAktualisieren} from "./bestellung/leiste.js";
 import {gruppeUmschalten, zellenImBereich} from "./bestellung/tafel.js";
 import {tagSichtbar, tagZu} from "./bestellung/tage.js";
@@ -19,6 +20,7 @@ export function pruefzugang(ausDerApp) {
     abrufen, abrufstandZeigen, aktionModusWaehlen, aktionStarten, aufgabenListe, auswahlAktualisieren, beidesFortschritt, bereichBis, el, ergebnisAnzeigen, fensterOeffnen,
     fensterWochen, gruppeUmschalten, guthabenHinweise, guthabenStand, guthabenText, isoPlus, spanneSetzen, statusZeilenAktualisieren, tageNachladen, tagSichtbar, tagZu,
     wocheSetzen, zeilenUnbekannt, zeit, zellenImBereich, zustand,
+    laufzeileStand: (laufend, abrufLauf) => { Object.assign(zustand, {bestellungen: {laufend, ohneAntwort: false}, abrufLauf}); laufzeileZeigen(); },
   });
   // Ersetzt ein Test eine dieser Funktionen, benutzt auch die Oberfläche den Ersatz.
   for (const name of Object.keys(austauschbar)) {

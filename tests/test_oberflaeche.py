@@ -2347,6 +2347,95 @@ class Oberflaeche(unittest.TestCase):
         for s in (seite, anderes):
             expect(s.locator('[data-zeile="ben|2026-12-07"]')).to_have_attribute("data-status", "bestellt", timeout=15000)
 
+    def test_laufzeile_zeigt_den_abruf_in_jedem_bereich_und_beim_scrollen(self):
+        # Wunsch des Nutzers vom 27.12.2026: Der Stand soll überall sichtbar sein, auch wenn man in Essen scrollt.
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=14)
+        self.dienst.abruf_pause = 0
+        startend = self.seite("pc")
+        expect(startend.locator("#laufzeile")).to_have_count(0)  # ohne Vorgang gibt es sie nicht
+        startend.locator("#abrufen-alle").click()
+        self.assertTrue(erreicht.wait(15))
+        seiten = [startend, self.seite("handy")]  # das startende und ein neu geöffnetes Fenster
+        for seite in seiten:
+            with self.subTest(breite=seite.viewport_size["width"]):
+                zeile, leiste = seite.locator("#laufzeile button"), seite.locator("#abruf-laeuft")
+                expect(leiste).to_contain_text("Kind 2 von 2, Woche 2 von 12")
+                leiste.scroll_into_view_if_needed()
+                expect(zeile).to_be_hidden()  # nie doppelt
+                hoehe = seite.evaluate("document.documentElement.scrollHeight")
+                seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+                expect(zeile).to_be_visible()
+                expect(zeile).to_contain_text("Abruf läuft")
+                expect(zeile).to_contain_text("Kind 2 von 2, Woche 2 von 12")
+                self.assertEqual(seite.locator("#laufzeile progress").evaluate("(b) => [b.value, b.max]"), [13, 24])
+                self.assertEqual(seite.evaluate("document.documentElement.scrollHeight"), hoehe)  # nichts verschiebt sich
+                self.oben_zu_sehen(seite)
+                zeile.click()
+                expect(leiste).to_be_in_viewport()
+                expect(leiste).to_be_focused()
+                expect(zeile).to_be_hidden()
+                for bereich in ("automatik", "meldungen", "info"):
+                    seite.evaluate("(b) => { location.hash = '#/' + b; }", bereich)
+                    expect(leiste).to_have_count(0)
+                    expect(zeile).to_be_visible()
+                    self.oben_zu_sehen(seite)
+                    self.kein_seitwaerts_scrollen(seite)
+                    seite.evaluate("scrollTo(0, 0)")
+                    unten = zeile.bounding_box()
+                    self.assertGreaterEqual(seite.locator("#inhalt").bounding_box()["y"], unten["y"] + unten["height"] - 1)  # verdeckt dort nichts
+                zeile.focus()
+                seite.keyboard.press("Enter")
+                expect(leiste).to_be_focused()
+                expect(leiste).to_be_in_viewport()
+                expect(zeile).to_be_hidden()
+                seite.evaluate("location.hash = '#/automatik'")
+                expect(zeile).to_be_visible()
+        weiter.set()
+        for seite in seiten:  # ohne die Bestellansicht: Das Ende kommt von selbst an
+            expect(seite.locator("#laufzeile button")).to_be_hidden(timeout=15000)
+            self.assertEqual(seite.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--laufzeile-hoehe')"), "0px")
+
+    def oben_zu_sehen(self, seite):
+        """Die Laufzeile liegt frei: Kein anderes Element verdeckt sie, auch nicht die feste Kopfzeile am Handy."""
+        self.assertTrue(seite.evaluate("""() => { const k = document.querySelector('.laufzeile-knopf'), r = k.getBoundingClientRect();
+            const kopf = document.querySelector('.leiste').getBoundingClientRect(), frei = innerWidth < 900 ? kopf.bottom : 0;
+            return r.top >= frei - 1 && [r.top + 2, r.bottom - 2].every((y) => k.contains(document.elementFromPoint(r.left + r.width / 2, y))); }"""))
+
+    def test_laufzeile_nennt_bestellung_reihe_und_abbruch_ausserhalb_von_essen(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        weiter = self.bestellung_haengt(seite)
+        seite.evaluate("document.getElementById('fenster').close()")
+        seite.evaluate("location.hash = '#/automatik'")
+        zeile = seite.locator("#laufzeile button")
+        expect(zeile).to_contain_text("Bestellung läuft")
+        expect(zeile).to_contain_text("1 von 4")
+        # Ohne auf die Antwort zu warten: Sie kommt erst nach dem laufenden Klick.
+        seite.evaluate("(id) => { fetch('/api/bestellen/abbrechen', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({anfrage_id: id})}); }",
+                       self.dienst.bestellungen()["laufend"][0]["id"])
+        expect(zeile).to_contain_text("Wird abgebrochen …")
+        seite.route("**/api/bestellungen", lambda route: route.abort())
+        expect(zeile).to_contain_text("Keine Verbindung")  # nie ein alter Fortschritt als aktueller
+        seite.unroute("**/api/bestellungen")
+        weiter.set()
+        expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung ist fertig.", timeout=15000)
+        expect(zeile).to_be_hidden()
+
+    def test_laufzeile_stellt_angehaltenes_vor_laufendes_und_wartendes(self):
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        ergebnis = seite.evaluate("""() => {
+            const b = (id, mehr) => ({id, aktion: "bestellen", kinder: [], von: null, bis: null, bearbeitet: 0, abgeschlossen: 0, gesamt: 3, ...mehr});
+            const stand = (laufend, abruf) => { laufzeileStand(laufend, abruf); const z = document.querySelector("#laufzeile");
+              return [z.querySelector("strong").textContent, z.querySelector(".laufzeile-text").textContent, z.querySelector(".laufzeile-mehr").textContent, z.querySelector("progress").hidden]; };
+            const abruf = {nr: 1, zustand: "laeuft", fortschritt: null};
+            return [stand([b("a", {wartet: true})], abruf), stand([b("a", {}), b("b", {wartet: true})], abruf), stand([b("a", {wartet: true, angehalten: "Grund"}), b("b", {wartet: true})], null),
+              stand([b("a", {aktion: "beides", bearbeitet: 3})], null)];
+        }""")
+        self.assertEqual(ergebnis, [["Abruf läuft", "Wird gestartet …", "+ 1 weiterer", False], ["Bestellung läuft", "0 von 3", "+ 2 weitere", False],
+                                    ["Bestellung angehalten", "Bitte prüfen", "+ 1 weiterer", True], ["Ab- und Bestellung läuft", "Wird geprüft …", "", False]])
+
     def test_ende_des_abrufs_aus_der_statusabfrage_behaelt_den_fokus(self):
         self.kinder_anlegen()
         weiter, erreicht = self.abruf_haengt(bei=1)
