@@ -56,12 +56,12 @@ class Ordnergrenzen(unittest.TestCase):
             if zeichen == "}" and tiefe == 0 and ende is None:
                 ende = stelle + 1
         self.assertEqual(tiefe, 0)
-        # Außerhalb steht nur der Fortschrittskreis mit seiner Karte (Kern 1.21.0): Er gilt in jedem Bereich der App, deshalb trifft jede Regel hier ausschließlich ihn.
+        # Außerhalb stehen nur der Fortschrittskreis mit seiner Karte (Kern 1.21.0) und der Platz der kurzen Meldung (Kern 1.23.0): Sie gelten in jedem Bereich der App.
         aussen = re.sub(r"@media [^{]*\{((?:[^{}]*\{[^{}]*\})*)\s*\}", r"\1", text[ende:])
         for auswahl in re.findall(r"([^{}]+)\{", aussen):
             for teil in re.split(r",(?![^(]*\))", auswahl):
                 with self.subTest(auswahl=teil.strip()):
-                    self.assertRegex(teil.strip(), r"^(#laufkreis\b|#laufkarte\b|\.laufkreis\b|\.mit-laufkreis body$)")
+                    self.assertRegex(teil.strip(), r"^(#laufkreis\b|#laufkarte\b|#kurzmeldung$|\.laufkreis\b|\.mit-laufkreis body$)")
         self.assertNotIn(":root", text)
         # Einzige eigene Farben: die wählbaren der Kinder (Kern 1.7.0). Gespeichert wird ihr Name, deshalb sehen sie in beiden Apps gleich aus.
         text, farben = re.subn(r"\.farbe-\w+ \{ --kind: #[0-9a-f]{6}; \}|(?<=\{ background: var\(--kind\); )color: #fff;", "", text)
@@ -1792,11 +1792,11 @@ class HandyKompakt(Bestellansicht):
         seite.get_by_role("radio", name="4 Wochen", exact=True).check()
         seite.locator(".tafel-rahmen.lang").wait_for()
         seite.evaluate("async () => { const m = await import('/bestellung/ergebnis.js'); m.ergebnisAnzeigen({marke: -1, id: 'x'}, () => {}); }")
-        expect(seite.locator("#ergebnis-hinweis")).to_be_visible()
-        verdeckt = seite.evaluate("""() => { const e = [...document.querySelectorAll('#ergebnis-hinweis button')].find((b) => b.textContent === 'Ansehen'), stellen = [];
+        expect(seite.locator("#kurzmeldung")).to_be_visible()
+        verdeckt = seite.evaluate("""() => { const e = [...document.querySelectorAll('#kurzmeldung button')].find((b) => b.textContent === 'Ansehen'), stellen = [];
             for (let y = 0; y <= 900; y += 10) { scrollTo(0, y); const r = e.getBoundingClientRect(); if (!e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) stellen.push(y); }
             return [scrollY, stellen]; }""")
-        self.assertGreater(verdeckt[0], 500)
+        self.assertGreater(verdeckt[0], 400)  # weit genug, dass der Tabellenkopf haftet
         self.assertEqual(verdeckt[1], [])
 
     def test_hinweis_auf_fertigen_auftrag_bleibt_beim_scrollen_sichtbar(self):
@@ -1806,7 +1806,7 @@ class HandyKompakt(Bestellansicht):
             with self.subTest(breite=breite):
                 seite = self.seite(breite)
                 seite.evaluate("""async () => { const m = await import('/bestellung/ergebnis.js'); scrollTo(0, 400); m.ergebnisAnzeigen({marke: -1, id: 'x'}, () => {}); }""")
-                hinweis = seite.locator("#ergebnis-hinweis")
+                hinweis = seite.locator("#kurzmeldung")
                 expect(hinweis).to_be_visible()
                 self.assertGreater(seite.evaluate("scrollY"), 100)
                 self.assertTrue(hinweis.get_by_role("button", name="Ansehen").evaluate(

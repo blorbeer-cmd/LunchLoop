@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Kalender und Vorschau in niedrigen Fenstern
+# Aktueller Auftrag: Kurze Meldungen statt stehender Hinweise
+
+**28.12.2026** · Rückmeldung des Nutzers: Nachrichten wie „Bestellung erledigt“ sollen nichts überlagern, bis man sie wegklickt. Nach einem Entwurf mit Bildern hat er
+„Ja, mit Glocke bauen“ gewählt. Hier der gemeinsame Teil (Kern 1.23.0, baut auf PR #76 auf): eine kurze Meldung, die von selbst verschwindet, und die Liste unter „Meldungen“. homebase
+übernimmt den Kern danach und bekommt dafür eine Glocke. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Kalender und Vorschau in niedrigen Fenstern (PR #76)
 
 **28.12.2026** · Fund aus dem Codex-Review des Nutzers zu homebase PR #105: Bei großer Schrift und wenig Höhe verdeckt die Fußleiste in „Eigener Zeitraum“ alle Tage. Kleiner eigener PR (Kern 1.22.1),
 die Bestellvorschau hatte dieselbe Schwäche. homebase übernimmt ihn in PR #105. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.

@@ -2,7 +2,7 @@
    homebase. Alle Inhalte aus der API werden als Text eingesetzt (nie als HTML). Kennwörter kommen nie zurück. */
 import {
   $, ansicht as bestellansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlVerwerfen, datumKurz, einrichten, el, ergebnisListe, ergebnisZeigen, euro,
-  fensterFuss, fensterMeldung, fensterOeffnen, kinderzeichen, kinderzeichenFelder, schliessenKnopf, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
+  fensterFuss, fensterMeldung, fensterOeffnen, kinderzeichen, kinderzeichenFelder, meldungenOffen, schliessenKnopf, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
 } from "./bestellung/index.js";
 import {montagVon} from "./bestellung/grund.js";
 import {heuteIso} from "./bestellung/zustand.js";
@@ -11,8 +11,11 @@ import {pruefzugang} from "./pruefzugang.js";
 
 /* Zustand außerhalb der Bestelloberfläche (deren Zustand ist zustand aus bestellung/). */
 const seite = {
+  hinweise: 0,                     // offene Hinweise laut Status (Zahl an „Meldungen“)
   statusNr: 0, statusLauf: null,   // jüngste Statusabfrage
+  statusAntwort: null,             // ihre Antwort {ok, daten}, auch eine gescheiterte
   beendet: false,                  // LunchLoop wurde über „Beenden“ ganz beendet
+  meldungStelle: null,             // Platz des Eintrags unter „Meldungen“, dessen Ergebnis gerade offen ist
   automatikSpeichert: false,       // ein Speichervorgang der Automatik läuft
   erststartGezeigt: false,         // Hinweis beim ersten Start, einmal je Seitenaufruf
   menues: null,                    // Menüs für das Kinderformular
@@ -71,10 +74,49 @@ function bannerZeigen(status) {
   b.hidden = texte.length === 0;
   b.className = "banner" + (status.seitencheck ? " fehler" : "");
   b.textContent = texte.join(" ");
-  const offen = (status.hinweise || []).length;
+  seite.hinweise = (status.hinweise || []).length;
+  plaketteZeigen();
+}
+function plaketteZeigen() {
+  const offen = seite.hinweise + meldungenOffen().length;
   const plakette = $("#meldungszahl");
   plakette.hidden = offen === 0;
   plakette.textContent = offen;
+}
+function meldungenSichtbar() { return location.hash.startsWith("#/meldungen"); }
+/* Ergebnisse, die noch niemand angesehen hat, stehen oben unter „Meldungen“ und zählen dort mit. */
+function meldungenGeaendert() {
+  plaketteZeigen();
+  if (meldungenSichtbar()) ergebnisseZeigen();
+}
+function ergebnisseZeigen() {
+  const ort = $("#neue-ergebnisse");
+  if (ort) {
+    // Unveränderte Einträge bleiben stehen: Wer gerade einen bedient, behält den Tastaturfokus (Review PR #75).
+    const alt = new Map([...ort.children].map((e) => [e.dataset.stand, e])), fokus = ort.contains(document.activeElement) ? document.activeElement.closest("[data-auftrag]").dataset.auftrag : null;
+    const neu = meldungenOffen().map((m) => {
+      const stand = JSON.stringify([m.id, m.zeit, m.text, m.problem]);
+      return alt.get(stand) || el("div", {klasse: "meldung" + (m.problem ? " schlecht" : " gut"), "data-auftrag": m.id, "data-stand": stand},
+        el("p", {}, `${m.text} (${zeit(m.zeit)})`), el("button", {klasse: "knopf", type: "button", onclick: (e) => {
+          seite.meldungStelle = [...ort.children].indexOf(e.currentTarget.closest("[data-auftrag]"));
+          return m.oeffnen();
+        }}, "Ansehen"));
+    });
+    for (const e of alt.values()) if (!neu.includes(e)) e.remove();
+    neu.forEach((e, i) => { if (ort.children[i] !== e) ort.insertBefore(e, ort.children[i] || null); });
+    if (fokus !== null && !ort.contains(document.activeElement)) (neu.find((e) => e.dataset.auftrag === fokus)?.querySelector("button") || $("main")).focus({preventScroll: true});  // geklärt oder anderswo angesehen
+  }
+  const leer = $("#keine-meldungen");
+  if (leer) leer.hidden = !!meldungenOffen().length;
+}
+/* Das Ergebnisfenster ist zu, und sein Eintrag steht als angesehen nicht mehr da: weiter beim nächsten, sonst im Inhalt (Review PR #75). */
+function meldungsfokusZurueck() {
+  const stelle = seite.meldungStelle;
+  seite.meldungStelle = null;
+  const e = document.activeElement, verloren = e === document.body || !!e.closest("dialog:not([open])");  // wie fokusZurueck() in bestellung/fenster.js
+  if (stelle === null || !meldungenSichtbar() || !verloren) return;  // steht er noch da, gibt ihm der Browser den Fokus zurück
+  const eintraege = $("#neue-ergebnisse")?.children || [];
+  (eintraege[Math.min(stelle, eintraege.length - 1)]?.querySelector("button") || $("main")).focus({preventScroll: true});
 }
 async function statusLaden() {
   // Nur die jüngste Statusabfrage zählt: eine verspätete Antwort darf einen neueren Fehler nie wieder überschreiben.
@@ -88,6 +130,7 @@ async function statusLaden() {
 async function statusAnwenden(nr) {
   const r = await api("GET", "status");
   if (nr !== seite.statusNr) return null;
+  seite.statusAntwort = r;
   if (r.ok) {
     bannerZeigen(r.daten); updateZeigen(r.daten.update); erststartZeigen(r.daten);
     statusUebernehmen(r.daten);
@@ -362,9 +405,17 @@ async function ansichtAutomatik(ziel, gespeichert = null, konflikt = null) {
     ...ergebnisse].filter(Boolean));  // ohne Pause kein Text „null“
 }
 
+/* Steht das Ergebnis noch als neue Meldung da, öffnet es wie dort: Dann gilt es überall als angesehen (Review PR #75). Eine kombinierte Aktion steht hier mit
+   zwei Aufträgen (<Kennung>-ab und <Kennung>-be), die Meldung zeigt beide Ergebnisse zusammen. */
+function auftragAnsehen(a) {
+  const neu = meldungenOffen().find((m) => m.fertig && [m.id, m.id + "-ab", m.id + "-be"].includes(a.id));
+  return neu ? neu.oeffnen() : ergebnisZeigen(a.ergebnis);
+}
 /* --- Meldungen ---------------------------------------------------------------------------------------------------- */
 async function ansichtMeldungen(ziel) {
-  const [s, p, au] = await Promise.all([api("GET", "status"), api("GET", "protokoll"), api("GET", "auftraege")]);
+  const [p, au] = await Promise.all([api("GET", "protokoll"), api("GET", "auftraege")]);
+  await statusLaden();  // danach: So steht jede hier als fertig gelistete Bestellung auch schon unter den neuen Ergebnissen, und „Ansehen“ bestätigt sie (Review PR #75)
+  const s = seite.statusAntwort;
   const wiederholen = el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden");
   const hinweise = s.ok ? (s.daten.hinweise || []) : [];
   const liste = hinweise.map((h) => el("div", {klasse: "meldung"}, el("p", {}, h.text),
@@ -372,17 +423,18 @@ async function ansichtMeldungen(ziel) {
   const eintraege = (p.ok ? (p.daten.protokoll || []) : []).map((e) => el("tr", {}, el("td", {}, zeit(e.zeit)), el("td", {}, (e.ok ? "OK" : "Problem") + " · " + [e.quelle, e.ziel, e.meldung].filter(Boolean).join(" · "))));
   const auftraege = (au.ok ? au.daten.auftraege : []).map((a) => el("tr", {}, el("td", {}, zeit(a.zeit)),
     el("td", {}, a.status === "fertig" ? (a.ergebnis.aktion === "abbestellen" ? "Abbestellung" : "Bestellung") : a.status === "laeuft" ? "Läuft noch" : "Ergebnis unbekannt"),
-    el("td", {}, a.status === "fertig" ? el("button", {klasse: "knopf", type: "button", onclick: () => ergebnisZeigen(a.ergebnis)}, "Ansehen") : "")));
-  ziel.replaceChildren(el("h1", {}, "Meldungen"),
+    el("td", {}, a.status === "fertig" ? el("button", {klasse: "knopf", type: "button", onclick: () => auftragAnsehen(a)}, "Ansehen") : "")));
+  ziel.replaceChildren(...[el("h1", {}, "Meldungen"), el("div", {id: "neue-ergebnisse"}),
     s.ok && s.daten.seitencheck ? el("p", {klasse: "meldung schlecht"}, "Seite geändert: " + s.daten.seitencheck.text) : null,
     ...(!s.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Meldungen konnten nicht geladen werden: " + s.daten.fehler), wiederholen]
-      : liste.length ? liste : [el("p", {klasse: "muted"}, "Keine offenen Meldungen.")]),
+      : liste.length ? liste : [el("p", {klasse: "muted", id: "keine-meldungen"}, "Keine offenen Meldungen.")]),
     el("h3", {}, "Letzte Bestellungen"),
     ...(!au.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die letzten Bestellungen konnten nicht geladen werden: " + au.daten.fehler)]
       : [auftraege.length ? el("table", {id: "auftraege"}, el("tbody", {}, auftraege)) : el("p", {klasse: "muted"}, "Noch keine Bestellungen.")]),
     el("h3", {}, "Letzte Abrufe"),
     ...(!p.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die letzten Abrufe konnten nicht geladen werden: " + p.daten.fehler), s.ok ? wiederholen : null]
-      : [eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe.")]));
+      : [eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe.")])].filter(Boolean));  // ohne geänderte Seite kein Text „null“
+  ergebnisseZeigen();
 }
 
 /* --- MensaMax und Fristen ---------------------------------------------------------------------------------------- */
@@ -487,6 +539,7 @@ window.addEventListener("hashchange", neuLaden);
 $("#fenster").addEventListener("close", async () => {
   for (const feld of $("#fenster").querySelectorAll('input[type="password"]')) feld.value = "";  // Kennwörter bleiben nie im geschlossenen Fenster
   if (seite.beendet) return;
+  meldungsfokusZurueck();
   if (essenSichtbar() && ansichtAufgebaut()) await ansichtAbgleichen(await statusLaden());
 });
 // „Zum Inhalt“ fokussiert nur den Inhalt und ändert die Adresse nicht (sonst deutete der Router „#inhalt“ als Ansicht).
@@ -497,7 +550,7 @@ einrichten({
   name: "LunchLoop", tag: "Kita-Tag", fristVon: "der Kita", menuewahl: true, detailtafel: true,
   leer: "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen.",
   spaeter: "LunchLoop später unter „Meldungen“ ansehen",
-  api, statusLaden, neuLaden, sichtbar: essenSichtbar, abrufknopf: () => null, leistenUnten: ".navigation",
+  api, statusLaden, neuLaden, sichtbar: essenSichtbar, abrufknopf: () => null, meldungenGeaendert, meldungenOeffnen: () => { location.hash = "#/meldungen"; }, leistenUnten: ".navigation",
 });
 pruefzugang({statusLaden, neuLaden, kuerzelAus});
 (async () => {
