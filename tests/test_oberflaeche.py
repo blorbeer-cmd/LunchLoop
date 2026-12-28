@@ -4512,6 +4512,14 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#fenster")).to_contain_text("Nicht gebucht")
         expect(seite.locator("#meldungszahl")).to_have_text("1")
         self.assertEqual([f["id"] for f in self.dienst.bestellungen()["fertig"]], ["auftrag-0-ohne-seite"])
+        # Review PR #75: Auch unter „Letzte Bestellungen“ angesehen heißt überall angesehen.
+        seite.keyboard.press("Escape")
+        for zeile in seite.locator("#auftraege").get_by_role("button", name="Ansehen").all():
+            zeile.click()
+            seite.get_by_role("heading", name="Ergebnis").wait_for()
+            seite.keyboard.press("Escape")
+        expect(seite.locator("#meldungszahl")).to_be_hidden()
+        self.assertEqual(self.dienst.bestellungen()["fertig"], [])
 
     def test_meldung_folgt_der_klaerung_eines_unklaren_tages(self):
         # Review PR #75: Text und Ergebnis der Meldung gelten auch dann noch, wenn ein späterer Abruf den Tag bestätigt; sie erscheint nicht noch einmal.
@@ -4561,6 +4569,73 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.get_by_role("heading", name="Ergebnis nicht geladen")).to_be_visible()
         seite.evaluate("document.getElementById('fenster').close()")
         expect(seite.locator(".kurzkarte")).to_contain_text("1 Essen bestellt")
+
+    def meldungen_nach_durchgang(self, bestellt):
+        """Bestellt zwei ungelesene Tage, bei denen MensaMax erst beim Lesen zeigt, dass `bestellt` davon schon bestellt sind; das Fenster ist inzwischen zu."""
+        self.anbieter.bestellt = {("anna", MONTAG + timedelta(days=7 + n)) for n in range(bestellt)}
+        seite = self.ungelesene_woche()
+        begonnen, weiter, echt = threading.Event(), threading.Event(), abruf.playwright_pruefen
+        self.addCleanup(weiter.set)
+
+        def haengt(*angaben):
+            begonnen.set()
+            weiter.wait(20)
+            return echt(*angaben)
+        seite.evaluate("""() => { window.gesehen = []; new MutationObserver((l) => l.forEach((x) => x.addedNodes.forEach((n) => gesehen.push(n.querySelector('.kurztext').textContent))))
+            .observe(document.getElementById('kurzmeldung'), {childList: true}); }""")
+        for tag in ("2026-12-14", "2026-12-15"):
+            seite.locator(f'[id="w-anna|{tag}"]').check()
+        seite.locator("#aktion").click()
+        with patch.object(abruf, "playwright_pruefen", haengt):
+            seite.locator("#bestaetigen").click()
+            self.assertTrue(begonnen.wait(15))
+            seite.evaluate("document.getElementById('fenster').close()")
+            weiter.set()
+            seite.wait_for_function("() => zustand.wartet.size === 0 && meldungenOffen().length === 1", timeout=15000)
+        seite.evaluate("statusLaden()")
+        return seite.evaluate("[gesehen, meldungenOffen().map((m) => [m.text, m.problem])]")
+
+    def test_meldung_zaehlt_schon_bestellte_tage_als_uebersprungen(self):
+        # Review PR #75: Für einen Moment hieß ein bereits bestelltes Essen „nicht bestellt“, bis der Stand des Dienstes kam.
+        text = "1 Essen bestellt, 1 übersprungen"
+        self.assertEqual(self.meldungen_nach_durchgang(1), [[text], [[text, False]]])
+
+    def test_meldung_wenn_alle_tage_schon_bestellt_waren(self):
+        text = "2 Essen übersprungen"
+        self.assertEqual(self.meldungen_nach_durchgang(2), [[text], [[text, False]]])
+
+    def test_lange_kurze_meldung_bleibt_im_niedrigen_fenster_erreichbar(self):
+        # Review PR #75: Bei 200 % Schrift und 300 px Höhe lag „Ansehen“ über dem oberen Rand.
+        seite = self.seite("handy", woche=None)
+        seite.set_viewport_size({"width": 390, "height": 300})
+        seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+        seite.evaluate("""ergebnisAnzeigen({marke: -1, id: 'lang'}, () => fensterOeffnen('Ergebnis'), ergebnisMeldung([
+          {aktion: 'abbestellen', gebucht: 12, nicht_gebucht: 3, unklar: 2}, {aktion: 'bestellen', gebucht: 14, nicht_gebucht: 5, unklar: 1, uebersprungen: 4}]))""")
+        karte = seite.locator(".kurzkarte")
+        karte.get_by_role("button", name="Ansehen").focus()  # hält sie offen
+        seite.wait_for_function("""() => { const k = document.querySelector('.kurzkarte'), r = k.getBoundingClientRect(); return !k.getAnimations().length && r.top >= 0 && r.bottom <= innerHeight; }""")
+        text, knopf = seite.evaluate("""() => { const k = document.querySelector('.kurzkarte'), t = k.querySelector('.kurztext'), b = k.querySelector('button'), r = (e) => e.getBoundingClientRect();
+          k.scrollTop = 0; const oben = r(t).top >= r(k).top; k.scrollTop = k.scrollHeight; const u = r(b); return [oben, b.contains(document.elementFromPoint(u.x + u.width / 2, u.y + u.height / 2))]; }""")
+        self.assertEqual((text, knopf), (True, True))
+        self.assertTrue(karte.evaluate("(k) => { const r = k.getBoundingClientRect(); return k.scrollWidth <= k.clientWidth && r.left >= 0 && r.right <= innerWidth; }"))
+        karte.get_by_role("button", name="Ansehen").click()
+        expect(seite.locator("#fenster")).to_be_visible()
+
+    def test_neue_meldung_laesst_den_tastaturfokus_in_der_liste(self):
+        # Review PR #75: Jede Änderung baute die Liste neu und warf den Fokus auf die Seite zurück.
+        seite = self.seite("pc", woche=None)
+        melden = "(m) => ergebnisAnzeigen({marke: -1, id: m.id}, () => {}, m)"
+        seite.evaluate(melden, {"id": "auftrag-a", "text": "1 Essen unklar, bitte prüfen", "problem": True, "zeit": "2026-12-07T06:00:00+01:00"})
+        seite.get_by_role("link", name="Meldungen").click()
+        eintrag = seite.locator('#neue-ergebnisse [data-auftrag="auftrag-a"]')
+        eintrag.get_by_role("button", name="Ansehen").focus()
+        fokus = "document.activeElement.closest('[data-auftrag]')?.dataset.auftrag"
+        seite.evaluate(melden, {"id": "auftrag-b", "text": "2 Essen bestellt", "zeit": "2026-12-07T07:00:00+01:00"})
+        self.assertEqual(seite.locator("#neue-ergebnisse > *").evaluate_all("(l) => l.map((e) => e.dataset.auftrag)"), ["auftrag-b", "auftrag-a"])
+        self.assertEqual(seite.evaluate(fokus), "auftrag-a")
+        seite.evaluate(melden, {"id": "auftrag-a", "text": "1 Essen bestellt", "zeit": "2026-12-07T06:00:00+01:00"})  # inzwischen geklärt
+        expect(eintrag).to_contain_text("1 Essen bestellt")
+        self.assertEqual(seite.evaluate(fokus), "auftrag-a")
 
     def test_text_der_meldung_nennt_das_ergebnis(self):
         seite = self.seite("pc", woche=None)

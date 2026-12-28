@@ -5,6 +5,7 @@ import {freiUnten} from "./laufkreis.js";
 import {app} from "./zustand.js";
 
 const DAUER_MS = 6000, DAUER_PROBLEM_MS = 12000, TAKT_MS = 250;
+const RAND = 8;  // px zum Bildrand, wie in bestellung.css
 const EINZELN = 2;  // warten mehr, nennt eine Meldung nur ihre Zahl
 const SPEICHER = "bestellung-angekuendigt", GEMERKT = 60;
 
@@ -102,9 +103,11 @@ function schliessen() {
   karte.remove();
   if (fokus) (vorher?.isConnected ? vorher : $("main"))?.focus({preventScroll: true});
 }
-/* Über den Leisten, die unten schweben, und über dem Fortschrittskreis. */
+/* Über den Leisten, die unten schweben, und über dem Fortschrittskreis. Reicht die Höhe dafür nicht (große Schrift, niedriges Fenster), rückt sie so weit
+   nach unten, dass sie ganz im Bild bleibt; eine noch höhere Karte scrollt (Review PR #75). */
 function platzieren() {
-  const ort = $("#kurzmeldung"), r = ort.getBoundingClientRect(), unten = `${freiUnten(r.left, r.right, true)}px`;
+  const ort = $("#kurzmeldung"), r = ort.getBoundingClientRect();
+  const unten = `${Math.max(RAND, Math.min(freiUnten(r.left, r.right, true), innerHeight - r.height - RAND))}px`;
   if (ort.style.getPropertyValue("--unten") !== unten) ort.style.setProperty("--unten", unten);
 }
 

@@ -88,8 +88,19 @@ function meldungenGeaendert() {
   if (meldungenSichtbar()) ergebnisseZeigen();
 }
 function ergebnisseZeigen() {
-  $("#neue-ergebnisse")?.replaceChildren(...meldungenOffen().map((m) => el("div", {klasse: "meldung" + (m.problem ? " schlecht" : " gut")},
-    el("p", {}, `${m.text} (${zeit(m.zeit)})`), el("button", {klasse: "knopf", type: "button", onclick: m.oeffnen}, "Ansehen"))));
+  const ort = $("#neue-ergebnisse");
+  if (ort) {
+    // Unveränderte Einträge bleiben stehen: Wer gerade einen bedient, behält den Tastaturfokus (Review PR #75).
+    const alt = new Map([...ort.children].map((e) => [e.dataset.stand, e])), fokus = ort.contains(document.activeElement) ? document.activeElement.closest("[data-auftrag]").dataset.auftrag : null;
+    const neu = meldungenOffen().map((m) => {
+      const stand = JSON.stringify([m.id, m.zeit, m.text, m.problem]);
+      return alt.get(stand) || el("div", {klasse: "meldung" + (m.problem ? " schlecht" : " gut"), "data-auftrag": m.id, "data-stand": stand},
+        el("p", {}, `${m.text} (${zeit(m.zeit)})`), el("button", {klasse: "knopf", type: "button", onclick: m.oeffnen}, "Ansehen"));
+    });
+    for (const e of alt.values()) if (!neu.includes(e)) e.remove();
+    neu.forEach((e, i) => { if (ort.children[i] !== e) ort.insertBefore(e, ort.children[i] || null); });
+    if (fokus !== null && !ort.contains(document.activeElement)) (neu.find((e) => e.dataset.auftrag === fokus)?.querySelector("button") || $("main")).focus({preventScroll: true});  // geklärt oder anderswo angesehen
+  }
   const leer = $("#keine-meldungen");
   if (leer) leer.hidden = !!meldungenOffen().length;
 }
@@ -379,6 +390,11 @@ async function ansichtAutomatik(ziel, gespeichert = null, konflikt = null) {
     ...ergebnisse].filter(Boolean));  // ohne Pause kein Text „null“
 }
 
+/* Steht das Ergebnis noch als neue Meldung da, öffnet es wie dort: Dann gilt es überall als angesehen (Review PR #75). */
+function auftragAnsehen(a) {
+  const neu = meldungenOffen().find((m) => m.id === a.id && m.fertig);
+  return neu ? neu.oeffnen() : ergebnisZeigen(a.ergebnis);
+}
 /* --- Meldungen ---------------------------------------------------------------------------------------------------- */
 async function ansichtMeldungen(ziel) {
   const [s, p, au] = await Promise.all([api("GET", "status"), api("GET", "protokoll"), api("GET", "auftraege")]);
@@ -389,7 +405,7 @@ async function ansichtMeldungen(ziel) {
   const eintraege = (p.ok ? (p.daten.protokoll || []) : []).map((e) => el("tr", {}, el("td", {}, zeit(e.zeit)), el("td", {}, (e.ok ? "OK" : "Problem") + " · " + [e.quelle, e.ziel, e.meldung].filter(Boolean).join(" · "))));
   const auftraege = (au.ok ? au.daten.auftraege : []).map((a) => el("tr", {}, el("td", {}, zeit(a.zeit)),
     el("td", {}, a.status === "fertig" ? (a.ergebnis.aktion === "abbestellen" ? "Abbestellung" : "Bestellung") : a.status === "laeuft" ? "Läuft noch" : "Ergebnis unbekannt"),
-    el("td", {}, a.status === "fertig" ? el("button", {klasse: "knopf", type: "button", onclick: () => ergebnisZeigen(a.ergebnis)}, "Ansehen") : "")));
+    el("td", {}, a.status === "fertig" ? el("button", {klasse: "knopf", type: "button", onclick: () => auftragAnsehen(a)}, "Ansehen") : "")));
   ziel.replaceChildren(...[el("h1", {}, "Meldungen"), el("div", {id: "neue-ergebnisse"}),
     s.ok && s.daten.seitencheck ? el("p", {klasse: "meldung schlecht"}, "Seite geändert: " + s.daten.seitencheck.text) : null,
     ...(!s.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Meldungen konnten nicht geladen werden: " + s.daten.fehler), wiederholen]
