@@ -1,4 +1,9 @@
-# Aktueller Auftrag: Ausrichtung und Abstände aller Fenster
+# Aktueller Auftrag: Kalender und Vorschau in niedrigen Fenstern
+
+**28.12.2026** · Fund aus dem Codex-Review des Nutzers zu homebase PR #105: Bei großer Schrift und wenig Höhe verdeckt die Fußleiste in „Eigener Zeitraum“ alle Tage. Kleiner eigener PR (Kern 1.22.1),
+die Bestellvorschau hatte dieselbe Schwäche. homebase übernimmt ihn in PR #105. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Ausrichtung und Abstände aller Fenster, erledigt (PR #73)
 
 **27.12.2026** · Rückmeldung des Nutzers zu „Auswahl aufheben?“ in homebase am Handy: Der Abstand unter dem Titel ist zu groß, der über den Knöpfen zu klein, das Kreuz neben „Abbrechen“ wohl überflüssig.
 Alle Fenster sollen geprüft werden. Einheitliche Regeln in `DESIGN.md` (Kern 1.22.0, baut auf PR #74 auf), homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein
