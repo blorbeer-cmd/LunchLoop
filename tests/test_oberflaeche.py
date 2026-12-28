@@ -5368,6 +5368,29 @@ class Oberflaeche(unittest.TestCase):
                     seite.locator('#fenster input[type="file"]').set_input_files({"name": "x.png", "mimeType": "image/png", "buffer": b"kein Bild"})
                     seite.wait_for_function(sichtbar, arg=[".foto-meldung.fehler", ""])
 
+    def test_mit_tab_liegt_auch_bei_grosser_schrift_kein_feld_hinter_der_knopfreihe(self):
+        # Codex-Review von homebase PR #105: Bei großer Schrift ist die Knopfreihe höher als eine feste Reserve.
+        lage = """() => { const f = document.querySelector('#fenster'), e = document.activeElement, fuss = f.querySelector('.f-fuss');
+          if (fuss.contains(e)) return 'fuss';
+          const r = (e.closest('label') && e.offsetHeight < 2 ? e.closest('label') : e).getBoundingClientRect(), w = f.getBoundingClientRect();
+          return r.bottom <= fuss.getBoundingClientRect().top + 1 || r.top < w.top ? 'frei' : (e.name || e.textContent || e.type) + ' ' + Math.round(r.bottom - fuss.getBoundingClientRect().top); }"""
+        kontext = self.browser.new_context(viewport={"width": 390, "height": 560})
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(self.app.startadresse())
+        self.kinder_oeffnen(seite)
+        seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+        seite.locator("#kind-neu").click()
+        seite.wait_for_function("() => document.querySelector('#fenster').getAnimations().length === 0")
+        self.assertGreater(seite.locator("#fenster .f-fuss").bounding_box()["height"], 80)
+        for _ in range(60):
+            seite.keyboard.press("Tab")
+            stand = seite.evaluate(lage)
+            if stand == "fuss":
+                break
+            self.assertEqual(stand, "frei")
+        self.assertEqual(stand, "fuss")
+
     def test_kennwort_wird_bei_jedem_schliessen_des_fensters_geleert(self):
         seite = self.seite("pc")
         for schliessen in (lambda: seite.keyboard.press("Escape"), lambda: seite.mouse.click(5, 5),

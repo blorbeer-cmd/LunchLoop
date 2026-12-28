@@ -7,8 +7,21 @@ import {zustand} from "./zustand.js";
 export const schliessenKnopf = (text = "Schließen", merkmale = {}) =>
   el("button", {klasse: "knopf", type: "button", "data-schliesst": "", onclick: () => $("#fenster").close(), ...merkmale}, text);
 
-/* Knopfreihe am Ende eines Fensters: links „Abbrechen“, rechts die Hauptaktion. */
-export const fensterFuss = (...knoepfe) => el("div", {klasse: "f-fuss"}, ...knoepfe);
+/* Knopfreihe am Ende eines Fensters: links „Abbrechen“, rechts die Hauptaktion. Sie haftet unten und wächst mit großer Schrift: Das Fenster hält ihre
+   gemessene Höhe beim Scrollen frei, und das Feld mit dem Fokus bleibt darüber sichtbar (Codex-Review von homebase PR #105). */
+const fussHoehe = new ResizeObserver((eintraege) => {
+  for (const {target: fuss} of eintraege) {
+    const f = fuss.closest("dialog"), fokus = document.activeElement;
+    if (!f) { fussHoehe.unobserve(fuss); continue; }
+    f.style.scrollPaddingBottom = `${fuss.offsetHeight}px`;
+    if (f.contains(fokus) && !fuss.contains(fokus) && fokus !== f) fokus.scrollIntoView({block: "nearest"});
+  }
+});
+export function fensterFuss(...knoepfe) {
+  const fuss = el("div", {klasse: "f-fuss"}, ...knoepfe);
+  fussHoehe.observe(fuss);
+  return fuss;
+}
 
 /* Meldung in einem Fenster zeigen und ins Bild holen: In langen Fenstern steht sie sonst hinter der festen Knopfreihe (Review PR #73, Runde 2). */
 export function fensterMeldung(meldung, text) {
@@ -22,6 +35,7 @@ export function fensterOeffnen(titel, ...inhalt) {
   const f = $("#fenster");
   zustand.dialogNr += 1;
   f.oncancel = null;
+  f.style.scrollPaddingBottom = "";  // setzt fensterFuss()
   f.replaceChildren(el("div", {klasse: "kopf"}, el("h2", {id: "fenster-titel"}, titel),
     el("button", {klasse: "schliessen", type: "button", "aria-label": "Fenster schließen", onclick: () => fensterAbbrechen(f)}, symbol("schliessen"))), ...inhalt.flat().filter((t) => t != null && t !== false));  // leere Teile (z. B. eine leere Ergebnisliste) nie als Text „null“
   if (!f.open) {

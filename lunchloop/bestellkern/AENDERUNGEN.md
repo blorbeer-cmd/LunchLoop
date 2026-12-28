@@ -387,5 +387,6 @@ Einheitliche Abstände und Knöpfe in allen Fenstern (Rückmeldung des Nutzers v
   bricht die Bestellung nicht ab (Review von homebase PR #105).
 - In langen Fenstern bleibt die Knopfreihe unten stehen, damit „Schließen“ oder „Abbrechen“ immer zu sehen ist (Review von PR #73).
 - Fehlermeldungen in Fenstern kommen über der festen Knopfreihe ins Bild, auch beim Foto (zweites Review von PR #73).
+- Felder mit dem Tastaturfokus bleiben auch bei großer Schrift über der Knopfreihe: Das Fenster hält ihre gemessene Höhe frei (Codex-Review von homebase PR #105).
 - Neu für die App: `schliessenKnopf()`, `fensterFuss()` und `fensterMeldung()` in `fenster.js`. Eigene Fenster kennzeichnen ihren Knopf zum Schließen mit `data-schliesst`.
 - Python-Teil unverändert.
