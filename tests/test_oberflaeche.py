@@ -4521,6 +4521,29 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#meldungszahl")).to_be_hidden()
         self.assertEqual(self.dienst.bestellungen()["fertig"], [])
 
+    def test_meldungen_zeigt_beim_oeffnen_was_seit_dem_letzten_abgleich_fertig_wurde(self):
+        # Viertes Review PR #75: Bis zum nächsten Abgleich stand dort „Keine offenen Meldungen“, und „Ansehen“ unter „Letzte Bestellungen“ bestätigte nichts.
+        self.kinder_anlegen()
+        seite = self.seite("pc", woche=None)
+        tage = [{"kind": "anna", "datum": MONTAG.isoformat()}]
+        konten = {"anna": konto_stand(self.dienst.speicher.mensamax_kennzeichen(), ["anna"])}
+        v = self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": konten})[1]
+        preise = [{"kind": k["kind"], "datum": t["datum"], "preis_cent": t["preis_cent"]} for k in v["kinder"] for t in k["tage"]]
+        status, daten = self.dienst.bestellen({"anfrage_id": "auftrag-dazwischen", "aktion": "bestellen", "tage": tage, "bestaetigt": {
+            "aktion": "bestellen", "tage": tage, "summe_cent": v["summe_cent"], "konto_stand": v["konto_stand"], "preise": preise}})
+        self.dienst.abschluss_merken("auftrag-dazwischen", status, daten)
+        self.assertEqual(seite.evaluate("meldungenOffen()"), [])  # der nächste Abgleich steht noch aus
+        seite.get_by_role("link", name="Meldungen").click()
+        expect(seite.locator("#auftraege")).to_be_visible()
+        expect(seite.locator("#neue-ergebnisse")).to_contain_text("1 Essen bestellt")
+        expect(seite.locator("#keine-meldungen")).to_be_hidden()
+        with seite.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):
+            seite.locator("#auftraege").get_by_role("button", name="Ansehen").click()
+        expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
+        self.assertEqual(self.dienst.bestellungen()["fertig"], [])
+        seite.evaluate("statusLaden()")
+        self.assertEqual(seite.evaluate("meldungenOffen()"), [])
+
     def test_meldung_folgt_der_klaerung_eines_unklaren_tages(self):
         # Review PR #75: Text und Ergebnis der Meldung gelten auch dann noch, wenn ein späterer Abruf den Tag bestätigt; sie erscheint nicht noch einmal.
         self.kinder_anlegen()

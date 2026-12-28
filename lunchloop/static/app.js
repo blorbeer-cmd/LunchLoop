@@ -13,6 +13,7 @@ import {pruefzugang} from "./pruefzugang.js";
 const seite = {
   hinweise: 0,                     // offene Hinweise laut Status (Zahl an „Meldungen“)
   statusNr: 0, statusLauf: null,   // jüngste Statusabfrage
+  statusAntwort: null,             // ihre Antwort {ok, daten}, auch eine gescheiterte
   beendet: false,                  // LunchLoop wurde über „Beenden“ ganz beendet
   automatikSpeichert: false,       // ein Speichervorgang der Automatik läuft
   erststartGezeigt: false,         // Hinweis beim ersten Start, einmal je Seitenaufruf
@@ -116,6 +117,7 @@ async function statusLaden() {
 async function statusAnwenden(nr) {
   const r = await api("GET", "status");
   if (nr !== seite.statusNr) return null;
+  seite.statusAntwort = r;
   if (r.ok) {
     bannerZeigen(r.daten); updateZeigen(r.daten.update); erststartZeigen(r.daten);
     statusUebernehmen(r.daten);
@@ -397,7 +399,9 @@ function auftragAnsehen(a) {
 }
 /* --- Meldungen ---------------------------------------------------------------------------------------------------- */
 async function ansichtMeldungen(ziel) {
-  const [s, p, au] = await Promise.all([api("GET", "status"), api("GET", "protokoll"), api("GET", "auftraege")]);
+  const [p, au] = await Promise.all([api("GET", "protokoll"), api("GET", "auftraege")]);
+  await statusLaden();  // danach: So steht jede hier als fertig gelistete Bestellung auch schon unter den neuen Ergebnissen, und „Ansehen“ bestätigt sie (Review PR #75)
+  const s = seite.statusAntwort;
   const wiederholen = el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden");
   const hinweise = s.ok ? (s.daten.hinweise || []) : [];
   const liste = hinweise.map((h) => el("div", {klasse: "meldung"}, el("p", {}, h.text),
