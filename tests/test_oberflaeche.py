@@ -4562,6 +4562,34 @@ class Oberflaeche(unittest.TestCase):
         karte.get_by_role("button", name="Ansehen").click()
         expect(seite.locator("#neue-ergebnisse .meldung")).to_have_count(4)
 
+    def test_mehrere_ergebnisse_einer_antwort_erscheinen_als_eine_kurze_meldung(self):
+        # Drittes Review PR #75: Beim Öffnen der App erschienen drei wartende Ergebnisse nacheinander einzeln.
+        self.kinder_anlegen()
+        zahlen = {"aktion": "bestellen", "gebucht": 1, "nicht_gebucht": 0, "unklar": 0, "stand_unbekannt": 0, "uebersprungen": 0}
+        fertig = [{"id": f"auftrag-{nr}-ohne-seite", "zeit": f"2026-12-07T08:0{nr}:00+01:00", "beides": False, "teile": [zahlen], "abgebrochen": False, "stopp": None} for nr in range(3)]
+        with patch.object(self.dienst, "bestellungen", lambda: {"laufend": [], "fertig": fertig}):
+            seite = self.seite("handy", woche=None)
+            expect(seite.locator(".kurztext")).to_have_text("3 neue Meldungen")
+
+    def test_ansehen_eines_anderen_ergebnisses_haelt_die_kurze_meldung_nur_an(self):
+        # Drittes Review PR #75: „Ansehen“ bei Auftrag B nahm auch die Karte von Auftrag A weg, und sie kam nicht wieder.
+        seite = self.seite("pc", woche=None)
+        seite.evaluate("['a', 'b'].forEach((id) => ergebnisAnzeigen({marke: -1, id}, () => fensterOeffnen(`Fenster ${id}`), `Ergebnis ${id}`))")
+        text = seite.locator(".kurztext")
+        expect(text).to_have_text("Ergebnis a")
+        seite.evaluate("meldungenOffen().find((m) => m.id === 'b').oeffnen()")
+        expect(seite.get_by_role("heading", name="Fenster b")).to_be_visible()
+        seite.wait_for_timeout(6800)  # länger als ihre Dauer: Dass nichts geschieht, meldet kein Ereignis
+        seite.evaluate("document.getElementById('fenster').close()")
+        expect(text).to_have_text("Ergebnis a")
+        expect(text).to_have_count(0, timeout=9000)  # danach läuft ihre Zeit weiter
+        self.assertEqual(seite.evaluate("meldungenOffen().map((m) => m.id)"), ["a"])
+        # Aus einer Sammelmeldung verschwindet nur das angesehene Ergebnis.
+        seite.evaluate("['c', 'd', 'e'].forEach((id) => ergebnisAnzeigen({marke: -1, id}, () => fensterOeffnen(`Fenster ${id}`), `Ergebnis ${id}`))")
+        expect(text).to_have_text("3 neue Meldungen")
+        seite.evaluate("meldungenOffen().find((m) => m.id === 'd').oeffnen()")
+        expect(text).to_have_text("2 neue Meldungen")
+
     def test_nicht_geladenes_ergebnis_bleibt_als_meldung(self):
         self.kinder_anlegen()
         seite = self.seite("pc")
