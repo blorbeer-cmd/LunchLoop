@@ -2562,6 +2562,29 @@ class Oberflaeche(unittest.TestCase):
         weiter.set()
         browserlauf_abwarten(self.dienst)
 
+    def test_karte_auf_niedrigem_bildschirm_mit_erreichbarem_abbrechen(self):
+        # Review PR #74: Die unteren Leisten schieben den Kreis fast an den oberen Rand, über ihm blieb kein Platz für die Karte.
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=1)
+        self.assertEqual(self.dienst.abruf_starten("2026-12-07")[0], 202)
+        self.assertTrue(erreicht.wait(15))
+        seite = self.seite("handy")
+        karte, kreis = seite.locator("#laufkarte"), seite.locator("#laufkreis")
+        expect(seite.locator("#abruf-laeuft")).to_be_visible()
+        for hoehe, drunter in ((200, True), (667, False)):
+            with self.subTest(hoehe=hoehe):
+                seite.set_viewport_size({"width": 375, "height": hoehe})
+                seite.evaluate("scrollTo(0, 400)")
+                self.kreis_frei(seite)
+                kreis.click()
+                expect(karte).to_be_visible()
+                self.assertEqual(karte.bounding_box()["y"] > kreis.bounding_box()["y"], drunter)
+                karte.get_by_role("button", name="Abbrechen").click(trial=True, timeout=5000)
+                seite.keyboard.press("Escape")
+                expect(karte).to_have_count(0)
+        weiter.set()
+        browserlauf_abwarten(self.dienst)
+
     def test_tastaturfokus_am_ende_eines_abrufs_nur_auf_sichtbarem(self):
         # Review PR #72: Der Fokus stand auf der weggescrollten Leiste und ging mit dem Ende des Abrufs auf den ebenso unsichtbaren Abrufknopf.
         self.kinder_anlegen()
