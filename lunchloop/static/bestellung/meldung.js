@@ -24,7 +24,7 @@ export function meldungenOffen() {
   return [...offen.values()].map(({id, zeit, text, problem, fertig}) => ({id, zeit, text, problem, fertig, oeffnen: () => oeffnen(id)}))
     .sort((a, b) => Date.parse(b.zeit) - Date.parse(a.zeit));
 }
-export const istGemeldet = (id) => !!offen.get(id)?.fertig;
+export const istGemeldet = (id, text = null) => { const m = offen.get(id); return !!m?.fertig && (text === null || m.text === text); };
 
 /* Eine Meldung je Auftrag: Ein Ergebnis ersetzt den Zwischenstand desselben Auftrags, nie die Meldung eines anderen. */
 export function melden({id = "", text, problem = false, fertig = true, zeit = null, vomDienst = null, oeffnen}) {

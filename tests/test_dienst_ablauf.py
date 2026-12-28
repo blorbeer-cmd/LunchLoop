@@ -1075,6 +1075,20 @@ class Beides(DienstBasis):
         self.dienst.abschluss_merken("auftrag-beides-1", status, antwort)
         self.assertEqual(self.dienst.bestellungen()["fertig"], [])
 
+    def test_zahlen_eines_fertigen_auftrags_folgen_der_spaeteren_klaerung(self):
+        # Review PR #75: Die Meldung blieb bei „unklar, bitte prüfen“, obwohl ein Abruf den Tag längst bestätigt hatte.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.abrufen()
+        self.anbieter.nach_senden_defekt = {("ben", DIENSTAG)}
+        status, antwort = self.beides()
+        self.dienst.abschluss_merken("auftrag-beides-1", status, antwort)
+        zahlen = lambda: [(t["aktion"], t["gebucht"], t["unklar"]) for t in self.dienst.bestellungen()["fertig"][0]["teile"]]  # noqa: E731
+        self.assertEqual(zahlen(), [("abbestellen", 1, 0), ("bestellen", 0, 1)])
+        self.anbieter.nach_senden_defekt = set()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), self.dienst.jetzt() + timedelta(minutes=5), None, [MONTAG])
+        self.dienst.buchungen_klaeren()  # wie nach jedem Abruf der App
+        self.assertEqual([zahlen(), zahlen()], [[("abbestellen", 1, 0), ("bestellen", 1, 0)]] * 2)
+
     def test_nicht_bestaetigtes_abbestellen_stoppt_das_bestellen(self):
         self.anbieter.bestellt = {("anna", MONTAG)}
         self.abrufen()

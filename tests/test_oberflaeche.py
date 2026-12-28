@@ -4508,6 +4508,28 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#meldungszahl")).to_have_text("1")
         self.assertEqual([f["id"] for f in self.dienst.bestellungen()["fertig"]], ["auftrag-0-ohne-seite"])
 
+    def test_meldung_folgt_der_klaerung_eines_unklaren_tages(self):
+        # Review PR #75: Text und Ergebnis der Meldung gelten auch dann noch, wenn ein späterer Abruf den Tag bestätigt; sie erscheint nicht noch einmal.
+        self.kinder_anlegen()
+        self.anbieter.nach_senden_defekt = {("anna", MONTAG)}
+        seite = self.seite("handy")
+        weiter = self.bestellung_haengt(seite, ("anna",))  # Montag und Dienstag; diese Seite bekommt die Antwort selbst
+        seite.locator("#fenster").evaluate("(f) => f.close()")
+        weiter.set()
+        texte = "meldungenOffen().map((m) => [m.text, m.problem])"
+        seite.wait_for_function("() => meldungenOffen().length === 1", timeout=15000)
+        self.assertEqual(seite.evaluate(texte), [["1 Essen bestellt, 1 unklar, bitte prüfen", True]])
+        seite.keyboard.press("Escape")
+        self.anbieter.nach_senden_defekt = set()
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), self.dienst.jetzt() + timedelta(minutes=5), None, [MONTAG])
+        self.dienst.buchungen_klaeren()  # wie nach jedem Abruf der App
+        seite.evaluate("statusLaden()")
+        self.assertEqual(seite.evaluate(texte), [["2 Essen bestellt", False]])
+        expect(seite.locator(".kurzkarte")).to_have_count(0)
+        seite.evaluate("meldungenOffen()[0].oeffnen()")
+        expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
+        expect(seite.locator("#fenster")).not_to_contain_text("Unklar")
+
     def test_kurze_meldung_wartet_auf_leser_und_fasst_viele_zusammen(self):
         self.kinder_anlegen()
         seite = self.seite("pc")

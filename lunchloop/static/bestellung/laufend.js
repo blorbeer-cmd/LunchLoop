@@ -170,8 +170,9 @@ const zwischenstand = einzeln(async () => { if (zustand.bestellungen.laufend.len
    Ergebnis dort. */
 function fertigZeigen(f) {
   if (zustand.wartet.has(f.id) || zustand.gezeigt.has(f.id)) return;
-  if (istGemeldet(f.id)) return;
-  ergebnisAnzeigen({marke: -1, id: f.id}, () => fertigOeffnen(f), {...ergebnisMeldung(f.teile, f), zeit: f.zeit, vomDienst: "fertig"});
+  const meldung = ergebnisMeldung(f.teile, f);
+  if (istGemeldet(f.id, meldung.text)) return;  // sonst hat sich seit der Meldung ein unklarer Tag geklärt: Die neue ersetzt sie, ohne noch einmal zu erscheinen
+  ergebnisAnzeigen({marke: -1, id: f.id}, () => fertigOeffnen(f), {...meldung, zeit: f.zeit, vomDienst: "fertig"});
 }
 
 async function fertigOeffnen(f) {

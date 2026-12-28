@@ -65,6 +65,11 @@ def fehler(status: HTTPStatus, text: str) -> tuple[HTTPStatus, dict]:
     return status, {"fehler": text}
 
 
+def ergebnis_zahlen(ergebnis: dict) -> dict:
+    """Aktion und Zahl der Essen je Ausgang, ohne Namen und Tage."""
+    return {"aktion": ergebnis.get("aktion"), **{liste: len(ergebnis.get(liste) or []) for liste in ERGEBNIS_LISTEN}}
+
+
 class Bestellsteuerung:
     MENUEWAHL = True
     BELEGT: tuple[type[Exception], ...] = (Belegt,)  # was browser_belegen meldet, wenn schon ein Browserlauf läuft
@@ -279,8 +284,7 @@ class Bestellsteuerung:
     def _fertig_merken(self, anfrage_id: str, daten: dict) -> None:
         eintrag = {"id": anfrage_id, "zeit": self.jetzt().isoformat(timespec="seconds"), "beides": "abbestellen" in daten,
                    "abgebrochen": bool(daten.get("abgebrochen")), "stopp": daten.get("stopp"),
-                   "teile": [{"aktion": teil.get("aktion"), **{liste: len(teil.get(liste) or []) for liste in ERGEBNIS_LISTEN}}
-                             for teil in ([daten["abbestellen"], daten.get("bestellen")] if "abbestellen" in daten else [daten]) if teil]}
+                   "teile": [ergebnis_zahlen(teil) for teil in ([daten["abbestellen"], daten.get("bestellen")] if "abbestellen" in daten else [daten]) if teil]}
         with self._laufend_sperre:
             self._fertige.pop(anfrage_id, None)
             self._fertige[anfrage_id] = eintrag
@@ -337,7 +341,14 @@ class Bestellsteuerung:
         laufend.sort(key=lambda b: platz.get(b["id"], len(reihe)) if b["wartet"] else -1)  # stabil: erst was läuft, dann die Reihe
         if angehalten and (erste := next((b for b in laufend if b["wartet"]), None)):
             erste["angehalten"] = ANGEHALTEN
-        return {"laufend": laufend, "fertig": fertige}
+        return {"laufend": laufend, "fertig": [self._zahlen_auffrischen(f) for f in fertige]}
+
+    def _zahlen_auffrischen(self, fertig: dict) -> dict:
+        """Ein späterer Abruf kann einen unklaren Tag klären: Dann nennt die Meldung den neuen Ausgang (Review PR #75)."""
+        if not any(t["unklar"] or t["stand_unbekannt"] for t in fertig["teile"]):
+            return fertig
+        endungen = (ablauf.BEIDES_ENDUNG_AB, ablauf.BEIDES_ENDUNG_BE) if fertig["beides"] else ("",)
+        return {**fertig, "teile": [ergebnis_zahlen(self.buchung_ergebnis(fertig["id"] + endung)) for _, endung in zip(fertig["teile"], endungen)]}
 
     def eingereihte(self) -> list[Eintrag]:
         """Laufende und wartende Bestellungen von Hand für `vorgemerkte_kosten`. Vor einer Transaktion des Speichers holen: Die Reihe wird sonst

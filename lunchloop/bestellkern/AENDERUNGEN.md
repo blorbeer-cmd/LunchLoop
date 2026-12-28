@@ -396,6 +396,7 @@ Meldungen überlagern nichts mehr, bis man sie wegklickt (Rückmeldung des Nutze
 - Neu `meldung.js`: Statt des Hinweises `#ergebnis-hinweis`, der bis „Ansehen“ stehen blieb, erscheint unten über den Leisten eine kurze Meldung mit dem Ergebnis („4 Essen bestellt, 1 nicht bestellt“). Sie
   verschwindet nach 6 Sekunden, bei Problemen nach 12, und wartet, solange jemand sie liest (Zeiger, Fokus), ein Fenster offen oder die App im Hintergrund ist. Escape schließt sie. Mehr als zwei fasst sie zusammen.
 - Verschwinden heißt nicht gelesen: Jede Meldung bleibt in `meldungenOffen()`, bis ihr Ergebnis angesehen wurde, hier oder auf einem anderen Gerät. Nach dem Neuladen erscheint sie nicht noch einmal als kurze Meldung.
-- Python-Teil: `bestellungen` nennt je fertigem Auftrag unter `teile` die Zahl der Essen je Aktion und Ausgang, ohne Namen.
+- Python-Teil: `bestellungen` nennt je fertigem Auftrag unter `teile` die Zahl der Essen je Aktion und Ausgang, ohne Namen. Klärt ein späterer Abruf einen
+  unklaren Tag, ändern sich diese Zahlen und die Meldung dazu.
 - Vertrag: neue Pflichtangaben `meldungenGeaendert()` und `meldungenOeffnen()` in `einrichten()`; neu exportiert sind `meldungenOffen`, `meldungenLeeren` und `ergebnisMeldung`. `#ergebnis-hinweis` und seine Gestaltung in der App
   entfallen, `#banner` braucht die Bestelloberfläche nicht mehr.
