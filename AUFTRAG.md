@@ -1,8 +1,8 @@
-# Aktueller Auftrag: Aufgeklappter Stand bleibt beim Scrollen nicht hängen
+# Aktueller Auftrag: Fortschrittskreis nur noch unten rechts
 
-**28.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Beim Scrollen in Essen schwebt die obere Anzeige des Standes ein Stück mit und verschwindet, wenn der Kreis auftaucht. Es
-ist die aufgeklappte Karte, die genau auf der Leiste liegt. Sie schließt jetzt, sobald ihr Kreis nicht mehr zu sehen ist (Kern 1.21.2). homebase übernimmt den Kern danach. Nur
-Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+**28.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Beim Scrollen in Essen schwebt die obere Anzeige des Standes ein Stück mit und verschwindet, wenn der Kreis auftaucht
+(die am oberen Kreis aufgeklappte Karte), und seine Frage, ob es den Kreis oben überhaupt braucht. Er entfällt: In Essen zeigt die Leiste den Stand, sonst der Kreis unten rechts (Kern
+1.21.2). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Früherer Auftrag: Fortschrittskreis beim Scrollen ohne Lücke, erledigt (PR #72)
 

@@ -378,6 +378,7 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
 
 ## 1.21.2
 
-- Die am Kreis aufgeklappte Karte schließt, sobald ihr Kreis nicht mehr zu sehen ist. Bisher blieb sie beim Scrollen in Essen oben hängen und sprang dann zum schwebenden Kreis
-  (Rückmeldung des Nutzers vom 28.12.2026).
+- Der Fortschrittskreis schwebt immer unten rechts, der zweite Platz neben dem Abrufknopf (`#laufkreis-oben`) entfällt. Ist die ausführliche Leiste in Essen im Bild, fehlt der Kreis. Bisher blieb die oben
+  aufgeklappte Karte beim Scrollen hängen und sprang dann nach unten (Rückmeldung des Nutzers vom 28.12.2026).
+- Für die App: `abrufknopf()` sagt nur noch, wohin der Fokus nach einem Vorgang geht.
 - Python-Teil unverändert.
