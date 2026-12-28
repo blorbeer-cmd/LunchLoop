@@ -2,7 +2,7 @@
    homebase. Alle Inhalte aus der API werden als Text eingesetzt (nie als HTML). Kennwörter kommen nie zurück. */
 import {
   $, ansicht as bestellansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlVerwerfen, datumKurz, einrichten, el, ergebnisListe, ergebnisZeigen, euro,
-  fensterFuss, fensterOeffnen, kinderzeichen, kinderzeichenFelder, meldungenOffen, schliessenKnopf, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
+  fensterFuss, fensterMeldung, fensterOeffnen, kinderzeichen, kinderzeichenFelder, meldungenOffen, schliessenKnopf, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
 } from "./bestellung/index.js";
 import {montagVon} from "./bestellung/grund.js";
 import {heuteIso} from "./bestellung/zustand.js";
@@ -235,7 +235,7 @@ function kindFormular(kind) {
     const gewaehlt = WOCHENTAGE_ALLE.map(([k]) => k).filter((k) => f.get("tag-" + k));
     if (neu) eingabe.neu = true;  // ein schon vergebenes Kürzel wird nicht überschrieben
     else eingabe.zuordnung = kind.zuordnung;  // das Konto darf sich seit dem Öffnen nicht geändert haben
-    if (!gewaehlt.length) { meldung.hidden = false; meldung.textContent = "Bitte mindestens einen Wochentag wählen."; return; }
+    if (!gewaehlt.length) { fensterMeldung(meldung, "Bitte mindestens einen Wochentag wählen."); return; }
     // Nur die hier geänderten Wochentage senden: Der Dienst wendet sie auf den aktuellen Stand an, Änderungen aus einem anderen Fenster bleiben.
     if (neu) eingabe.wochentage = gewaehlt;
     else {
@@ -252,7 +252,7 @@ function kindFormular(kind) {
     for (const [name, wert] of Object.entries(farbeUndFoto)) if (wert !== (kind ? kind[name] : null)) eingabe[name] = wert;
     const r = await api("PUT", "kinder", eingabe);
     formular.querySelector('[name="kennwort"]').value = "";
-    if (!r.ok) { if (zustand.dialogNr === marke) { meldung.hidden = false; meldung.textContent = r.daten.fehler; } return; }
+    if (!r.ok) { if (zustand.dialogNr === marke) { fensterMeldung(meldung, r.daten.fehler); } return; }
     // Eine Auswahl gehört zu einem bestimmten MensaMax-Konto: wird es neu angelegt oder geändert, verfällt sie.
     if (neu || ["projekt", "einrichtung", "benutzer"].some((n) => eingabe[n] !== kind[n]) || eingabe.kennwort || "menue" in eingabe) auswahlVerwerfen(eingabe.kind);
     if (zustand.dialogNr === marke) {
@@ -271,7 +271,7 @@ function kindEntfernen(kind) {
       el("button", {klasse: "knopf gefahr", type: "button", onclick: async () => {
         const marke = zustand.dialogNr;  // dieser Dialog: eine späte Antwort darf keinen später geöffneten schließen
         const r = await api("DELETE", "kinder/" + encodeURIComponent(kind.id) + "?zuordnung=" + encodeURIComponent(kind.zuordnung));  // genau die bestätigte Zuordnung
-        if (!r.ok) { if (zustand.dialogNr === marke) { meldung.hidden = false; meldung.textContent = r.daten.fehler; } return; }
+        if (!r.ok) { if (zustand.dialogNr === marke) { fensterMeldung(meldung, r.daten.fehler); } return; }
         auswahlVerwerfen(kind.id);
         if (zustand.dialogNr === marke) $("#fenster").close();
         await statusLaden(); neuLaden();
@@ -293,7 +293,7 @@ function beendenFragen() {
         const r = await api("POST", "beenden", {});
         if (!r.ok) {
           knopf.disabled = false;
-          if (zustand.dialogNr === marke) { meldung.hidden = false; meldung.textContent = r.daten.fehler; }
+          if (zustand.dialogNr === marke) { fensterMeldung(meldung, r.daten.fehler); }
           return;
         }
         seite.beendet = true;  // keine Statusabfragen mehr: „Keine Verbindung“ wäre hier die falsche Meldung
