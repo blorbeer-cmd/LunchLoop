@@ -7,8 +7,14 @@
 ## Früherer Auftrag: Ausrichtung und Abstände aller Fenster (PR #73)
 
 **27.12.2026** · Rückmeldung des Nutzers zu „Auswahl aufheben?“ in homebase am Handy: Der Abstand unter dem Titel ist zu groß, der über den Knöpfen zu klein, das Kreuz neben „Abbrechen“ wohl überflüssig.
-Alle Fenster sollen geprüft werden. Einheitliche Regeln in `DESIGN.md` (Kern 1.22.0, baut auf PR #72 auf), homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein
+Alle Fenster sollen geprüft werden. Einheitliche Regeln in `DESIGN.md` (Kern 1.22.0, baut auf PR #74 auf), homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein
 Merge durch Claude.
+
+## Früherer Auftrag: Fortschrittskreis nur noch unten rechts, erledigt (PR #74)
+
+**28.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Beim Scrollen in Essen schwebt die obere Anzeige des Standes ein Stück mit und verschwindet, wenn der Kreis auftaucht
+(die am oberen Kreis aufgeklappte Karte), und seine Frage, ob es den Kreis oben überhaupt braucht. Er entfällt: In Essen zeigt die Leiste den Stand, sonst der Kreis unten rechts (Kern
+1.21.2). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
 
 ## Früherer Auftrag: Fortschrittskreis beim Scrollen ohne Lücke, erledigt (PR #72)
 
