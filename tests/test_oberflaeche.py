@@ -5420,6 +5420,59 @@ class Oberflaeche(unittest.TestCase):
         seite.set_viewport_size({"width": 320, "height": 110})  # „Abbrechen“ läuft mit und ist nicht zu sehen: das Kreuz schließt
         expect(kreuz).to_be_visible()
 
+    def test_kalender_und_vorschau_bleiben_bei_grosser_schrift_im_niedrigen_fenster_bedienbar(self):
+        # Codex-Review von homebase PR #105: Der Fuß des Kalenders war höher als das Fenster und verdeckte an jeder Scrollposition alle Tage.
+        self.kinder_anlegen()
+        kontext = self.browser.new_context(viewport={"width": 390, "height": 760})
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.set_default_timeout(8000)
+        seite.goto(self.app.startadresse())
+        self.offene_waehlen(seite)
+        erreichbar = """([auswahl, ziele]) => { const f = document.querySelector(auswahl), alle = [...f.querySelectorAll(ziele)], frei = new Set();
+          const rollen = [f, f.querySelector('.v-liste')].filter(Boolean);
+          for (let y = 0; y <= Math.max(...rollen.map((r) => r.scrollHeight)); y += 20) {
+            rollen.forEach((r) => { r.scrollTop = y; });
+            for (const e of alle) { const r = e.getBoundingClientRect(), oben = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (oben && (e.contains(oben) || oben.contains(e) && oben.localName === 'label')) frei.add(e); }
+          }
+          rollen.forEach((r) => { r.scrollTop = 0; }); return [frei.size, alle.length]; }"""
+        def eng(auswahl, fuss):
+            seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+            seite.set_viewport_size({"width": 390, "height": 300})
+            seite.wait_for_function("(a) => document.getAnimations().length === 0 && document.querySelector(a)", arg=f"{auswahl} {fuss}.mitlaufend")
+        def weit(auswahl):  # mit genug Platz haftet der Fuß wieder, das Kreuz entfällt
+            seite.evaluate("document.documentElement.style.removeProperty('font-size')")
+            seite.set_viewport_size({"width": 390, "height": 760})
+            expect(seite.locator(auswahl).get_by_role("button", name="Fenster schließen", include_hidden=True)).to_be_hidden()
+
+        with self.subTest(fenster="Vorschau"):
+            seite.locator("#aktion").click()
+            seite.locator("#fenster .v-abwahl").first.wait_for()
+            eng("#fenster", ".v-aktionen")
+            frei, alle = seite.evaluate(erreichbar, ["#fenster", ".v-liste input:not([hidden])"])
+            self.assertEqual((frei, alle > 0), (alle, True))
+            expect(seite.locator("#fenster").get_by_role("button", name="Fenster schließen")).to_be_visible()
+            for knopf in seite.locator("#fenster .v-aktionen button").all():
+                knopf.click(trial=True)
+            weit("#fenster")
+            seite.locator("#fenster").get_by_role("button", name="Abbrechen").click()
+        with self.subTest(fenster="Kalender"):
+            filter_aufklappen(seite)
+            seite.locator("#eigener-zeitraum").click()
+            seite.locator("#kalender [data-kal]").first.wait_for()
+            eng("#kalender", ".kal-unten")
+            frei, alle = seite.evaluate(erreichbar, ["#kalender", "[data-kal]:not(:disabled)"])
+            self.assertEqual((frei, alle > 20), (alle, True))
+            expect(seite.locator("#kalender").get_by_role("button", name="Fenster schließen")).to_be_visible()
+            weit("#kalender")
+            eng("#kalender", ".kal-unten")
+            for tag in ("2026-12-08", "2026-12-16"):
+                seite.locator(f'[data-kal="{tag}"]').click()
+            seite.locator("#kal-uebernehmen").click()
+            expect(seite.locator("#kalender")).to_be_hidden()
+            self.assertEqual(seite.evaluate("[zustand.eigen.von, zustand.eigen.bis]"), ["2026-12-08", "2026-12-16"])
+        self.assertEqual(self.anbieter.gesendet, [])
+
     def test_kennwort_wird_bei_jedem_schliessen_des_fensters_geleert(self):
         seite = self.seite("pc")
         for schliessen in (lambda: seite.keyboard.press("Escape"), lambda: seite.mouse.click(5, 5),
