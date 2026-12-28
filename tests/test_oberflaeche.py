@@ -659,10 +659,13 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#bestaetigen")).to_have_text("1 Essen bestellen (3,80 €)")
         seite.get_by_role("button", name="Abbrechen").click()
         expect(seite.locator("#abwahl-frage")).to_contain_text("1 Tag wirklich abwählen?")
+        self.assertEqual(seite.locator("#abwahl-frage .f-fuss button").all_inner_texts(), ["Zurück zur Vorschau", "Bisherige Auswahl behalten", "Abwahl übernehmen"])
         seite.get_by_role("button", name="Zurück zur Vorschau").click()
         expect(feld).not_to_be_checked()
         feld.check()
         expect(seite.locator("#bestaetigen")).to_have_text("2 Essen bestellen (7,60 €)")
+        seite.set_viewport_size({"width": 375, "height": 760})  # am Handy nebeneinander (Review PR #73)
+        self.assertEqual(seite.evaluate("(() => { const [a, b] = [...document.querySelectorAll('.v-aktionen button')].map((k) => k.getBoundingClientRect()); return a.right <= b.left; })()"), True)
         seite.keyboard.press("Escape")
         expect(seite.locator("dialog[open]")).to_have_count(0)
         seite.locator("#aktion").click()
@@ -4294,6 +4297,28 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(self.dienst.abschluesse(), [])
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_doppelklick_auf_bestellen_bricht_die_bestellung_nicht_ab(self):
+        # Review homebase PR #105: „Bestellung abbrechen“ erschien am PC unter dem Mauszeiger, der zweite Klick brach die Bestellung ab.
+        self.kinder_anlegen()
+        for breite, tag in (("pc", "2026-12-07"), ("handy", "2026-12-08")):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                abbrueche, gehalten = [], []
+                seite.route("**/api/bestellen/abbrechen", lambda route: (abbrueche.append(1), route.continue_()))
+                seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+                seite.locator(f'[id="w-anna|{tag}"]').check()
+                seite.locator("#aktion").click()
+                expect(seite.locator("#bestaetigen")).to_be_enabled()
+                seite.locator("#bestaetigen").dblclick()
+                stopp = seite.get_by_role("button", name="Bestellung abbrechen")
+                expect(stopp).to_be_enabled()  # danach lässt sich bewusst abbrechen
+                if breite == "pc":  # am Handy stehen die Knöpfe untereinander, dort schützt allein die kurze Sperre
+                    self.assertLess(stopp.bounding_box()["x"], seite.locator("#bestaetigen").bounding_box()["x"])
+                self.assertEqual((len(gehalten), abbrueche), (1, []))
+                gehalten[0].continue_()
+                seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["bestellen", "bestellen"])
+
     def test_bestellung_abbrechen_vor_dem_ersten_klick_sendet_nichts(self):
         seite = self.ungelesene_woche()
         begonnen, weiter = threading.Event(), threading.Event()
@@ -5295,7 +5320,8 @@ class Oberflaeche(unittest.TestCase):
           const kreuz = f.querySelector('.kopf .schliessen'), fuss = f.querySelector('.f-fuss'), knoepfe = fuss ? [...fuss.querySelectorAll('button')].filter((b) => r(b).width) : [];
           return {titelUeberstand: Math.round(r(k).height - parseFloat(getComputedStyle(k).paddingTop) - r(f.querySelector('h2')).height), titelUnten: Math.round(r(k.nextElementSibling).top - r(k).bottom),
             kreuz: r(kreuz).width > 0, kreuzRechts: Math.round(r(f).right - innen - r(kreuz.querySelector('svg')).right),
-            fussOben: fuss && fuss.previousElementSibling ? Math.round(r(fuss).top - r(fuss.previousElementSibling).bottom) : null,
+            fussOben: fuss && fuss.previousElementSibling ? Math.round(r(fuss).top + parseFloat(getComputedStyle(fuss).paddingTop) - r(fuss.previousElementSibling).bottom) : null,
+            schliesstSichtbar: [...f.querySelectorAll('[data-schliesst]')].every((b) => r(b).top >= r(f).top && r(b).bottom <= r(f).bottom),
             knoepfe: knoepfe.map((b) => b.textContent), fussRechts: knoepfe.length ? Math.round(r(fuss).right - r(knoepfe.at(-1)).right) : 0,
             quer: f.scrollWidth - f.clientWidth}; }"""
         for breite in ("handy", "pc"):
@@ -5315,7 +5341,11 @@ class Oberflaeche(unittest.TestCase):
                 self.assertFalse(m["kreuz"])  # „Abbrechen“ steht unten
                 self.assertEqual((m["titelUeberstand"], m["titelUnten"], m["quer"], m["fussRechts"]), (0, abstand, 0, 0))
                 self.assertEqual(m["knoepfe"][0], "Abbrechen")
-                self.assertGreaterEqual(m["fussOben"], abstand)
+                self.assertTrue(m["schliesstSichtbar"])  # auch im langen Fenster ohne Scrollen (Review PR #73)
+                seite.locator("#fenster").evaluate("(f) => f.scrollTo(0, f.scrollHeight)")
+                m = seite.locator("#fenster").evaluate(masse)
+                self.assertTrue(m["schliesstSichtbar"])
+                self.assertGreaterEqual(m["fussOben"], abstand)  # am Ende des Inhalts
 
     def test_kennwort_wird_bei_jedem_schliessen_des_fensters_geleert(self):
         seite = self.seite("pc")
