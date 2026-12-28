@@ -375,3 +375,9 @@ Stand von Abruf und Bestellung überall sichtbar (Wunsch des Nutzers vom 27.12.2
 - Antippen des Kreises klappt die Karte auch dann auf und zu, wenn die ausführliche Leiste im Bild ist. Escape schließt sie, ohne die
   Seite zu verschieben: Ist der Kreis weggescrollt, geht der Fokus auf die ausführliche Leiste (Reviews von homebase PR #104).
 - Python-Teil unverändert.
+
+## 1.21.2
+
+- Die am Kreis aufgeklappte Karte schließt, sobald ihr Kreis nicht mehr zu sehen ist. Bisher blieb sie beim Scrollen in Essen oben hängen und sprang dann zum schwebenden Kreis
+  (Rückmeldung des Nutzers vom 28.12.2026).
+- Python-Teil unverändert.

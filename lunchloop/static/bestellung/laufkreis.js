@@ -160,9 +160,9 @@ let karte = null;
 const sichtbarerKreis = () => { const oben = $("#laufkreis-oben"), unten = $("#laufkreis"); return unten && !unten.hidden ? unten : oben; };
 function antippen(kreis) {
   if (karte) return karteSchliessen();
-  karte = el("div", {id: "laufkarte", role: "group", "aria-label": "Laufende Vorgänge bei MensaMax", tabIndex: -1}, el("div", {klasse: "bestellung"}, laufendLeiste(true), abrufLeiste(true)));
+  karte = el("div", {id: "laufkarte", "data-kreis": kreis.id, role: "group", "aria-label": "Laufende Vorgänge bei MensaMax", tabIndex: -1}, el("div", {klasse: "bestellung"}, laufendLeiste(true), abrufLeiste(true)));
   document.body.append(karte);
-  karteAusrichten(kreis);
+  karteAusrichten();
   karte.focus({preventScroll: true});
 }
 function karteSchliessen() {
@@ -171,12 +171,14 @@ function karteSchliessen() {
   karte = null;
   for (const k of document.querySelectorAll(".laufkreis")) k.setAttribute("aria-expanded", "false");
 }
-/* Unter dem Kreis neben dem Abrufknopf, sonst über dem schwebenden; dort, wo mehr Platz ist. */
-function karteAusrichten(kreis = sichtbarerKreis()) {
-  if (!dargestellt(kreis)) return karteSchliessen();
-  const r = kreis.getBoundingClientRect(), darunter = r.top < innerHeight / 2, unterkante = Math.max(r.bottom, 0);
-  karte.style.top = darunter ? `${unterkante + ABSTAND}px` : "auto";
+/* Unter dem Kreis neben dem Abrufknopf, sonst über dem schwebenden; dort, wo mehr Platz ist. Sie gehört zu dem Kreis, der sie geöffnet hat, und schließt mit ihm:
+   Sonst bliebe sie beim Scrollen oben hängen und spränge dann zum anderen Kreis. */
+function karteAusrichten() {
+  const kreis = $(`#${karte.dataset.kreis}`);
+  if (kreis?.id === "laufkreis" ? !dargestellt(kreis) : !imBild(kreis)) return karteSchliessen();
+  const r = kreis.getBoundingClientRect(), darunter = r.top < innerHeight / 2;
+  karte.style.top = darunter ? `${r.bottom + ABSTAND}px` : "auto";
   karte.style.bottom = darunter ? "auto" : `${innerHeight - r.top + ABSTAND}px`;
-  karte.style.maxHeight = `${(darunter ? innerHeight - unterkante : r.top) - 2 * ABSTAND}px`;
+  karte.style.maxHeight = `${(darunter ? innerHeight - r.bottom : r.top) - 2 * ABSTAND}px`;
   for (const k of document.querySelectorAll(".laufkreis")) k.setAttribute("aria-expanded", String(k === kreis));
 }

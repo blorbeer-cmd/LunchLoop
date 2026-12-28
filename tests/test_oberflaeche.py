@@ -2529,8 +2529,9 @@ class Oberflaeche(unittest.TestCase):
         stand()
         expect(seite.locator("#abrufen")).to_be_focused()
 
-    def test_tastaturfokus_escape_springt_nicht_zum_weggescrollten_kreis(self):
-        # Review homebase PR #104: Der obere Kreis war schon weg, „Abbrechen“ der Leiste noch im Bild. Escape sprang zum Seitenanfang.
+    def test_karte_schliesst_sobald_ihr_kreis_weggescrollt_ist(self):
+        # Rückmeldung des Nutzers vom 28.12.2026: Die Karte lag genau auf der Leiste, blieb beim Scrollen oben hängen und sprang dann zum schwebenden Kreis.
+        # Und Review homebase PR #104: Die Seite springt beim Schließen nicht zum Kreis zurück, der Fokus geht auf etwas Sichtbares.
         self.kinder_anlegen()
         weiter, erreicht = self.abruf_haengt(bei=1)
         self.assertEqual(self.dienst.abruf_starten("2026-12-07")[0], 202)
@@ -2546,15 +2547,26 @@ class Oberflaeche(unittest.TestCase):
                 seite.evaluate("scrollTo(0, 0)")
                 kreis.click()
                 expect(karte).to_be_focused()
-                if verdeckt:
-                    seite.evaluate("(y) => scrollTo(0, y)", verdeckt.evaluate(abstand))
-                    seite.evaluate("() => new Promise((fertig) => requestAnimationFrame(() => requestAnimationFrame(fertig)))")
-                stelle = seite.evaluate("scrollY")
-                self.assertEqual(stelle > 0, bool(verdeckt))
-                seite.keyboard.press("Escape")
+                stelle = round(verdeckt.evaluate(abstand)) if verdeckt else 10  # 10: der Kreis ist noch zu sehen, die Karte geht mit
+                seite.evaluate("(y) => scrollTo(0, y)", stelle)
+                seite.evaluate("() => new Promise((fertig) => requestAnimationFrame(() => requestAnimationFrame(fertig)))")
+                if not verdeckt:
+                    self.assertAlmostEqual(karte.bounding_box()["y"], kreis.bounding_box()["y"] + kreis.bounding_box()["height"] + 8, delta=1)
+                    seite.keyboard.press("Escape")
                 expect(karte).to_have_count(0)
                 expect(ziel).to_be_focused()
                 self.assertEqual(seite.evaluate("scrollY"), stelle)
+        # Am schwebenden Kreis bleibt sie beim Scrollen stehen, bis er oben nicht mehr gebraucht wird.
+        schwebend = seite.locator("#laufkreis")
+        seite.evaluate("scrollTo(0, 400)")
+        self.kreis_frei(seite)
+        schwebend.click()
+        ort = karte.bounding_box()["y"]
+        seite.evaluate("scrollTo(0, 440)")
+        seite.evaluate("() => new Promise((fertig) => requestAnimationFrame(() => requestAnimationFrame(fertig)))")
+        self.assertEqual(karte.bounding_box()["y"], ort)
+        seite.evaluate("scrollTo(0, 0)")
+        expect(karte).to_have_count(0)
         weiter.set()
         browserlauf_abwarten(self.dienst)
 

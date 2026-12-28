@@ -42,7 +42,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     Jede Woche erscheint, sobald sie gelesen ist; die übrigen behalten so lange ihren bisherigen Stand.
   - **Fortschrittskreis (in allen Bereichen):** Solange gelesen, bestellt oder abbestellt wird, steht links neben dem Abrufknopf ein Kreis mit dem Fortschritt („3/10“, ab 100 in Prozent). Ist der Knopf nicht
     im Bild oder gibt es im Bereich keinen, schwebt der Kreis unten rechts über Aktionsleiste und Navigation. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder
-    Escape schließt sie. Laufen mehrere Vorgänge, zeigt er den wichtigsten. Eine angehaltene Bestellung geht vor: Der Kreis wird orange mit „!“. „?“ heißt keine Verbindung,
+    Escape schließt sie, ebenso Wegscrollen ihres Kreises. Laufen mehrere Vorgänge, zeigt er den wichtigsten. Eine angehaltene Bestellung geht vor: Der Kreis wird orange mit „!“. „?“ heißt keine Verbindung,
     „…“ startet, wartet oder endet gerade. Den ganzen Text hat der Vorleser.
   - **Eine Ansicht für Woche und Zeitraum** (ein Rahmen, von oben nach unten):
     1. *Blättern und Kinder:* Pfeile (Tooltip „Eine Woche zurück/weiter“, bei mehreren Wochen „4 Wochen zurück/weiter“) springen um die Länge des
