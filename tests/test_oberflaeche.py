@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from lunchloop import geheim, server, speicher
 from lunchloop.bestellkern import abruf, mensamax
+from lunchloop.bestellkern.buchungen import konto_stand
 from lunchloop.dienst import Dienst
 
 from .kern.hilfen import JETZT, browser_starten, expect, sync_playwright
@@ -1966,10 +1967,11 @@ class Oberflaeche(unittest.TestCase):
         self.aktion_waehlen(seite, "beides")
         seite.locator("#aktion").click()
         seite.get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
-        seite.locator("#ergebnis-hinweis").wait_for()  # das Ergebnis erscheint nur als Hinweis „Ansehen“
+        seite.wait_for_function("() => meldungenOffen().length === 1")  # das Ergebnis erscheint nur als Meldung
         self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["abbestellen", "bestellen"])
         self.assertEqual(seite.locator("#fenster-titel").text_content(), "Fremdes Formular")
         self.assertIn("Ungespeicherte Eingabe", seite.locator("#fenster").inner_text())
+        expect(seite.locator(".kurzkarte")).to_have_count(0)  # unter einem Fenster liefe die kurze Meldung ungesehen ab
         seite.get_by_role("button", name="Fenster schließen").click()  # erst danach ist der Hinweis bedienbar
         seite.get_by_role("button", name="Ansehen").click()
         seite.get_by_role("heading", name="Ergebnis").wait_for()
@@ -2451,7 +2453,7 @@ class Oberflaeche(unittest.TestCase):
         expect(kreis).to_have_accessible_name("Bestellung läuft, Keine Verbindung")
         seite.unroute("**/api/bestellungen")
         weiter.set()
-        expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung ist fertig.", timeout=15000)
+        expect(seite.locator("#kurzmeldung")).to_contain_text("Abgebrochen: 1 Essen bestellt, 3 nicht bestellt", timeout=15000)
         expect(kreis).to_be_hidden()
         expect(seite.locator("#laufkarte")).to_have_count(0)
 
@@ -3261,10 +3263,10 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('input[name="name"]').fill("Entwurf")
         route, antwort = gehalten[0]
         route.fulfill(response=antwort)
-        seite.locator("#ergebnis-hinweis").wait_for()
+        seite.wait_for_function("() => meldungenOffen().length === 1")
         self.assertEqual(seite.locator('input[name="name"]').input_value(), "Entwurf")
-        seite.get_by_role("button", name="Abbrechen", exact=True).click()  # erst nach dem Formular ist der Hinweis bedienbar
-        seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
+        seite.get_by_role("button", name="Abbrechen", exact=True).click()  # erst nach dem Formular erscheint die Meldung
+        seite.locator("#kurzmeldung").get_by_role("button", name="Ansehen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         seite.unroute_all(behavior="ignoreErrors")
 
@@ -3382,9 +3384,9 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name="1 Essen bestellen").click()
         seite.get_by_text("Ausgang unklar").first.wait_for()
         seite.evaluate("document.querySelector('#fenster').close()")
-        seite.evaluate("ergebnisAnzeigen({marke: -1}, () => {}, 'Der Ausgang einer Bestellung ist unklar. ')")
-        self.assertIn("unklar", seite.locator("#ergebnis-hinweis").inner_text())
-        self.assertNotIn("fertig", seite.locator("#ergebnis-hinweis").inner_text())
+        seite.evaluate("ergebnisAnzeigen({marke: -1}, () => {}, 'Der Ausgang einer Bestellung ist unklar.')")
+        expect(seite.locator("#kurzmeldung")).to_contain_text("unklar")
+        self.assertNotIn("fertig", seite.evaluate("meldungenOffen().map((m) => m.text).join()"))
         seite.unroute_all(behavior="ignoreErrors")
 
     def test_uebersprungene_tage_stehen_im_automatikverlauf(self):
@@ -3495,8 +3497,10 @@ class Oberflaeche(unittest.TestCase):
                 seite.locator('[id="w-anna|2026-12-07"]').uncheck()
         for route in gehalten:
             route.continue_()
-        seite.locator("#ergebnis-hinweis .banner").nth(1).wait_for()
-        self.assertEqual(seite.get_by_role("button", name="Ansehen").count(), 2)
+        seite.wait_for_function("() => meldungenOffen().length === 2")
+        expect(seite.locator(".kurzkarte")).to_have_count(1)  # immer nur eine kurze Meldung
+        seite.get_by_role("link", name="Meldungen").click()
+        expect(seite.locator("#neue-ergebnisse").get_by_role("button", name="Ansehen")).to_have_count(2)
         seite.unroute_all(behavior="ignoreErrors")
 
     def test_automatik_speichern_sperrt_das_formular_bis_zur_antwort(self):
@@ -4243,7 +4247,7 @@ class Oberflaeche(unittest.TestCase):
             seite.evaluate("document.getElementById('fenster').close()")  # Kreuz und Escape schließen das Fenster
         finally:
             weiter.set()
-        seite.locator("#ergebnis-hinweis").wait_for(timeout=15000)
+        seite.locator(".kurzkarte").wait_for(timeout=15000)
         self.assertEqual(abbrueche, [])
         self.assertEqual([(k, t) for k, t, _ in self.anbieter.gesendet], [("anna", date(2026, 12, 14))])
         self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))  # kein Fenster öffnet sich von selbst
@@ -4261,7 +4265,7 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(len(gehalten), 1)
         seite.evaluate("document.getElementById('fenster').close()")
         gehalten[0].fulfill(status=409, json={"fehler": "Ein anderer MensaMax-Abruf läuft gerade. Es wurde nichts gesendet. Bitte kurz warten."})
-        hinweis = seite.locator("#ergebnis-hinweis")
+        hinweis = seite.locator("#kurzmeldung")
         expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
         self.assertFalse(seite.evaluate("document.getElementById('fenster').open"))
         hinweis.get_by_role("button", name="Ansehen").click()
@@ -4284,12 +4288,12 @@ class Oberflaeche(unittest.TestCase):
         kennung = gehalten[0].request.post_data_json["anfrage_id"]
         self.dienst.abschluss_merken(kennung, HTTPStatus.CONFLICT, {"fehler": fehler})  # wie der Dienst
         gehalten[0].fulfill(status=409, json={"fehler": fehler})
-        hinweis = seite.locator("#ergebnis-hinweis")
+        hinweis = seite.locator("#kurzmeldung")
         expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
         seite.wait_for_function("() => !zustand.wartet.size")
         seite.evaluate("statusLaden()")  # die Seite wartet nicht mehr auf den Auftrag; der Dienst hält ihn noch vor
         expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
-        self.assertEqual(hinweis.locator(".banner").count(), 1)
+        self.assertEqual(seite.evaluate("meldungenOffen().length"), 1)
         with seite.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):  # erst nach dem Anzeigen
             hinweis.get_by_role("button", name="Ansehen").click()
         expect(seite.locator("#fenster")).to_contain_text("Ein anderer MensaMax-Abruf läuft gerade.")
@@ -4420,7 +4424,7 @@ class Oberflaeche(unittest.TestCase):
             expect(zelle.locator("input")).to_have_count(0)  # nicht noch einmal wählbar
             expect(ansicht.locator('[data-quadrat="ben|2026-12-07"]')).to_have_attribute("aria-label", re.compile("Wird bestellt .nicht wählbar"))
             expect(ansicht.locator(".aufgaben")).not_to_contain_text("Stand unbekannt")
-            self.assertEqual(ansicht.locator("#ergebnis-hinweis").count(), 0)
+            self.assertEqual(ansicht.evaluate("meldungenOffen().length"), 0)
         expect(ansicht.locator("#banner")).to_be_hidden()  # Review homebase PR #89: kein „noch nicht von Mensahaus bestätigt“ neben dem Fortschritt
         vorgemerkt, echt = threading.Event(), self.dienst._stoppen
 
@@ -4433,18 +4437,19 @@ class Oberflaeche(unittest.TestCase):
             self.assertTrue(vorgemerkt.wait(15))
         expect(leiste.get_by_role("button", name="Wird abgebrochen …")).to_be_disabled()
         weiter.set()
-        expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung ", timeout=15000)
+        seite.wait_for_function("() => meldungenOffen().length === 1", timeout=15000)
         for ansicht in (seite, leiste.page):
             expect(ansicht.locator("#bestellung-laeuft")).to_be_hidden(timeout=15000)
             expect(ansicht.locator('[data-zeile="anna|2026-12-07"]')).to_have_attribute("data-status", "bestellt")
             expect(ansicht.locator('[data-zeile="anna|2026-12-08"]')).to_have_attribute("data-status", "nicht_bestellt")
         self.assertEqual(len(self.anbieter.gesendet), 1)
-        hinweis = leiste.page.locator("#ergebnis-hinweis")
-        expect(hinweis).to_contain_text("Eine Bestellung wurde abgebrochen.")
-        seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
+        self.assertEqual(leiste.page.evaluate("meldungenOffen().map((m) => m.text)"), ["Abgebrochen: 1 Essen bestellt, 3 nicht bestellt"])
+        seite.get_by_role("link", name="Meldungen").click()  # die kurze Meldung kann schon weg sein, hier steht sie weiter
+        expect(seite.locator("#meldungszahl")).to_have_text("1")
+        seite.locator("#neue-ergebnisse").get_by_role("button", name="Ansehen").click()
         expect(seite.locator("#ergebnis-stopp")).to_contain_text("Danach wurde nichts mehr gesendet.")
         leiste.page.evaluate("statusLaden()")
-        expect(hinweis).to_have_count(0)  # schon auf der anderen Seite angesehen
+        self.assertEqual(leiste.page.evaluate("meldungenOffen()"), [])  # schon auf der anderen Seite angesehen
 
     def test_ergebnis_einer_bestellung_erscheint_nach_geschlossener_app_beim_naechsten_oeffnen(self):
         self.kinder_anlegen()
@@ -4457,16 +4462,88 @@ class Oberflaeche(unittest.TestCase):
                 break
             threading.Event().wait(0.1)
         neu = self.seite("handy")
-        hinweis = neu.locator("#ergebnis-hinweis")
-        expect(hinweis).to_contain_text("Eine Bestellung ist fertig.")
+        hinweis = neu.locator("#kurzmeldung")
+        expect(hinweis).to_contain_text("2 Essen bestellt")
         expect(neu.locator("#bestellung-laeuft")).to_be_hidden()
         with neu.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):
             hinweis.get_by_role("button", name="Ansehen").click()
         expect(neu.locator("#fenster")).to_contain_text("Von MensaMax bestätigt")
         self.assertEqual(self.dienst.bestellungen(), {"laufend": [], "fertig": []})
         neu.evaluate("statusLaden()")
-        expect(hinweis).to_have_count(0)
+        self.assertEqual(neu.evaluate("meldungenOffen()"), [])
         self.assertEqual(len(self.anbieter.gesendet), 2)
+
+    def test_kurze_meldung_verschwindet_von_selbst_und_bleibt_unter_meldungen(self):
+        # Rückmeldung des Nutzers vom 27.12.2026: Meldungen sollen nichts überlagern, bis man sie wegklickt.
+        self.kinder_anlegen()
+        self.anbieter.ablehnen = {("ben", MONTAG)}
+        for nr, (kind, tag) in enumerate([("anna", MONTAG), ("ben", MONTAG)]):
+            anfrage = f"auftrag-{nr}-ohne-seite"
+            tage = [{"kind": kind, "datum": tag.isoformat()}]
+            konten = {kind: konto_stand(self.dienst.speicher.mensamax_kennzeichen(), [kind])}
+            v = self.dienst.vorschau({"aktion": "bestellen", "tage": tage, "konten": konten})[1]
+            preise = [{"kind": k["kind"], "datum": t["datum"], "preis_cent": t["preis_cent"]} for k in v["kinder"] for t in k["tage"]]
+            status, daten = self.dienst.bestellen({"anfrage_id": anfrage, "aktion": "bestellen", "tage": tage, "bestaetigt": {
+                "aktion": "bestellen", "tage": tage, "summe_cent": v["summe_cent"], "konto_stand": v["konto_stand"], "preise": preise}})
+            self.dienst.abschluss_merken(anfrage, status, daten)
+        seite = self.seite("handy", woche=None)
+        karte = seite.locator(".kurzkarte")
+        expect(karte).to_contain_text("1 Essen bestellt")
+        seite.wait_for_function("""() => document.querySelector('.kurzkarte').getBoundingClientRect().bottom < document.querySelector('.navigation').getBoundingClientRect().top""")  # verdeckt keine Leiste
+        self.assertLessEqual(seite.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+        expect(karte).to_contain_text("1 Essen nicht bestellt", timeout=9000)  # die nächste folgt von selbst
+        expect(karte).to_have_class(re.compile("problem"))
+        seite.keyboard.press("Escape")
+        expect(karte).to_have_count(0)
+        expect(seite.locator("#meldungszahl")).to_have_text("2")  # verschwunden heißt nicht gelesen
+        self.assertEqual(len(self.dienst.bestellungen()["fertig"]), 2)
+        seite.reload()
+        seite.wait_for_function("() => window.meldungenOffen?.().length === 2")
+        expect(karte).to_have_count(0)  # nach dem Neuladen nicht noch einmal
+        seite.get_by_role("link", name="Meldungen").click()
+        expect(seite.locator("#auftraege")).to_be_visible()
+        self.assertNotIn("null", seite.locator("main").inner_text())
+        seite.locator("#neue-ergebnisse .schlecht").get_by_role("button", name="Ansehen").click()
+        expect(seite.locator("#fenster")).to_contain_text("Nicht gebucht")
+        expect(seite.locator("#meldungszahl")).to_have_text("1")
+        self.assertEqual([f["id"] for f in self.dienst.bestellungen()["fertig"]], ["auftrag-0-ohne-seite"])
+
+    def test_kurze_meldung_wartet_auf_leser_und_fasst_viele_zusammen(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.evaluate("ergebnisAnzeigen({marke: -1, id: 'a'}, () => {}, '1 Essen bestellt')")
+        karte = seite.locator(".kurzkarte")
+        karte.get_by_role("button", name="Ansehen").focus()
+        seite.wait_for_timeout(6800)  # länger als ihre Dauer: Dass nichts geschieht, meldet kein Ereignis
+        expect(karte).to_have_count(1)
+        seite.evaluate("document.activeElement.blur()")
+        expect(karte).to_have_count(0, timeout=8000)
+        seite.evaluate("fensterOeffnen('Formular', el('p', {}, 'Eingabe'))")
+        seite.evaluate("['b', 'c', 'd'].forEach((id) => ergebnisAnzeigen({marke: -1, id}, () => {}, '1 Essen bestellt'))")
+        expect(karte).to_have_count(0)  # unter einem Fenster ungesehen
+        seite.evaluate("document.getElementById('fenster').close()")
+        expect(karte).to_contain_text("3 neue Meldungen")
+        karte.get_by_role("button", name="Ansehen").click()
+        expect(seite.locator("#neue-ergebnisse .meldung")).to_have_count(4)
+
+    def test_nicht_geladenes_ergebnis_bleibt_als_meldung(self):
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        seite.evaluate("ergebnisAnzeigen({marke: -1, id: 'auftrag-weg'}, async () => { fensterOeffnen('Ergebnis nicht geladen'); return false; }, '1 Essen bestellt')")
+        seite.locator(".kurzkarte").get_by_role("button", name="Ansehen").click()
+        expect(seite.get_by_role("heading", name="Ergebnis nicht geladen")).to_be_visible()
+        seite.evaluate("document.getElementById('fenster').close()")
+        expect(seite.locator(".kurzkarte")).to_contain_text("1 Essen bestellt")
+
+    def test_text_der_meldung_nennt_das_ergebnis(self):
+        seite = self.seite("pc", woche=None)
+        text = lambda teile, mehr={}: list(seite.evaluate("([t, m]) => ergebnisMeldung(t, m)", [teile, mehr]).values())  # noqa: E731
+        ab, be = {"aktion": "abbestellen", "gebucht": 2}, {"aktion": "bestellen", "gebucht": 4}
+        self.assertEqual(text([be]), ["4 Essen bestellt", False])
+        self.assertEqual(text([ab, {**be, "nicht_gebucht": 1}]), ["2 Essen abbestellt, 4 Essen bestellt, 1 nicht bestellt", True])
+        self.assertEqual(text([{"aktion": "bestellen", "unklar": 1, "stand_unbekannt": 1}]), ["2 Essen unklar, bitte prüfen", True])
+        self.assertEqual(text([{**ab, "nicht_gebucht": 1}], {"stopp": "Grund"}), ["2 Essen abbestellt, 1 nicht abbestellt, nichts bestellt", True])
+        self.assertEqual(text([{**be, "nicht_gebucht": 3}], {"abgebrochen": True, "stopp": "Grund"}), ["Abgebrochen: 4 Essen bestellt, 3 nicht bestellt", False])
 
     def test_getrennte_verbindung_waehrend_der_bestellung_heisst_nicht_unklar(self):
         self.kinder_anlegen()
@@ -4478,7 +4555,7 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.get_by_text("Ausgang unklar")).to_have_count(0)
         weiter.set()
         expect(seite.locator("#fenster")).to_contain_text("Von MensaMax bestätigt", timeout=15000)
-        self.assertEqual(seite.locator("#ergebnis-hinweis").count(), 0)
+        self.assertEqual(seite.evaluate("meldungenOffen()"), [])
         self.assertEqual(len(self.anbieter.gesendet), 2)
 
     def test_auswahl_kehrt_zurueck_wenn_der_auftrag_nichts_gesendet_hat(self):
@@ -4505,7 +4582,7 @@ class Oberflaeche(unittest.TestCase):
             seite.locator("#bestellung-laeuft").get_by_role("button", name="Abbrechen").click()
             seite.wait_for_function("() => zustand.bestellungen.laufend[0]?.abbruch")
             weiter.set()
-            expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde abgebrochen.", timeout=15000)
+            expect(seite.locator("#kurzmeldung")).to_contain_text("Eine Bestellung wurde abgebrochen.", timeout=15000)
         for zelle in ("anna|2026-12-07", "ben|2026-12-07", "anna|2026-12-08"):
             expect(seite.locator(f'[id="w-{zelle}"]')).to_be_checked()
         self.assertEqual(self.anbieter.gesendet, [])
@@ -4700,7 +4777,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("button", name="Abbrechen: Ben · Di., 08.12.").click()
         expect(zeilen).to_have_count(1)  # die wartende ist weg, die erste läuft weiter
         expect(zeilen).to_contain_text("Bestellung läuft")
-        expect(seite.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde abgebrochen.")
+        expect(seite.locator("#kurzmeldung")).to_contain_text("Eine Bestellung wurde abgebrochen.")
         expect(seite.locator('[id="w-ben|2026-12-08"]')).to_be_checked()  # nichts gesendet: die Auswahl bleibt
         weiter.set()
         expect(seite.locator("#bestellung-laeuft")).to_be_hidden(timeout=20000)
@@ -4806,7 +4883,7 @@ class Oberflaeche(unittest.TestCase):
         andere.locator("#bestellung-laeuft").get_by_role("button", name="Abbrechen").click()
         andere.wait_for_function("() => zustand.bestellungen.laufend[0]?.abbruch")
         weiter.set()
-        andere.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click(timeout=15000)
+        andere.locator("#kurzmeldung").get_by_role("button", name="Ansehen").click(timeout=15000)
         expect(andere.locator("#ergebnis-stopp")).to_contain_text("bitte in MensaMax prüfen und nicht erneut bestellen")
         self.assertEqual(len(self.anbieter.gesendet), 1)
 
@@ -4861,7 +4938,7 @@ class Oberflaeche(unittest.TestCase):
                 threading.Event().wait(0.1)
         self.assertEqual(self.anbieter.gesendet, [])
         neu = self.seite("pc", woche=None)
-        hinweis = neu.locator("#ergebnis-hinweis")
+        hinweis = neu.locator("#kurzmeldung")
         expect(hinweis).to_contain_text("Eine Bestellung wurde nicht gesendet.")
         with neu.expect_response(lambda r: r.url.endswith("/api/abschluesse/quittieren")):
             hinweis.get_by_role("button", name="Ansehen").click()
@@ -4887,7 +4964,7 @@ class Oberflaeche(unittest.TestCase):
         seite.close()  # App-Fenster zu, bevor die Meldung gezeigt wurde
         self.assertEqual(len(self.dienst.abschluesse()), 1)
         neu = self.seite("pc", woche=None)
-        expect(neu.locator("#ergebnis-hinweis")).to_contain_text("Eine Bestellung wurde nicht gesendet.")
+        expect(neu.locator("#kurzmeldung")).to_contain_text("Eine Bestellung wurde nicht gesendet.")
         self.assertEqual(self.anbieter.gesendet, [])
 
     def test_bestellung_abbrechen_bei_beides_sendet_das_bestellen_nie(self):
@@ -5539,7 +5616,7 @@ class Oberflaeche(unittest.TestCase):
         seite.locator('[id="w-ben|2026-12-08"]').check()  # später hinzugekommen, nie Teil des Auftrags
         route, antwort = gehalten[0]
         route.fulfill(response=antwort)
-        seite.locator("#ergebnis-hinweis").wait_for()
+        seite.locator(".kurzkarte").wait_for()
         self.assertEqual(seite.evaluate("[...zustand.auswahl]"), ["ben|2026-12-08"])
         seite.unroute_all(behavior="ignoreErrors")
 

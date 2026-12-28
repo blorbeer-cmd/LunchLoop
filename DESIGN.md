@@ -31,7 +31,7 @@ Automatisches Aktualisieren bewegt nichts, „Bewegung reduzieren“ lässt nur 
 ## Ansichten
 
 Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), am Handy als Leiste unten mit Symbol und Text:
-**Essen**, **Kinder**, **Automatik**, **Meldungen** (mit Zähler offener Hinweise).
+**Essen**, **Kinder**, **Automatik**, **Meldungen** (mit Zähler der offenen Hinweise und noch nicht angesehenen Ergebnisse).
 
 - **Essen** (von oben nach unten):
   - **Kopf:** „Essen“, Abrufstand und „MensaMax abrufen“ als Symbolknopf mit Tooltip (liest nur den angezeigten Zeitraum, bei einer Woche also eine Woche). Zu erledigen steht nur, was eine Entscheidung braucht:
@@ -74,8 +74,8 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
        Schließen des Fensters oder der App bricht nichts ab; der Auftrag läuft zu Ende. Solange er läuft, steht unter der Überschrift die Leiste „Bestellung läuft“
        mit „12 von 40 bearbeitet“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen und auf anderen Geräten (automatische Bestellungen ohne Knopf). Die Tage
        tragen so lange „Wird bestellt“ (Flieder) oder „Wird abbestellt“ (Rosa) mit einer Uhr und sind nicht wählbar; „Bestellt“ steht erst da, wenn MensaMax es
-       bestätigt, und zwar Woche für Woche schon während des Auftrags. Das Ergebnis erscheint als Hinweis, nach dem Schließen der App beim nächsten Öffnen („Eine Bestellung ist fertig“ mit „Ansehen“ bzw. „Eine
-       Bestellung wurde nicht gesendet“).
+       bestätigt, und zwar Woche für Woche schon während des Auftrags. Ist das Fenster zu, erscheint das Ergebnis als kurze Meldung unten über den Leisten („4 Essen bestellt“ mit
+       „Ansehen“), nach dem Schließen der App beim nächsten Öffnen. Sie verschwindet nach 6 Sekunden, bei Problemen nach 12, und bleibt unter „Meldungen“, bis das Ergebnis angesehen wurde.
        Weitere Bestellungen werden eingereiht (höchstens drei warten) und starten von selbst nacheinander. Die Vorschau sagt das vor dem Bestätigen, danach steht auf
        dem Knopf „Eingereiht“, und das Fenster kann zu. In der Leiste steht je wartender Bestellung „Bestellung wartet“ mit Kindern, Datum, Zahl der Tage und „Abbrechen“, ohne
        Balken. Fehlt der vorigen (auch der Automatik) eine Bestätigung von MensaMax, hält die Reihe an: Die erste wartende nennt den Grund und bietet „Fortsetzen“,
@@ -133,7 +133,7 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
   **Menü je Tag:** Hat ein noch nicht bestellter Tag mehrere Menüs, zeigt die Zelle eine Schaltfläche mit dem Menünamen; sie öffnet ein Fenster mit Menü, Gericht und
   Preis; erst „Übernehmen“ setzt die Wahl (Pfeiltasten wählen nur an, „Abbrechen“ ändert nichts). Fehlt das Standardmenü an einem Tag („Kein Angebot“), MensaMax bietet aber andere an, steht dort „Menü wählen“; die Wahl macht den Tag bestellbar. Die Wahl gilt nur für diesen Tag, kreuzt ihn an und steht in der Vorschau; bestellte Tage nennen ein vom Standard abweichendes Menü („Menü: …“), die Übersicht im Hinweis des Quadrats und im zugänglichen Namen des Wochenblocks (je Kind Wochentag und Menü, z. B. „Bestellt 2 (Montag Allergikeressen, Dienstag Tagesessen Kita)“). Die Bestellvorschau nennt Menü und Gericht je Tag. Die sichtbare Tageswahl bleibt für Vorschau und Preis erhalten, auch wenn der Tag abgewählt und im eigenen Zeitraum über „Alle offenen“ wieder aufgenommen wird; wo es keine Tageswahl gibt (andere Tage des Zeitraums, Automatik), gilt das Standardmenü des Kindes. Wird ein gewähltes Menü nach einem neuen Abruf nicht mehr angeboten, steht über der Tabelle ein Hinweis und der Tag ist abgewählt (nie still mit dem Standardmenü). Das Kennwort wird nur geschrieben; die Oberfläche zeigt nur „Kennwort gespeichert“.
 - **Automatik:** an/aus (standardmäßig aus), Wochen im Voraus, Höchstpreis (Pflicht zum Einschalten), nächster Lauf, Ergebnisse der letzten Wochen. Es wird nur bestellt. Ein aufgeklappter Abschnitt „So läuft die Automatik“ erklärt Zeitpunkt (montags ab 6:30 Uhr, Zielwoche), dass die App dafür nicht laufen muss (Windows-Aufgabe: PC an, angemeldet, online; verpasste Läufe bis Sonntag nachgeholt), was bestellt wird (feste Wochentage, Standardmenü, Höchstpreis), dass nie abbestellt wird und wo das Ergebnis steht.
-- **Meldungen:** offene Hinweise des Bestandsvergleichs (mit „Gelesen“) und die letzten Abrufe.
+- **Meldungen:** Ergebnisse von Bestellungen, die noch niemand angesehen hat (mit „Ansehen“), offene Hinweise des Bestandsvergleichs (mit „Gelesen“) und die letzten Abrufe.
 - **Einstellungen** (Zahnrad) am Ende des Menüs mit den Reitern „Fristen“, „Kinder“ und „MensaMax Infos“. Der erste Reiter enthält die Bestell- und Abbestellfristen für alle Kinder. Unter „MensaMax Infos“ stehen der Link zu MensaMax, Hinweise zur Dauerbestellung und der Kontakt.
 - **Beenden** (Seitenleiste unten, am Handy Symbol oben rechts): Das Schließen des Fensters beendet LunchLoop nicht, die Verknüpfung öffnet es wieder.
   Der Knopf fragt vorher (Wirkung, Automatik bleibt über die Aufgabenplanung eingerichtet, Abbrechen) und beendet dann den Prozess; die

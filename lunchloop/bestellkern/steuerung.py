@@ -37,6 +37,7 @@ from .schnittstellen import GeheimFehler
 AUTO_KENNUNG = "Kennungen, die mit „auto-“ beginnen, sind dem automatischen Bestellen vorbehalten."
 STAND_GEAENDERT = ("Der Stand hat sich seit der Vorschau geändert. Es wurde nichts gesendet. Bitte die Vorschau neu anzeigen und "
                    "erneut bestätigen.")
+ERGEBNIS_LISTEN = ("gebucht", "nicht_gebucht", "unklar", "stand_unbekannt", "uebersprungen")
 OHNE_MENUEWAHL = "Bestellt wird immer das Standardmenü. Ein anderes Menü je Tag lässt sich hier nicht wählen."
 
 
@@ -277,7 +278,9 @@ class Bestellsteuerung:
 
     def _fertig_merken(self, anfrage_id: str, daten: dict) -> None:
         eintrag = {"id": anfrage_id, "zeit": self.jetzt().isoformat(timespec="seconds"), "beides": "abbestellen" in daten,
-                   "abgebrochen": bool(daten.get("abgebrochen")), "stopp": daten.get("stopp")}
+                   "abgebrochen": bool(daten.get("abgebrochen")), "stopp": daten.get("stopp"),
+                   "teile": [{"aktion": teil.get("aktion"), **{liste: len(teil.get(liste) or []) for liste in ERGEBNIS_LISTEN}}
+                             for teil in ([daten["abbestellen"], daten.get("bestellen")] if "abbestellen" in daten else [daten]) if teil]}
         with self._laufend_sperre:
             self._fertige.pop(anfrage_id, None)
             self._fertige[anfrage_id] = eintrag

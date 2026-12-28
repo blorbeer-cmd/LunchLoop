@@ -2,7 +2,7 @@
    homebase. Alle Inhalte aus der API werden als Text eingesetzt (nie als HTML). Kennwörter kommen nie zurück. */
 import {
   $, ansicht as bestellansicht, ansichtAbgleichen, ansichtAufgebaut, auswahlVerwerfen, datumKurz, einrichten, el, ergebnisListe, ergebnisZeigen, euro,
-  fensterFuss, fensterOeffnen, kinderzeichen, kinderzeichenFelder, schliessenKnopf, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
+  fensterFuss, fensterOeffnen, kinderzeichen, kinderzeichenFelder, meldungenOffen, schliessenKnopf, statusUebernehmen, WOCHENTAGE_ALLE, zeit, zustand,
 } from "./bestellung/index.js";
 import {montagVon} from "./bestellung/grund.js";
 import {heuteIso} from "./bestellung/zustand.js";
@@ -11,6 +11,7 @@ import {pruefzugang} from "./pruefzugang.js";
 
 /* Zustand außerhalb der Bestelloberfläche (deren Zustand ist zustand aus bestellung/). */
 const seite = {
+  hinweise: 0,                     // offene Hinweise laut Status (Zahl an „Meldungen“)
   statusNr: 0, statusLauf: null,   // jüngste Statusabfrage
   beendet: false,                  // LunchLoop wurde über „Beenden“ ganz beendet
   automatikSpeichert: false,       // ein Speichervorgang der Automatik läuft
@@ -71,10 +72,26 @@ function bannerZeigen(status) {
   b.hidden = texte.length === 0;
   b.className = "banner" + (status.seitencheck ? " fehler" : "");
   b.textContent = texte.join(" ");
-  const offen = (status.hinweise || []).length;
+  seite.hinweise = (status.hinweise || []).length;
+  plaketteZeigen();
+}
+function plaketteZeigen() {
+  const offen = seite.hinweise + meldungenOffen().length;
   const plakette = $("#meldungszahl");
   plakette.hidden = offen === 0;
   plakette.textContent = offen;
+}
+function meldungenSichtbar() { return location.hash.startsWith("#/meldungen"); }
+/* Ergebnisse, die noch niemand angesehen hat, stehen oben unter „Meldungen“ und zählen dort mit. */
+function meldungenGeaendert() {
+  plaketteZeigen();
+  if (meldungenSichtbar()) ergebnisseZeigen();
+}
+function ergebnisseZeigen() {
+  $("#neue-ergebnisse")?.replaceChildren(...meldungenOffen().map((m) => el("div", {klasse: "meldung" + (m.problem ? " schlecht" : " gut")},
+    el("p", {}, `${m.text} (${zeit(m.zeit)})`), el("button", {klasse: "knopf", type: "button", onclick: m.oeffnen}, "Ansehen"))));
+  const leer = $("#keine-meldungen");
+  if (leer) leer.hidden = !!meldungenOffen().length;
 }
 async function statusLaden() {
   // Nur die jüngste Statusabfrage zählt: eine verspätete Antwort darf einen neueren Fehler nie wieder überschreiben.
@@ -373,16 +390,17 @@ async function ansichtMeldungen(ziel) {
   const auftraege = (au.ok ? au.daten.auftraege : []).map((a) => el("tr", {}, el("td", {}, zeit(a.zeit)),
     el("td", {}, a.status === "fertig" ? (a.ergebnis.aktion === "abbestellen" ? "Abbestellung" : "Bestellung") : a.status === "laeuft" ? "Läuft noch" : "Ergebnis unbekannt"),
     el("td", {}, a.status === "fertig" ? el("button", {klasse: "knopf", type: "button", onclick: () => ergebnisZeigen(a.ergebnis)}, "Ansehen") : "")));
-  ziel.replaceChildren(el("h1", {}, "Meldungen"),
+  ziel.replaceChildren(...[el("h1", {}, "Meldungen"), el("div", {id: "neue-ergebnisse"}),
     s.ok && s.daten.seitencheck ? el("p", {klasse: "meldung schlecht"}, "Seite geändert: " + s.daten.seitencheck.text) : null,
     ...(!s.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die Meldungen konnten nicht geladen werden: " + s.daten.fehler), wiederholen]
-      : liste.length ? liste : [el("p", {klasse: "muted"}, "Keine offenen Meldungen.")]),
+      : liste.length ? liste : [el("p", {klasse: "muted", id: "keine-meldungen"}, "Keine offenen Meldungen.")]),
     el("h3", {}, "Letzte Bestellungen"),
     ...(!au.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die letzten Bestellungen konnten nicht geladen werden: " + au.daten.fehler)]
       : [auftraege.length ? el("table", {id: "auftraege"}, el("tbody", {}, auftraege)) : el("p", {klasse: "muted"}, "Noch keine Bestellungen.")]),
     el("h3", {}, "Letzte Abrufe"),
     ...(!p.ok ? [el("p", {klasse: "meldung schlecht", role: "alert"}, "Die letzten Abrufe konnten nicht geladen werden: " + p.daten.fehler), s.ok ? wiederholen : null]
-      : [eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe.")]));
+      : [eintraege.length ? el("table", {}, el("tbody", {}, eintraege)) : el("p", {klasse: "muted"}, "Noch keine Abrufe.")])].filter(Boolean));  // ohne geänderte Seite kein Text „null“
+  ergebnisseZeigen();
 }
 
 /* --- MensaMax und Fristen ---------------------------------------------------------------------------------------- */
@@ -497,7 +515,7 @@ einrichten({
   name: "LunchLoop", tag: "Kita-Tag", fristVon: "der Kita", menuewahl: true, detailtafel: true,
   leer: "Noch kein Kind angelegt. Bitte unter „Kinder“ ein MensaMax-Konto eintragen.",
   spaeter: "LunchLoop später unter „Meldungen“ ansehen",
-  api, statusLaden, neuLaden, sichtbar: essenSichtbar, abrufknopf: () => null, leistenUnten: ".navigation",
+  api, statusLaden, neuLaden, sichtbar: essenSichtbar, abrufknopf: () => null, meldungenGeaendert, meldungenOeffnen: () => { location.hash = "#/meldungen"; }, leistenUnten: ".navigation",
 });
 pruefzugang({statusLaden, neuLaden, kuerzelAus});
 (async () => {

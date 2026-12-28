@@ -1066,6 +1066,9 @@ class Beides(DienstBasis):
         ende = self.dienst.bestellungen()
         self.assertEqual(ende["laufend"], [])
         self.assertEqual([(f["id"], f["beides"], f["abgebrochen"], f["stopp"]) for f in ende["fertig"]], [("auftrag-beides-1", True, False, None)])
+        # Die Zahlen für den Text der Meldung, nie Namen
+        null = {"nicht_gebucht": 0, "unklar": 0, "stand_unbekannt": 0, "uebersprungen": 0}
+        self.assertEqual(ende["fertig"][0]["teile"], [{"aktion": "abbestellen", "gebucht": 1, **null}, {"aktion": "bestellen", "gebucht": 1, **null}])
         self.assertEqual(self.dienst.abschluesse(), [])  # dort steht nur, was nichts gesendet hat
         self.dienst.abschluss_quittieren("auftrag-beides-1")
         status, antwort = self.beides()  # Wiederholung: liest nur
