@@ -659,15 +659,18 @@ class Oberflaeche(unittest.TestCase):
         expect(seite.locator("#bestaetigen")).to_have_text("1 Essen bestellen (3,80 €)")
         seite.get_by_role("button", name="Abbrechen").click()
         expect(seite.locator("#abwahl-frage")).to_contain_text("1 Tag wirklich abwählen?")
+        self.assertEqual(seite.locator("#abwahl-frage .f-fuss button").all_inner_texts(), ["Zurück zur Vorschau", "Bisherige Auswahl behalten", "Abwahl übernehmen"])
         seite.get_by_role("button", name="Zurück zur Vorschau").click()
         expect(feld).not_to_be_checked()
         feld.check()
         expect(seite.locator("#bestaetigen")).to_have_text("2 Essen bestellen (7,60 €)")
+        seite.set_viewport_size({"width": 375, "height": 760})  # am Handy nebeneinander (Review PR #73)
+        self.assertEqual(seite.evaluate("(() => { const [a, b] = [...document.querySelectorAll('.v-aktionen button')].map((k) => k.getBoundingClientRect()); return a.right <= b.left; })()"), True)
         seite.keyboard.press("Escape")
         expect(seite.locator("dialog[open]")).to_have_count(0)
         seite.locator("#aktion").click()
         feld.uncheck()
-        seite.get_by_role("button", name="Fenster schließen").click()
+        seite.get_by_role("button", name="Abbrechen", exact=True).click()
         seite.get_by_role("button", name="Bisherige Auswahl behalten").click()
         expect(seite.locator("dialog[open]")).to_have_count(0)
         self.assertEqual(seite.evaluate("zustand.auswahl.size"), 2)
@@ -3265,7 +3268,7 @@ class Oberflaeche(unittest.TestCase):
         route.fulfill(response=antwort)
         seite.locator("#ergebnis-hinweis").wait_for()
         self.assertEqual(seite.locator('input[name="name"]').input_value(), "Entwurf")
-        seite.get_by_role("button", name="Fenster schließen").click()  # erst nach dem Formular ist der Hinweis bedienbar
+        seite.get_by_role("button", name="Abbrechen", exact=True).click()  # erst nach dem Formular ist der Hinweis bedienbar
         seite.locator("#ergebnis-hinweis").get_by_role("button", name="Ansehen").click()
         seite.get_by_text("Von MensaMax bestätigt").wait_for()
         seite.unroute_all(behavior="ignoreErrors")
@@ -4299,6 +4302,28 @@ class Oberflaeche(unittest.TestCase):
         self.assertEqual(self.dienst.abschluesse(), [])
         self.assertEqual(self.anbieter.gesendet, [])
 
+    def test_doppelklick_auf_bestellen_bricht_die_bestellung_nicht_ab(self):
+        # Review homebase PR #105: „Bestellung abbrechen“ erschien am PC unter dem Mauszeiger, der zweite Klick brach die Bestellung ab.
+        self.kinder_anlegen()
+        for breite, tag in (("pc", "2026-12-07"), ("handy", "2026-12-08")):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                abbrueche, gehalten = [], []
+                seite.route("**/api/bestellen/abbrechen", lambda route: (abbrueche.append(1), route.continue_()))
+                seite.route("**/api/bestellen", lambda route: gehalten.append(route))
+                seite.locator(f'[id="w-anna|{tag}"]').check()
+                seite.locator("#aktion").click()
+                expect(seite.locator("#bestaetigen")).to_be_enabled()
+                seite.locator("#bestaetigen").dblclick()
+                stopp = seite.get_by_role("button", name="Bestellung abbrechen")
+                expect(stopp).to_be_enabled()  # danach lässt sich bewusst abbrechen
+                if breite == "pc":  # am Handy stehen die Knöpfe untereinander, dort schützt allein die kurze Sperre
+                    self.assertLess(stopp.bounding_box()["x"], seite.locator("#bestaetigen").bounding_box()["x"])
+                self.assertEqual((len(gehalten), abbrueche), (1, []))
+                gehalten[0].continue_()
+                seite.get_by_role("heading", name="Ergebnis").wait_for()
+        self.assertEqual([a for _, _, a in self.anbieter.gesendet], ["bestellen", "bestellen"])
+
     def test_bestellung_abbrechen_vor_dem_ersten_klick_sendet_nichts(self):
         seite = self.ungelesene_woche()
         begonnen, weiter = threading.Event(), threading.Event()
@@ -4315,6 +4340,7 @@ class Oberflaeche(unittest.TestCase):
             knopf = seite.get_by_role("button", name="Bestellung abbrechen")
             expect(knopf).to_be_visible()
             expect(seite.locator(".v-aktionen").get_by_role("button", name="Abbrechen", exact=True)).to_be_hidden()
+            expect(seite.get_by_role("button", name="Fenster schließen")).to_be_visible()  # „Bestellung abbrechen“ schließt nicht
             with seite.expect_response(lambda r: r.url.endswith("/api/bestellen/abbrechen")):
                 knopf.click()
             weiter.set()
@@ -4987,7 +5013,7 @@ class Oberflaeche(unittest.TestCase):
                 seite = self.seite(breite)
                 filter_aufklappen(seite)
                 seite.locator("#eigener-zeitraum").click()
-                kleine = seite.evaluate("""() => [...document.querySelectorAll('#kalender [data-kal]:not(:disabled), #kalender .kal-leiste button, #kalender .kal-fuss button')]
+                kleine = seite.evaluate("""() => [...document.querySelectorAll('#kalender [data-kal]:not(:disabled), #kalender .kal-leiste button, #kalender .f-fuss button')]
                     .map((e) => { const r = e.getBoundingClientRect(), touch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--touch')); return e.classList.contains('knopf') ? [r.width, Math.max(r.height, touch)] : [r.width, r.height]; })
                     .filter(([w, h]) => w < 43.5 || h < 43.5).length""")  # Knöpfe vergrößern ihre Fläche über ::before
                 self.assertEqual(kleine, 0)
@@ -5292,9 +5318,111 @@ class Oberflaeche(unittest.TestCase):
         seite.goto(self.app.startadresse())
         self.assertIn("06:30", seite.evaluate("zeit('2026-12-07T06:30+01:00')"))
 
+    def test_jedes_fenster_hat_einen_knopf_zum_schliessen_und_gleiche_abstaende(self):
+        # Rückmeldung des Nutzers vom 27.12.2026: großer Abstand unter dem Titel, kleiner über den Knöpfen, Kreuz neben „Abbrechen“ überflüssig.
+        self.kinder_anlegen()
+        masse = """(f) => { const r = (e) => e.getBoundingClientRect(), k = f.querySelector('.kopf'), innen = parseFloat(getComputedStyle(f).paddingRight) + f.clientLeft;
+          const kreuz = f.querySelector('.kopf .schliessen'), fuss = f.querySelector('.f-fuss'), knoepfe = fuss ? [...fuss.querySelectorAll('button')].filter((b) => r(b).width) : [];
+          return {titelUeberstand: Math.round(r(k).height - parseFloat(getComputedStyle(k).paddingTop) - r(f.querySelector('h2')).height), titelUnten: Math.round(r(k.nextElementSibling).top - r(k).bottom),
+            kreuz: r(kreuz).width > 0, kreuzRechts: Math.round(r(f).right - innen - r(kreuz.querySelector('svg')).right),
+            fussOben: fuss && fuss.previousElementSibling ? Math.round(r(fuss).top + parseFloat(getComputedStyle(fuss).paddingTop) - r(fuss.previousElementSibling).bottom) : null,
+            schliesstSichtbar: [...f.querySelectorAll('[data-schliesst]')].every((b) => r(b).top >= r(f).top && r(b).bottom <= r(f).bottom),
+            knoepfe: knoepfe.map((b) => b.textContent), fussRechts: knoepfe.length ? Math.round(r(fuss).right - r(knoepfe.at(-1)).right) : 0,
+            quer: f.scrollWidth - f.clientWidth}; }"""
+        for breite in ("handy", "pc"):
+            with self.subTest(breite=breite):
+                seite = self.seite(breite)
+                self.kinder_oeffnen(seite)
+                seite.evaluate("fensterOeffnen('Test', Object.assign(document.createElement('p'), {textContent: 'Text'}))")
+                m = seite.locator("#fenster").evaluate(masse)
+                self.assertTrue(m["kreuz"])  # ohne eigenen Knopf schließt das Kreuz
+                self.assertEqual((m["titelUeberstand"], m["quer"]), (0, 0))
+                self.assertLessEqual(abs(m["kreuzRechts"]), 2)  # bündig mit dem Inhalt
+                abstand = m["titelUnten"]
+                self.assertLessEqual(abstand, 16)
+                seite.get_by_role("button", name="Fenster schließen").click()
+                seite.locator("#kind-neu").click()
+                m = seite.locator("#fenster").evaluate(masse)
+                self.assertFalse(m["kreuz"])  # „Abbrechen“ steht unten
+                self.assertEqual((m["titelUeberstand"], m["titelUnten"], m["quer"], m["fussRechts"]), (0, abstand, 0, 0))
+                self.assertEqual(m["knoepfe"][0], "Abbrechen")
+                self.assertTrue(m["schliesstSichtbar"])  # auch im langen Fenster ohne Scrollen (Review PR #73)
+                seite.locator("#fenster").evaluate("(f) => f.scrollTo(0, f.scrollHeight)")
+                m = seite.locator("#fenster").evaluate(masse)
+                self.assertTrue(m["schliesstSichtbar"])
+                self.assertGreaterEqual(m["fussOben"], abstand)  # am Ende des Inhalts
+
+    def test_fehlermeldung_im_langen_fenster_steht_sichtbar_ueber_der_knopfreihe(self):
+        # Zweites Review von PR #73: „Speichern“ ist immer erreichbar, die Meldung stand aber hinter oder unter der festen Knopfreihe.
+        sichtbar = """([auswahl, text]) => { const f = document.querySelector('#fenster'), m = f.querySelector(auswahl), r = m?.getBoundingClientRect();
+          return !!m && !m.hidden && m.textContent.includes(text) && r.height > 0 && r.top >= f.querySelector('.kopf').parentElement.getBoundingClientRect().top
+            && r.bottom <= f.querySelector('.f-fuss').getBoundingClientRect().top + 1; }"""
+        for breite in ("handy", "pc"):
+            for ende in (False, True):
+                with self.subTest(breite=breite, ende=ende):
+                    seite = self.seite(breite)
+                    self.kinder_oeffnen(seite)
+                    seite.locator("#kind-neu").click()
+                    for feld, wert in (("name", "Mila"), ("projekt", "P1"), ("einrichtung", "E1"), ("benutzer", "b1")):
+                        seite.locator(f'#fenster input[name="{feld}"]').fill(wert)
+                    scrollen = "(f, ende) => f.scrollTo(0, ende ? f.scrollHeight : 0)"
+                    seite.locator("#fenster").evaluate(scrollen, ende)
+                    seite.get_by_role("button", name="Speichern").click()  # das Kennwort fehlt: Der Dienst lehnt ab
+                    seite.wait_for_function(sichtbar, arg=["p.meldung.schlecht", "ennwort"])
+                    seite.locator("#fenster").evaluate(scrollen, False)
+                    seite.locator('#fenster input[type="file"]').set_input_files({"name": "x.png", "mimeType": "image/png", "buffer": b"kein Bild"})
+                    seite.wait_for_function(sichtbar, arg=[".foto-meldung.fehler", ""])
+
+    def test_mit_tab_liegt_auch_bei_grosser_schrift_kein_feld_hinter_der_knopfreihe(self):
+        # Codex-Review von homebase PR #105: Bei großer Schrift ist die Knopfreihe höher als eine feste Reserve.
+        lage = """() => { const f = document.querySelector('#fenster'), e = document.activeElement, fuss = f.querySelector('.f-fuss');
+          if (fuss.contains(e)) return 'fuss';
+          const r = (e.closest('label') && e.offsetHeight < 2 ? e.closest('label') : e).getBoundingClientRect(), w = f.getBoundingClientRect();
+          return r.bottom <= fuss.getBoundingClientRect().top + 1 || r.top < w.top ? 'frei' : (e.name || e.textContent || e.type) + ' ' + Math.round(r.bottom - fuss.getBoundingClientRect().top); }"""
+        kontext = self.browser.new_context(viewport={"width": 390, "height": 560})
+        self.addCleanup(kontext.close)
+        seite = kontext.new_page()
+        seite.goto(self.app.startadresse())
+        self.kinder_oeffnen(seite)
+        seite.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')")
+        seite.locator("#kind-neu").click()
+        seite.wait_for_function("() => document.querySelector('#fenster').getAnimations().length === 0")
+        self.assertGreater(seite.locator("#fenster .f-fuss").bounding_box()["height"], 80)
+        for _ in range(60):
+            seite.keyboard.press("Tab")
+            stand = seite.evaluate(lage)
+            if stand == "fuss":
+                break
+            self.assertEqual(stand, "frei")
+        self.assertEqual(stand, "fuss")
+
+    def test_knopfreihe_laeuft_in_sehr_niedrigen_fenstern_mit(self):
+        # Codex-Review von PR #73: Bei 320 × 200 (starker Zoom) verdeckte sie die Erklärung der Rückfrage an jeder Scrollposition.
+        self.kinder_anlegen()
+        seite = self.seite("handy")
+        self.kinder_oeffnen(seite)
+        lage = """(f) => { const r = (e) => e.getBoundingClientRect(), text = f.querySelector('p'), fuss = f.querySelector('.f-fuss'), frei = [];
+          for (let y = 0; y <= f.scrollHeight; y += 10) { f.scrollTo(0, y); frei.push(r(text).top >= r(f).top && r(text).bottom <= Math.min(r(f).bottom, getComputedStyle(fuss).position === 'sticky' ? r(fuss).top + 1 : Infinity)); }
+          f.scrollTo(0, 0); return {lesbar: frei.includes(true), haftet: getComputedStyle(fuss).position === 'sticky'}; }"""
+        seite.evaluate("import('/bestellung/vorschau.js').then((m) => { const f = fensterOeffnen('Test'); m.abwahlFragen(f, 2, () => {}); })")
+        frage = seite.locator("#abwahl-frage")
+        frage.wait_for()
+        self.assertEqual(frage.evaluate(lage), {"lesbar": True, "haftet": True})
+        for groesse, haftet in (((320, 200), False), ((375, 760), True)):  # auch nach dem Drehen oder Zoomen bei offenem Fenster
+            seite.set_viewport_size({"width": groesse[0], "height": groesse[1]})
+            seite.wait_for_function("(h) => (getComputedStyle(document.querySelector('#abwahl-frage .f-fuss')).position === 'sticky') === h", arg=haftet)
+            self.assertTrue(frage.evaluate(lage)["lesbar"])
+        seite.keyboard.press("Escape")
+        seite.keyboard.press("Escape")
+        seite.locator("#kind-neu").click()
+        kreuz = seite.locator("#fenster").get_by_role("button", name="Fenster schließen", include_hidden=True)
+        expect(kreuz).to_be_hidden()
+        seite.set_viewport_size({"width": 320, "height": 110})  # „Abbrechen“ läuft mit und ist nicht zu sehen: das Kreuz schließt
+        expect(kreuz).to_be_visible()
+
     def test_kennwort_wird_bei_jedem_schliessen_des_fensters_geleert(self):
         seite = self.seite("pc")
-        for schliessen in (lambda: seite.keyboard.press("Escape"), lambda: seite.get_by_role("button", name="Fenster schließen").click(),
+        for schliessen in (lambda: seite.keyboard.press("Escape"), lambda: seite.mouse.click(5, 5),
                            lambda: seite.get_by_role("button", name="Abbrechen").click()):
             self.kinder_oeffnen(seite)
             seite.locator("#kind-neu").click()
