@@ -8,13 +8,16 @@ export const schliessenKnopf = (text = "Schließen", merkmale = {}) =>
   el("button", {klasse: "knopf", type: "button", "data-schliesst": "", onclick: () => $("#fenster").close(), ...merkmale}, text);
 
 /* Knopfreihe am Ende eines Fensters: links „Abbrechen“, rechts die Hauptaktion. Sie haftet unten und wächst mit großer Schrift: Das Fenster hält ihre
-   gemessene Höhe beim Scrollen frei, und das Feld mit dem Fokus bleibt darüber sichtbar (Codex-Review von homebase PR #105). */
+   gemessene Höhe beim Scrollen frei, und das Feld mit dem Fokus bleibt darüber sichtbar (Codex-Review von homebase PR #105). Nimmt sie in einem niedrigen
+   Fenster mehr als die Hälfte ein, läuft sie mit, sonst wäre der Inhalt nicht zu lesen (Codex-Review von PR #73). */
 const fussHoehe = new ResizeObserver((eintraege) => {
-  for (const {target: fuss} of eintraege) {
-    const f = fuss.closest("dialog"), fokus = document.activeElement;
-    if (!f) { fussHoehe.unobserve(fuss); continue; }
-    f.style.scrollPaddingBottom = `${fuss.offsetHeight}px`;
-    if (f.contains(fokus) && !fuss.contains(fokus) && fokus !== f) fokus.scrollIntoView({block: "nearest"});
+  for (const f of new Set(eintraege.map((e) => e.target.closest("dialog")))) {
+    const fuss = f && [...f.querySelectorAll(".f-fuss")].find((x) => x.closest("dialog") === f);  // die Rückfrage liegt im Fenster der Vorschau
+    if (!fuss?.offsetHeight) continue;
+    const mitlaufend = f.scrollHeight > f.clientHeight && fuss.offsetHeight > f.clientHeight / 2, fokus = document.activeElement;
+    fuss.classList.toggle("mitlaufend", mitlaufend);
+    f.style.scrollPaddingBottom = mitlaufend ? "" : `${fuss.offsetHeight}px`;
+    if (fokus !== f && f.contains(fokus) && !fokus.closest(".f-fuss")) fokus.scrollIntoView({block: "nearest"});
   }
 });
 export function fensterFuss(...knoepfe) {
@@ -22,6 +25,8 @@ export function fensterFuss(...knoepfe) {
   fussHoehe.observe(fuss);
   return fuss;
 }
+/* Auch ohne neue Knopfreihe kann sich der Platz ändern: beim Drehen des Handys. */
+export const fensterMessen = (f) => fussHoehe.observe(f);
 
 /* Meldung in einem Fenster zeigen und ins Bild holen: In langen Fenstern steht sie sonst hinter der festen Knopfreihe (Review PR #73, Runde 2). */
 export function fensterMeldung(meldung, text) {
@@ -38,6 +43,7 @@ export function fensterOeffnen(titel, ...inhalt) {
   f.style.scrollPaddingBottom = "";  // setzt fensterFuss()
   f.replaceChildren(el("div", {klasse: "kopf"}, el("h2", {id: "fenster-titel"}, titel),
     el("button", {klasse: "schliessen", type: "button", "aria-label": "Fenster schließen", onclick: () => fensterAbbrechen(f)}, symbol("schliessen"))), ...inhalt.flat().filter((t) => t != null && t !== false));  // leere Teile (z. B. eine leere Ergebnisliste) nie als Text „null“
+  fensterMessen(f);
   if (!f.open) {
     const ausloeser = fokusMerken();
     f.showModal();

@@ -40,8 +40,8 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     Abrufknopf. Antippen zeigt den ganzen Abrufstand darunter; Fehler, Ablehnung, Abbruch und ein nur teilweise gelesener Zeitraum stehen dort immer ausgeschrieben.
     Während eines Abrufs aus der App steht unter dem Kopf „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen und in anderen Fenstern.
     Jede Woche erscheint, sobald sie gelesen ist; die übrigen behalten so lange ihren bisherigen Stand.
-  - **Fortschrittskreis (in allen Bereichen):** Solange gelesen, bestellt oder abbestellt wird, steht links neben dem Abrufknopf ein Kreis mit dem Fortschritt („3/10“, ab 100 in Prozent). Ist der Knopf nicht
-    im Bild oder gibt es im Bereich keinen, schwebt der Kreis unten rechts über Aktionsleiste und Navigation. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder
+  - **Fortschrittskreis (in allen Bereichen):** Solange gelesen, bestellt oder abbestellt wird, schwebt unten rechts über Aktionsleiste und Navigation ein Kreis mit dem Fortschritt („3/10“, ab 100 in Prozent).
+    Nur solange die ausführliche Leiste in „Essen“ im Bild ist, fehlt er: Sie zeigt dasselbe. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder
     Escape schließt sie. Laufen mehrere Vorgänge, zeigt er den wichtigsten. Eine angehaltene Bestellung geht vor: Der Kreis wird orange mit „!“. „?“ heißt keine Verbindung,
     „…“ startet, wartet oder endet gerade. Den ganzen Text hat der Vorleser.
   - **Eine Ansicht für Woche und Zeitraum** (ein Rahmen, von oben nach unten):
@@ -146,6 +146,6 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
 - Ein Zustand steht immer als Text, nie nur als Farbe. Ein Abruffehler oder alter Stand heißt „Stand unbekannt“, nie „nicht bestellt“.
 - Fenster (`<dialog>`) haben genau einen sichtbaren Knopf zum Schließen: „Abbrechen“ oder „Schließen“ unten links vor der Hauptaktion, sonst das Kreuz oben rechts. Escape, ein Klick auf den Hintergrund und am Handy
   das Wegziehen schließen ebenso. Abstände: unter dem Titel und zwischen Blöcken `space-3`, über der Knopfreihe `space-4`.
-  Sie bleibt in langen Fenstern unten stehen, Fehlermeldungen kommen darüber ins Bild (`fensterMeldung`). Bei geänderter Seite ist „bestellen“ in der Vorschau gesperrt.
+  Sie bleibt in langen Fenstern unten stehen, Fehlermeldungen kommen darüber ins Bild (`fensterMeldung`). Nimmt sie in einem niedrigen Fenster mehr als die Hälfte ein, läuft sie mit, und das Kreuz erscheint. Bei geänderter Seite ist „bestellen“ in der Vorschau gesperrt.
 - Alle Inhalte aus der API werden als Text eingesetzt, nie als HTML.
 - Darstellung wählbar (System, Hell, Dunkel; gespeichert im Dienst, daher unabhängig vom Port). Geprüft in 375 px (Handy) und 1280 px (PC) ohne seitliches Scrollen (`tests/test_oberflaeche.py`). Handy im WLAN folgt mit Etappe 7.
