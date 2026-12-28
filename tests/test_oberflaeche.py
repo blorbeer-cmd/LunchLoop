@@ -5347,6 +5347,27 @@ class Oberflaeche(unittest.TestCase):
                 self.assertTrue(m["schliesstSichtbar"])
                 self.assertGreaterEqual(m["fussOben"], abstand)  # am Ende des Inhalts
 
+    def test_fehlermeldung_im_langen_fenster_steht_sichtbar_ueber_der_knopfreihe(self):
+        # Zweites Review von PR #73: „Speichern“ ist immer erreichbar, die Meldung stand aber hinter oder unter der festen Knopfreihe.
+        sichtbar = """([auswahl, text]) => { const f = document.querySelector('#fenster'), m = f.querySelector(auswahl), r = m?.getBoundingClientRect();
+          return !!m && !m.hidden && m.textContent.includes(text) && r.height > 0 && r.top >= f.querySelector('.kopf').parentElement.getBoundingClientRect().top
+            && r.bottom <= f.querySelector('.f-fuss').getBoundingClientRect().top + 1; }"""
+        for breite in ("handy", "pc"):
+            for ende in (False, True):
+                with self.subTest(breite=breite, ende=ende):
+                    seite = self.seite(breite)
+                    self.kinder_oeffnen(seite)
+                    seite.locator("#kind-neu").click()
+                    for feld, wert in (("name", "Mila"), ("projekt", "P1"), ("einrichtung", "E1"), ("benutzer", "b1")):
+                        seite.locator(f'#fenster input[name="{feld}"]').fill(wert)
+                    scrollen = "(f, ende) => f.scrollTo(0, ende ? f.scrollHeight : 0)"
+                    seite.locator("#fenster").evaluate(scrollen, ende)
+                    seite.get_by_role("button", name="Speichern").click()  # das Kennwort fehlt: Der Dienst lehnt ab
+                    seite.wait_for_function(sichtbar, arg=["p.meldung.schlecht", "ennwort"])
+                    seite.locator("#fenster").evaluate(scrollen, False)
+                    seite.locator('#fenster input[type="file"]').set_input_files({"name": "x.png", "mimeType": "image/png", "buffer": b"kein Bild"})
+                    seite.wait_for_function(sichtbar, arg=[".foto-meldung.fehler", ""])
+
     def test_kennwort_wird_bei_jedem_schliessen_des_fensters_geleert(self):
         seite = self.seite("pc")
         for schliessen in (lambda: seite.keyboard.press("Escape"), lambda: seite.mouse.click(5, 5),
