@@ -15,6 +15,7 @@ const seite = {
   statusNr: 0, statusLauf: null,   // jüngste Statusabfrage
   statusAntwort: null,             // ihre Antwort {ok, daten}, auch eine gescheiterte
   beendet: false,                  // LunchLoop wurde über „Beenden“ ganz beendet
+  meldungStelle: null,             // Platz des Eintrags unter „Meldungen“, dessen Ergebnis gerade offen ist
   automatikSpeichert: false,       // ein Speichervorgang der Automatik läuft
   erststartGezeigt: false,         // Hinweis beim ersten Start, einmal je Seitenaufruf
   menues: null,                    // Menüs für das Kinderformular
@@ -96,7 +97,10 @@ function ergebnisseZeigen() {
     const neu = meldungenOffen().map((m) => {
       const stand = JSON.stringify([m.id, m.zeit, m.text, m.problem]);
       return alt.get(stand) || el("div", {klasse: "meldung" + (m.problem ? " schlecht" : " gut"), "data-auftrag": m.id, "data-stand": stand},
-        el("p", {}, `${m.text} (${zeit(m.zeit)})`), el("button", {klasse: "knopf", type: "button", onclick: m.oeffnen}, "Ansehen"));
+        el("p", {}, `${m.text} (${zeit(m.zeit)})`), el("button", {klasse: "knopf", type: "button", onclick: (e) => {
+          seite.meldungStelle = [...ort.children].indexOf(e.currentTarget.closest("[data-auftrag]"));
+          return m.oeffnen();
+        }}, "Ansehen"));
     });
     for (const e of alt.values()) if (!neu.includes(e)) e.remove();
     neu.forEach((e, i) => { if (ort.children[i] !== e) ort.insertBefore(e, ort.children[i] || null); });
@@ -104,6 +108,15 @@ function ergebnisseZeigen() {
   }
   const leer = $("#keine-meldungen");
   if (leer) leer.hidden = !!meldungenOffen().length;
+}
+/* Das Ergebnisfenster ist zu, und sein Eintrag steht als angesehen nicht mehr da: weiter beim nächsten, sonst im Inhalt (Review PR #75). */
+function meldungsfokusZurueck() {
+  const stelle = seite.meldungStelle;
+  seite.meldungStelle = null;
+  const e = document.activeElement, verloren = e === document.body || !!e.closest("dialog:not([open])");  // wie fokusZurueck() in bestellung/fenster.js
+  if (stelle === null || !meldungenSichtbar() || !verloren) return;  // steht er noch da, gibt ihm der Browser den Fokus zurück
+  const eintraege = $("#neue-ergebnisse")?.children || [];
+  (eintraege[Math.min(stelle, eintraege.length - 1)]?.querySelector("button") || $("main")).focus({preventScroll: true});
 }
 async function statusLaden() {
   // Nur die jüngste Statusabfrage zählt: eine verspätete Antwort darf einen neueren Fehler nie wieder überschreiben.
@@ -392,9 +405,10 @@ async function ansichtAutomatik(ziel, gespeichert = null, konflikt = null) {
     ...ergebnisse].filter(Boolean));  // ohne Pause kein Text „null“
 }
 
-/* Steht das Ergebnis noch als neue Meldung da, öffnet es wie dort: Dann gilt es überall als angesehen (Review PR #75). */
+/* Steht das Ergebnis noch als neue Meldung da, öffnet es wie dort: Dann gilt es überall als angesehen (Review PR #75). Eine kombinierte Aktion steht hier mit
+   zwei Aufträgen (<Kennung>-ab und <Kennung>-be), die Meldung zeigt beide Ergebnisse zusammen. */
 function auftragAnsehen(a) {
-  const neu = meldungenOffen().find((m) => m.id === a.id && m.fertig);
+  const neu = meldungenOffen().find((m) => m.fertig && [m.id, m.id + "-ab", m.id + "-be"].includes(a.id));
   return neu ? neu.oeffnen() : ergebnisZeigen(a.ergebnis);
 }
 /* --- Meldungen ---------------------------------------------------------------------------------------------------- */
@@ -525,6 +539,7 @@ window.addEventListener("hashchange", neuLaden);
 $("#fenster").addEventListener("close", async () => {
   for (const feld of $("#fenster").querySelectorAll('input[type="password"]')) feld.value = "";  // Kennwörter bleiben nie im geschlossenen Fenster
   if (seite.beendet) return;
+  meldungsfokusZurueck();
   if (essenSichtbar() && ansichtAufgebaut()) await ansichtAbgleichen(await statusLaden());
 });
 // „Zum Inhalt“ fokussiert nur den Inhalt und ändert die Adresse nicht (sonst deutete der Router „#inhalt“ als Ansicht).

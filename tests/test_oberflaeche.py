@@ -4544,6 +4544,50 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("statusLaden()")
         self.assertEqual(seite.evaluate("meldungenOffen()"), [])
 
+    def test_kombinierter_auftrag_aus_der_historie_gilt_als_angesehen(self):
+        # Fünftes Review PR #75: „Letzte Bestellungen“ nennt beide Teile einzeln, die Meldung trägt die gemeinsame Kennung und blieb deshalb ungelesen.
+        self.anbieter.bestellt = {("anna", MONTAG)}
+        self.kinder_anlegen()
+        for aktion in ("Bestellung", "Abbestellung"):
+            with self.subTest(aktion=aktion):
+                alt = self.seite("pc")
+                begonnen, weiter = threading.Event(), threading.Event()
+                self.addCleanup(weiter.set)
+                self.anbieter.beim_klick = lambda kind, tag, b=begonnen, w=weiter: (b.set(), w.wait(20))
+                for kind in ("anna", "ben"):  # im zweiten Durchgang umgekehrt: Ben ist bestellt, Anna offen
+                    alt.locator(f'[id="w-{kind}|2026-12-07"]').check()
+                self.aktion_waehlen(alt, "beides")
+                alt.locator("#aktion").click()
+                alt.locator("#fenster").get_by_role("button", name=re.compile(r"^1 Essen bestellen und 1 abbestellen")).click()
+                self.assertTrue(begonnen.wait(15))
+                alt.close()
+                weiter.set()
+                seite = self.seite("pc", woche=None)
+                seite.wait_for_function("() => meldungenOffen().length === 1", timeout=15000)
+                seite.get_by_role("link", name="Meldungen").click()
+                seite.locator("#auftraege tr").filter(has=seite.get_by_text(aktion, exact=True)).first.get_by_role("button", name="Ansehen").click()
+                expect(seite.locator("#fenster h3")).to_have_text(["Abbestellen", "Bestellen"])  # das ganze Ergebnis
+                expect(seite.locator("#meldungszahl")).to_be_hidden()
+                seite.close()
+        self.assertEqual(self.dienst.bestellungen()["fertig"], [])
+
+    def test_fokus_kehrt_nach_dem_ergebnis_in_die_meldungsliste_zurueck(self):
+        # Fünftes Review PR #75: Die Bestätigung entfernt den bedienten Eintrag, danach begann die Tab-Reihenfolge wieder bei „Zum Inhalt“.
+        self.kinder_anlegen()
+        seite = self.seite("pc", woche=None)
+        seite.get_by_role("link", name="Meldungen").click()
+        expect(seite.locator("#keine-meldungen")).to_be_visible()
+        seite.evaluate("""['a', 'b', 'c'].forEach((id, i) => ergebnisAnzeigen({marke: -1, id}, () => fensterOeffnen(`Fenster ${id}`), {text: `Ergebnis ${id}`, zeit: `2026-12-07T08:0${9 - i}:00+01:00`}))""")
+        fokus = "document.activeElement.closest('[data-auftrag]')?.dataset.auftrag || document.activeElement.id"
+        for auftrag, danach in (("b", "c"), ("c", "a"), ("a", "inhalt")):  # der nächste, nach dem letzten der davor, bei leerer Liste der Inhalt
+            seite.locator(f'[data-auftrag="{auftrag}"] button').focus()
+            seite.keyboard.press("Enter")
+            expect(seite.get_by_role("heading", name=f"Fenster {auftrag}")).to_be_visible()
+            expect(seite.locator(f'[data-auftrag="{auftrag}"]')).to_have_count(0)
+            seite.keyboard.press("Escape")
+            expect(seite.locator("#fenster")).to_be_hidden()
+            seite.wait_for_function(f"(soll) => ({fokus}) === soll", arg=danach)
+
     def test_meldung_folgt_der_klaerung_eines_unklaren_tages(self):
         # Review PR #75: Text und Ergebnis der Meldung gelten auch dann noch, wenn ein späterer Abruf den Tag bestätigt; sie erscheint nicht noch einmal.
         self.kinder_anlegen()
