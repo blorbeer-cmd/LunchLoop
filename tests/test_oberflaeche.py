@@ -2357,7 +2357,7 @@ class Oberflaeche(unittest.TestCase):
             return r.top >= 0 && r.bottom <= innerHeight && [[x, r.top + 3], [x, r.bottom - 3], [r.left + 3, y], [r.right - 3, y]].every((p) => k.contains(document.elementFromPoint(...p))); }""", arg=wahl)
 
     def test_kreis_zeigt_den_abruf_in_jedem_bereich_und_beim_scrollen(self):
-        # Wünsche des Nutzers vom 27.12.2026: Stand überall sichtbar, als Kreis am Abrufknopf; Antippen klappt die große Leiste auf.
+        # Wünsche des Nutzers vom 27.12.2026: Stand überall sichtbar, als Kreis unten rechts; Antippen klappt die große Leiste auf.
         self.kinder_anlegen()
         weiter, erreicht = self.abruf_haengt(bei=14)
         self.dienst.abruf_pause = 0
@@ -2368,15 +2368,11 @@ class Oberflaeche(unittest.TestCase):
         seiten = [startend, self.seite("handy")]  # das startende und ein neu geöffnetes Fenster
         for seite in seiten:
             with self.subTest(breite=seite.viewport_size["width"]):
-                oben, schwebend, leiste, karte = (seite.locator(w) for w in ("#laufkreis-oben", "#laufkreis", "#abruf-laeuft", "#laufkarte"))
+                schwebend, leiste, karte = (seite.locator(w) for w in ("#laufkreis", "#abruf-laeuft", "#laufkarte"))
                 expect(leiste).to_contain_text("Kind 2 von 2, Woche 2 von 12")
                 seite.evaluate("scrollTo(0, 0)")
-                self.kreis_frei(seite, "#laufkreis-oben")
-                expect(oben).to_have_text("13/24")
-                expect(oben).to_have_accessible_name("Abruf läuft, Kind 2 von 2, Woche 2 von 12")
-                self.kreis_frei(seite, "#abrufen")  # der Abrufknopf steht daneben
                 self.kein_seitwaerts_scrollen(seite)
-                expect(schwebend).to_be_hidden()  # nie doppelt
+                expect(schwebend).to_be_hidden()  # nie doppelt: Die Leiste ist im Bild
                 # Auf keiner Stelle dazwischen fehlt beides: „Abbrechen“ der Leiste und der Kreis (Review homebase PR #104).
                 luecken = seite.evaluate("""async () => {
                     const zuSehen = (k) => { if (!k?.getClientRects().length) return false; const r = k.getBoundingClientRect(), y = (r.top + r.bottom) / 2;
@@ -2385,7 +2381,7 @@ class Oberflaeche(unittest.TestCase):
                     const ende = document.querySelector("#abruf-laeuft").getBoundingClientRect().bottom + 20;
                     for (let y = 0; y <= ende; y += 5) {
                       scrollTo(0, y); await bild(); await bild(); await bild();
-                      if (!["#abruf-abbrechen", "#laufkreis-oben", "#laufkreis"].some((w) => zuSehen(document.querySelector(w)))) fehlt.push(y);
+                      if (!["#abruf-abbrechen", "#laufkreis"].some((w) => zuSehen(document.querySelector(w)))) fehlt.push(y);
                     }
                     return fehlt; }""")
                 self.assertEqual(luecken, [])
@@ -2393,6 +2389,7 @@ class Oberflaeche(unittest.TestCase):
                 seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
                 self.kreis_frei(seite)
                 expect(schwebend).to_have_text("13/24")
+                expect(schwebend).to_have_accessible_name("Abruf läuft, Kind 2 von 2, Woche 2 von 12")
                 self.assertEqual(seite.evaluate("document.documentElement.scrollHeight"), hoehe)  # nichts verschiebt sich
                 stelle = seite.evaluate("scrollY")
                 for bereich in (None, "automatik", "meldungen", "info"):
@@ -2508,12 +2505,13 @@ class Oberflaeche(unittest.TestCase):
         seite.evaluate("scrollTo(0, 0)")
         expect(seite.locator("#abrufen")).to_be_visible()
         stand("a")
-        seite.locator("#laufkreis-oben").focus()
+        abbrechen = seite.locator("#bestellung-laeuft .lauf > button")
+        abbrechen.focus()
         stand()
         expect(seite.locator("#abrufen")).to_be_focused()
-        # Review PR #72: Der obere Kreis ist inzwischen weggescrollt, die Seite springt nicht zu ihm zurück.
+        # Review PR #72: Die Leiste ist inzwischen weggescrollt, die Seite springt nicht zu ihr zurück.
         stand("a")
-        seite.locator("#laufkreis-oben").focus()
+        abbrechen.focus()
         seite.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
         self.kreis_frei(seite)
         stelle = seite.evaluate("scrollY")
@@ -2529,32 +2527,61 @@ class Oberflaeche(unittest.TestCase):
         stand()
         expect(seite.locator("#abrufen")).to_be_focused()
 
-    def test_tastaturfokus_escape_springt_nicht_zum_weggescrollten_kreis(self):
-        # Review homebase PR #104: Der obere Kreis war schon weg, „Abbrechen“ der Leiste noch im Bild. Escape sprang zum Seitenanfang.
+    def test_karte_bleibt_am_kreis_und_schliesst_mit_ihm(self):
+        # Rückmeldung des Nutzers vom 28.12.2026: Beim Scrollen darf der Stand weder oben hängen bleiben noch springen. Oben in Essen genügt die Leiste.
         self.kinder_anlegen()
         weiter, erreicht = self.abruf_haengt(bei=1)
         self.assertEqual(self.dienst.abruf_starten("2026-12-07")[0], 202)
         self.assertTrue(erreicht.wait(15))
         seite = self.seite("handy")
-        leiste, karte = seite.locator("#abruf-laeuft"), seite.locator("#laufkarte")
-        kreis, abbrechen = seite.locator("#laufkreis-oben"), leiste.get_by_role("button", name="Abbrechen")
+        leiste, karte, kreis = seite.locator("#abruf-laeuft"), seite.locator("#laufkarte"), seite.locator("#laufkreis")
+        bild = "() => new Promise((fertig) => requestAnimationFrame(() => requestAnimationFrame(fertig)))"
         expect(leiste).to_be_visible()
-        # Wie weit die Mitte eines Knopfs von der haftenden Kopfzeile entfernt ist; ein Stück weiter liegt sie darunter.
-        abstand = "(k) => { const r = k.getBoundingClientRect(); return (r.top + r.bottom) / 2 - document.querySelector('header').getBoundingClientRect().bottom + 5; }"
-        for verdeckt, ziel in ((None, kreis), (kreis, leiste), (abbrechen, seite.locator("#laufkreis"))):
-            with self.subTest(ziel=str(ziel)):
-                seite.evaluate("scrollTo(0, 0)")
+        seite.evaluate("scrollTo(0, 0)")
+        expect(kreis).to_be_hidden()
+        oben = leiste.bounding_box()["y"]
+        seite.evaluate("scrollTo(0, 30)")
+        seite.evaluate(bild)
+        self.assertAlmostEqual(leiste.bounding_box()["y"], oben - 30, delta=1)  # sie scrollt mit der Seite
+        seite.evaluate("scrollTo(0, 400)")
+        self.kreis_frei(seite)
+        kreis.click()
+        expect(kreis).to_have_attribute("aria-expanded", "true")
+        ort = karte.bounding_box()["y"]
+        seite.evaluate("scrollTo(0, 440)")
+        seite.evaluate(bild)
+        self.assertEqual(karte.bounding_box()["y"], ort)
+        seite.keyboard.press("Escape")
+        expect(karte).to_have_count(0)
+        expect(kreis).to_be_focused()
+        self.assertEqual(seite.evaluate("scrollY"), 440)
+        kreis.click()
+        seite.evaluate("scrollTo(0, 0)")
+        expect(karte).to_have_count(0)
+        expect(leiste).to_be_focused()
+        weiter.set()
+        browserlauf_abwarten(self.dienst)
+
+    def test_karte_auf_niedrigem_bildschirm_mit_erreichbarem_abbrechen(self):
+        # Review PR #74: Die unteren Leisten schieben den Kreis fast an den oberen Rand, über ihm blieb kein Platz für die Karte.
+        self.kinder_anlegen()
+        weiter, erreicht = self.abruf_haengt(bei=1)
+        self.assertEqual(self.dienst.abruf_starten("2026-12-07")[0], 202)
+        self.assertTrue(erreicht.wait(15))
+        seite = self.seite("handy")
+        karte, kreis = seite.locator("#laufkarte"), seite.locator("#laufkreis")
+        expect(seite.locator("#abruf-laeuft")).to_be_visible()
+        for hoehe, drunter in ((200, True), (667, False)):
+            with self.subTest(hoehe=hoehe):
+                seite.set_viewport_size({"width": 375, "height": hoehe})
+                seite.evaluate("scrollTo(0, 400)")
+                self.kreis_frei(seite)
                 kreis.click()
-                expect(karte).to_be_focused()
-                if verdeckt:
-                    seite.evaluate("(y) => scrollTo(0, y)", verdeckt.evaluate(abstand))
-                    seite.evaluate("() => new Promise((fertig) => requestAnimationFrame(() => requestAnimationFrame(fertig)))")
-                stelle = seite.evaluate("scrollY")
-                self.assertEqual(stelle > 0, bool(verdeckt))
+                expect(karte).to_be_visible()
+                self.assertEqual(karte.bounding_box()["y"] > kreis.bounding_box()["y"], drunter)
+                karte.get_by_role("button", name="Abbrechen").click(trial=True, timeout=5000)
                 seite.keyboard.press("Escape")
                 expect(karte).to_have_count(0)
-                expect(ziel).to_be_focused()
-                self.assertEqual(seite.evaluate("scrollY"), stelle)
         weiter.set()
         browserlauf_abwarten(self.dienst)
 
@@ -2680,8 +2707,8 @@ class Oberflaeche(unittest.TestCase):
         self.addCleanup(patcher.stop)
         stand(0)
         seite = self.seite("pc")
-        kreis = seite.locator("#laufkreis-oben")
-        expect(kreis).to_have_text("0/3")
+        zahl, leiste = seite.locator("#bestellung-laeuft [data-lauf-zahl]"), seite.locator("#bestellung-laeuft")
+        expect(zahl).to_have_text("0 von 3 bearbeitet")
         name = seite.locator('[data-quadrat^="anna|"][title*="unbekannt"]').first.get_attribute("data-quadrat")
         quadrat = seite.locator(f'[data-quadrat="{name}"]')
         gehalten = []
@@ -2695,9 +2722,9 @@ class Oberflaeche(unittest.TestCase):
         stand(1)
         self.assertEqual(warten_auf(1), 1)
         stand(2)
-        expect(kreis).to_have_text("2/3")
+        expect(zahl).to_have_text("2 von 3 bearbeitet")
         stand(None)
-        expect(kreis).to_have_count(0)
+        expect(leiste).to_be_hidden()
         self.assertEqual(warten_auf(2), 2)  # der Abschluss wartet nicht auf die erste Antwort
         daten = gehalten[1].fetch().json()
         next(t for t in next(k for k in daten["kinder"] if k["id"] == "anna")["tage"] if t["datum"] == name.split("|")[1])["status"] = "bestellt"
@@ -2706,27 +2733,6 @@ class Oberflaeche(unittest.TestCase):
         gehalten[1].fulfill(json=daten)
         expect(quadrat).to_have_attribute("title", re.compile("Bestellt"))
 
-    def test_kreis_klappt_die_karte_auch_neben_der_leiste_auf_und_zu(self):
-        # Review homebase PR #104: War die ausführliche Leiste im Bild, bekam sie nur den Fokus.
-        self.kinder_anlegen()
-        weiter, erreicht = self.abruf_haengt(bei=1)
-        self.assertEqual(self.dienst.abruf_starten("2026-12-07")[0], 202)
-        self.assertTrue(erreicht.wait(15))
-        for groesse in ("pc", "handy"):
-            with self.subTest(groesse=groesse):
-                seite = self.seite(groesse)
-                kreis, karte = seite.locator("#laufkreis-oben"), seite.locator("#laufkarte")
-                expect(seite.locator("#abruf-laeuft")).to_be_visible()
-                kreis.click()
-                expect(karte.get_by_role("button", name="Abbrechen")).to_be_visible()
-                expect(kreis).to_have_attribute("aria-expanded", "true")
-                self.kein_seitwaerts_scrollen(seite)
-                kreis.click()
-                expect(karte).to_have_count(0)
-                expect(kreis).to_have_attribute("aria-expanded", "false")
-        weiter.set()
-        browserlauf_abwarten(self.dienst)
-
     def test_kreis_stellt_angehaltenes_vor_laufendes_und_wartendes(self):
         self.kinder_anlegen()
         seite = self.seite("handy")
@@ -2734,15 +2740,14 @@ class Oberflaeche(unittest.TestCase):
         ergebnis = seite.evaluate("""() => {
             const b = (id, mehr) => ({id, aktion: "bestellen", kinder: [], von: null, bis: null, bearbeitet: 0, abgeschlossen: 0, gesamt: 3, ...mehr});
             const stand = (laufend, abruf) => { laufkreisStand(laufend, abruf); const k = document.querySelector("#laufkreis");
-              return [k.textContent, k.getAttribute("aria-label"), document.querySelector("#laufkreis-oben").nextElementSibling.id]; };
+              return [k.textContent, k.getAttribute("aria-label")]; };
             const abruf = {nr: 1, zustand: "laeuft", fortschritt: null};
             return [stand([b("a", {wartet: true})], abruf), stand([b("a", {bearbeitet: 1}), b("b", {wartet: true})], abruf), stand([b("a", {wartet: true, angehalten: "Grund"}), b("b", {wartet: true})], null),
               stand([b("a", {aktion: "beides", bearbeitet: 3})], null), stand([b("a", {gesamt: 160, bearbeitet: 40})], null)];
         }""")
-        # Zuletzt: Der Kreis steht immer neben dem Abrufknopf, auch bei einer angehaltenen Bestellung.
-        self.assertEqual(ergebnis, [["…", "Abruf läuft, Wird gestartet …, 1 weiterer Vorgang", "abrufen"], ["1/3", "Bestellung läuft, 1 von 3, 2 weitere Vorgänge", "abrufen"],
-                                    ["!", "Bestellung angehalten, Bitte prüfen, 1 weiterer Vorgang", "abrufen"], ["3/3", "Ab- und Bestellung läuft, Wird geprüft …", "abrufen"],
-                                    ["25 %", "Bestellung läuft, 40 von 160", "abrufen"]])
+        self.assertEqual(ergebnis, [["…", "Abruf läuft, Wird gestartet …, 1 weiterer Vorgang"], ["1/3", "Bestellung läuft, 1 von 3, 2 weitere Vorgänge"],
+                                    ["!", "Bestellung angehalten, Bitte prüfen, 1 weiterer Vorgang"], ["3/3", "Ab- und Bestellung läuft, Wird geprüft …"],
+                                    ["25 %", "Bestellung läuft, 40 von 160"]])
 
     def test_ende_des_abrufs_aus_der_statusabfrage_behaelt_den_fokus(self):
         self.kinder_anlegen()

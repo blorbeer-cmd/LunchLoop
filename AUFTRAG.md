@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Fortschrittskreis beim Scrollen ohne Lücke
+# Aktueller Auftrag: Fortschrittskreis nur noch unten rechts
+
+**28.12.2026** · Rückmeldung des Nutzers zu homebase am Handy: Beim Scrollen in Essen schwebt die obere Anzeige des Standes ein Stück mit und verschwindet, wenn der Kreis auftaucht
+(die am oberen Kreis aufgeklappte Karte), und seine Frage, ob es den Kreis oben überhaupt braucht. Er entfällt: In Essen zeigt die Leiste den Stand, sonst der Kreis unten rechts (Kern
+1.21.2). homebase übernimmt den Kern danach. Nur Oberfläche, Simulator und erfundene Daten, kein Merge durch Claude.
+
+## Früherer Auftrag: Fortschrittskreis beim Scrollen ohne Lücke, erledigt (PR #72)
 
 **27.12.2026** · Fund aus dem Review des Nutzers zu homebase PR #104: Beim Scrollen in Essen fehlte der Kreis kurz, obwohl „Abbrechen“ schon aus dem Bild war. Dazu aus dem
 zweiten Review: Der Tastaturfokus bleibt, wenn die aufgeklappte Karte von selbst schließt, und andere Bereiche erfahren von jeder gelesenen Woche. Kleiner

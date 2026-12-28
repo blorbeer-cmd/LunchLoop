@@ -40,8 +40,8 @@ Navigation am PC als Seitenleiste links (unten Darstellung und „Beenden“), a
     Abrufknopf. Antippen zeigt den ganzen Abrufstand darunter; Fehler, Ablehnung, Abbruch und ein nur teilweise gelesener Zeitraum stehen dort immer ausgeschrieben.
     Während eines Abrufs aus der App steht unter dem Kopf „Abruf läuft“ mit „Kind 1 von 2, Woche 3 von 12“, Balken und „Abbrechen“, auch nach dem erneuten Öffnen und in anderen Fenstern.
     Jede Woche erscheint, sobald sie gelesen ist; die übrigen behalten so lange ihren bisherigen Stand.
-  - **Fortschrittskreis (in allen Bereichen):** Solange gelesen, bestellt oder abbestellt wird, steht links neben dem Abrufknopf ein Kreis mit dem Fortschritt („3/10“, ab 100 in Prozent). Ist der Knopf nicht
-    im Bild oder gibt es im Bereich keinen, schwebt der Kreis unten rechts über Aktionsleiste und Navigation. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder
+  - **Fortschrittskreis (in allen Bereichen):** Solange gelesen, bestellt oder abbestellt wird, schwebt unten rechts über Aktionsleiste und Navigation ein Kreis mit dem Fortschritt („3/10“, ab 100 in Prozent).
+    Nur solange die ausführliche Leiste in „Essen“ im Bild ist, fehlt er: Sie zeigt dasselbe. Antippen klappt die ausführliche Leiste mit „Abbrechen“ auf; nochmal antippen, ein Tipp daneben oder
     Escape schließt sie. Laufen mehrere Vorgänge, zeigt er den wichtigsten. Eine angehaltene Bestellung geht vor: Der Kreis wird orange mit „!“. „?“ heißt keine Verbindung,
     „…“ startet, wartet oder endet gerade. Den ganzen Text hat der Vorleser.
   - **Eine Ansicht für Woche und Zeitraum** (ein Rahmen, von oben nach unten):
