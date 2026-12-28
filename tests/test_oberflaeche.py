@@ -4533,6 +4533,7 @@ class Oberflaeche(unittest.TestCase):
         seite.wait_for_function("() => meldungenOffen().length === 1", timeout=15000)
         self.assertEqual(seite.evaluate(texte), [["1 Essen bestellt, 1 unklar, bitte prüfen", True]])
         seite.keyboard.press("Escape")
+        expect(seite.locator(".kurzkarte")).to_have_count(0)
         self.anbieter.nach_senden_defekt = set()
         abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), self.dienst.jetzt() + timedelta(minutes=5), None, [MONTAG])
         self.dienst.buchungen_klaeren()  # wie nach jedem Abruf der App
@@ -4620,6 +4621,61 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(karte.evaluate("(k) => { const r = k.getBoundingClientRect(); return k.scrollWidth <= k.clientWidth && r.left >= 0 && r.right <= innerWidth; }"))
         karte.get_by_role("button", name="Ansehen").click()
         expect(seite.locator("#fenster")).to_be_visible()
+
+    def test_sichtbare_kurze_meldung_aendert_sich_ohne_den_fokus_zu_verlieren(self):
+        # Zweites Review PR #75: Klärte ein Abruf den unklaren Tag, verschwand die Karte unter dem Fokus und kam nicht wieder.
+        seite = self.seite("pc", woche=None)
+        melden = "(m) => ergebnisAnzeigen({marke: -1, id: m.id, offen: m.offen}, () => {}, m)"
+        karte, auf_ansehen = seite.locator(".kurzkarte"), "document.activeElement.matches('.kurzkarte button')"
+        seite.evaluate(melden, {"id": "auftrag-a", "text": "Der Ausgang einer Bestellung ist unklar.", "problem": True, "offen": True})
+        karte.get_by_role("button", name="Ansehen").focus()
+        for text, problem in (("1 Essen unklar, bitte prüfen", True), ("1 Essen bestellt", False)):
+            seite.evaluate(melden, {"id": "auftrag-a", "text": text, "problem": problem})
+            expect(karte).to_have_count(1)
+            expect(karte.locator(".kurztext")).to_have_text(text)
+            self.assertEqual(karte.evaluate("(k) => k.classList.contains('problem')"), problem)
+            self.assertTrue(seite.evaluate(auf_ansehen))
+        seite.keyboard.press("Escape")
+        expect(karte).to_have_count(0)
+        # Zusammengefasste Meldungen: Wird eine anderswo angesehen, zählt die Karte nur weiter.
+        seite.evaluate("fensterOeffnen('Formular')")
+        for kennung in ("auftrag-b", "auftrag-c", "auftrag-d"):
+            seite.evaluate(melden, {"id": kennung, "text": f"Ergebnis {kennung}", "vomDienst": "fertig"})
+        seite.evaluate("document.getElementById('fenster').close()")
+        expect(karte).to_contain_text("3 neue Meldungen")
+        karte.get_by_role("button", name="Ansehen").focus()
+        for uebrig, text in ((("c", "d"), "2 neue Meldungen"), (("d",), "Ergebnis auftrag-d")):
+            seite.evaluate("(ids) => import('/bestellung/meldung.js').then((m) => m.mitDienstAbgleichen('fertig', ids.map((id) => ({id: 'auftrag-' + id}))))", list(uebrig))
+            expect(karte.locator(".kurztext")).to_have_text(text)
+            self.assertTrue(seite.evaluate(auf_ansehen))
+
+    def test_spaetes_ergebnis_ersetzt_kein_anderes_fenster(self):
+        # Zweites Review PR #75: „LunchLoop beenden?“ wurde beim Eintreffen der Antwort zu „Ergebnis“.
+        self.kinder_anlegen()
+        seite = self.seite("pc")
+        weiter = self.bestellung_haengt(seite, ("anna",))
+        seite.close()
+        weiter.set()
+        seite = self.seite("pc")
+        seite.locator(".kurzkarte").wait_for(timeout=15000)
+        seite.get_by_role("link", name="Meldungen").click()
+        gehalten = []
+        seite.route("**/api/auftrag/*", lambda route: gehalten.append(route))
+        with seite.expect_request("**/api/auftrag/*"):
+            seite.locator("#auftraege").get_by_role("button", name="Ansehen").first.click()
+        seite.locator("#beenden").click()
+        frage = seite.get_by_role("heading", name="LunchLoop beenden?")
+        frage.wait_for()
+        with seite.expect_response("**/api/auftrag/*"):
+            gehalten[0].continue_()
+        seite.evaluate("statusLaden()")
+        expect(frage).to_be_visible()
+        self.assertEqual(len(self.dienst.bestellungen()["fertig"]), 1)  # nicht gezeigt, also nicht bestätigt
+        seite.unroute_all(behavior="ignoreErrors")
+        seite.keyboard.press("Escape")
+        seite.locator(".kurzkarte").get_by_role("button", name="Ansehen").click()  # kommt danach wieder
+        seite.get_by_role("heading", name="Ergebnis").wait_for()
+        expect(seite.locator("#meldungszahl")).to_be_hidden()
 
     def test_neue_meldung_laesst_den_tastaturfokus_in_der_liste(self):
         # Review PR #75: Jede Änderung baute die Liste neu und warf den Fokus auf die Seite zurück.

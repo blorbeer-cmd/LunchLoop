@@ -27,18 +27,29 @@ export function meldungenOffen() {
 }
 export const istGemeldet = (id, text = null) => { const m = offen.get(id); return !!m?.fertig && (text === null || m.text === text); };
 
-/* Eine Meldung je Auftrag: Ein Ergebnis ersetzt den Zwischenstand desselben Auftrags, nie die Meldung eines anderen. */
+/* Eine Meldung je Auftrag: Ein Ergebnis ersetzt den Zwischenstand desselben Auftrags, nie die Meldung eines anderen. Ist ihre Karte gerade zu sehen, ändert sich
+   nur deren Inhalt: Wer „Ansehen“ schon im Fokus hat, verliert es nicht (Review PR #75). */
 export function melden({id = "", text, problem = false, fertig = true, zeit = null, vomDienst = null, oeffnen}) {
-  meldungEntfernen(id, false);
+  const zuSehen = !!id && istInKarte(id);
+  if (!zuSehen) meldungEntfernen(id, false);
   const m = {id, text, problem, fertig, vomDienst, oeffnen, zeit: zeit || new Date().toISOString()};
   m.angekuendigt = !!id && gemerkt().includes(schluessel(m));
   offen.set(id, m);
+  if (zuSehen) {
+    anzeige.eintraege = anzeige.eintraege.map((x) => (x.id === id ? m : x));
+    if (!m.angekuendigt) ankuendigen([m]);
+    karteFuellen();
+    anzeige.rest = dauer();
+  }
   app.meldungenGeaendert();
   weiter();
 }
 export function meldungEntfernen(id, bekannt = true) {
   if (!offen.delete(id)) return;
-  if (anzeige?.eintraege.some((m) => m.id === id)) schliessen();
+  if (istInKarte(id)) {
+    anzeige.eintraege = anzeige.eintraege.filter((m) => m.id !== id);
+    if (anzeige.eintraege.length) karteFuellen(); else schliessen();
+  }
   if (!bekannt) return;
   app.meldungenGeaendert();
   weiter();
@@ -78,16 +89,33 @@ function weiter() {
   if (anzeige || verdeckt()) return;
   const neu = [...offen.values()].filter((m) => !m.angekuendigt);
   if (!neu.length) return;
-  const viele = neu.length > EINZELN, eintraege = viele ? neu : neu.slice(0, 1), problem = eintraege.some((m) => m.problem);
-  for (const m of eintraege) m.angekuendigt = true;
-  merken([...gemerkt(), ...eintraege.filter((m) => m.id).map(schluessel)]);
-  const karte = el("div", {klasse: "kurzkarte" + (problem ? " problem" : "")}, symbol(problem ? "achtung" : "haken"),
-    el("span", {klasse: "kurztext"}, viele ? `${neu.length} neue Meldungen` : neu[0].text),
-    el("button", {klasse: "knopf leise", type: "button", onclick: () => { if (viele) { schliessen(); app.meldungenOeffnen(); } else oeffnen(neu[0].id); }}, "Ansehen"));
-  anzeige = {karte, eintraege, rest: problem ? DAUER_PROBLEM_MS : DAUER_MS, vorher: null, takt: setInterval(ticken, TAKT_MS)};
+  const eintraege = neu.length > EINZELN ? neu : neu.slice(0, 1);
+  ankuendigen(eintraege);
+  const karte = el("div", {klasse: "kurzkarte"}, symbol("haken"), el("span", {klasse: "kurztext"}),
+    el("button", {klasse: "knopf leise", type: "button", onclick: () => {
+      const [erste, ...weitere] = anzeige.eintraege;
+      if (weitere.length) { schliessen(); app.meldungenOeffnen(); } else oeffnen(erste.id);
+    }}, "Ansehen"));
+  anzeige = {karte, eintraege, rest: 0, vorher: null, takt: setInterval(ticken, TAKT_MS)};
+  karteFuellen();
+  anzeige.rest = dauer();
   karte.addEventListener("focusin", (e) => { if (!karte.contains(e.relatedTarget)) anzeige && (anzeige.vorher = e.relatedTarget); });
   $("#kurzmeldung").append(karte);
   platzieren();
+}
+const istInKarte = (id) => !!anzeige?.eintraege.some((m) => m.id === id);
+const problemInKarte = () => anzeige.eintraege.some((m) => m.problem);
+const dauer = () => (problemInKarte() ? DAUER_PROBLEM_MS : DAUER_MS);
+function ankuendigen(liste) {
+  for (const m of liste) m.angekuendigt = true;
+  merken([...gemerkt(), ...liste.filter((m) => m.id).map(schluessel)]);
+}
+/* Text und Zeichen; der Knopf bleibt derselbe. */
+function karteFuellen() {
+  const {karte, eintraege} = anzeige, problem = problemInKarte();
+  karte.classList.toggle("problem", problem);
+  karte.querySelector(".symbol").replaceWith(symbol(problem ? "achtung" : "haken"));
+  karte.querySelector(".kurztext").textContent = eintraege.length > 1 ? `${eintraege.length} neue Meldungen` : eintraege[0].text;
 }
 function ticken() {
   platzieren();
