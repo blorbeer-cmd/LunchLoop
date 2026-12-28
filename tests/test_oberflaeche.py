@@ -4588,6 +4588,33 @@ class Oberflaeche(unittest.TestCase):
             expect(seite.locator("#fenster")).to_be_hidden()
             seite.wait_for_function(f"(soll) => ({fokus}) === soll", arg=danach)
 
+    def test_von_zwei_ergebnissen_kurz_nacheinander_zeigt_sich_das_zuletzt_gewaehlte(self):
+        # Sechstes Review PR #75: Kam die Antwort des ersten zuerst, öffnete und bestätigte sie den ersten Auftrag, der zuletzt gewählte blieb zu.
+        self.kinder_anlegen()
+        zahlen = {"aktion": "bestellen", "gebucht": 1, "nicht_gebucht": 0, "unklar": 0, "stand_unbekannt": 0, "uebersprungen": 0}
+        fertig = [{"id": f"auftrag-{nr}-ohne-seite", "zeit": f"2026-12-07T08:0{nr}:00+01:00", "beides": False, "teile": [zahlen], "abgebrochen": False, "stopp": None} for nr in range(2)]
+        ergebnis = {"aktion": "bestellen", "gebucht": [], "nicht_gebucht": [], "unklar": [], "stand_unbekannt": [], "uebersprungen": [], "summe_cent": 0}
+        for erste_zuerst in (True, False):
+            with self.subTest(erste_zuerst=erste_zuerst), patch.object(self.dienst, "bestellungen", lambda: {"laufend": [], "fertig": fertig}):
+                seite = self.seite("pc", woche=None)
+                seite.wait_for_function("() => meldungenOffen().length === 2")
+                wartend, quittiert = {}, []
+                seite.route("**/api/auftrag/*", lambda route: wartend.update({route.request.url.rsplit("/", 1)[1]: route}))
+                seite.on("request", lambda a: quittiert.append(a.post_data_json["anfrage_id"]) if a.url.endswith("/abschluesse/quittieren") else None)
+                seite.evaluate("""['auftrag-0-ohne-seite', 'auftrag-1-ohne-seite'].forEach((id) => { meldungenOffen().find((m) => m.id === id).oeffnen(); })""")
+                self.warten_auf(seite, wartend, 2)
+                for nr in ((0, 1) if erste_zuerst else (1, 0)):
+                    grund = [{"name": "Anna", "datum": "2026-12-07", "grund": f"Auftrag {nr}"}]
+                    with seite.expect_response(lambda r, n=nr: f"/api/auftrag/auftrag-{n}" in r.url):
+                        wartend[f"auftrag-{nr}-ohne-seite"].fulfill(json={"status": "fertig", "ergebnis": {**ergebnis, "nicht_gebucht": grund}})
+                expect(seite.locator("#fenster")).to_contain_text("Auftrag 1")
+                self.assertEqual(seite.evaluate("meldungenOffen().map((m) => m.id)"), ["auftrag-0-ohne-seite"])
+                self.assertEqual(quittiert, ["auftrag-1-ohne-seite"])
+                seite.keyboard.press("Escape")
+                expect(seite.locator(".kurzkarte")).to_have_count(1)  # das andere kündigt sich wieder an
+                seite.unroute_all(behavior="ignoreErrors")
+                seite.close()
+
     def test_meldung_folgt_der_klaerung_eines_unklaren_tages(self):
         # Review PR #75: Text und Ergebnis der Meldung gelten auch dann noch, wenn ein späterer Abruf den Tag bestätigt; sie erscheint nicht noch einmal.
         self.kinder_anlegen()
