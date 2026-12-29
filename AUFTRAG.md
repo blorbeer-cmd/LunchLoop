@@ -1,4 +1,10 @@
-# Aktueller Auftrag: MensaMax in den Tests realistischer nachbauen
+# Aktueller Auftrag: Erstes Release vorbereiten
+
+**30.12.2026** · Auftrag des Nutzers („kannst du dann das erste Release vorbereiten?“), damit wenige Eltern aus der Kita LunchLoop testen können. Hinweise zu Version 0.1.0
+(`docs/versionen/0.1.0.md`), README und Veröffentlichen auf Knopfdruck (`windows-paket.yml`). App und Bestellkern bleiben unverändert. Veröffentlicht wird erst nach Freigabe
+des Nutzers. Kein Merge durch Claude.
+
+## Früherer Auftrag: MensaMax in den Tests realistischer nachbauen, erledigt (PR #77)
 
 **29.12.2026** · Auftrag des Nutzers („Wir machen nachher 2“) nach einem Bericht zu Lücken in den Tests: Das nachgebaute MensaMax soll sich wie das echte verhalten. Der Nutzer hat sich dafür angemeldet und
 Lesen sowie Bestellen und Abbestellen zum Testen erlaubt, der Ausgangszustand ist wiederhergestellt. Hier das Testportal und neue Tests (Kern 1.23.1), App-Code unverändert. homebase übernimmt den Kern danach.

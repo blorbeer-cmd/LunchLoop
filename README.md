@@ -3,20 +3,12 @@
 Kita-Essen bei Mensahaus (MensaMax) einfacher bestellen: für mehrere Kinder auf einmal, für viele
 Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 
-> **Stand:** in Entwicklung, noch nicht für Familien freigegeben. Kern, Oberfläche und Windows-Paket
-> (Installer, Aufgabenplanung, Benachrichtigung) sind gebaut und gegen einen Simulator getestet; der Test mit
-> echten Konten und auf echten PCs läuft noch. Was geplant ist, steht in [`KONZEPT.md`](KONZEPT.md).
-
-**Neu in der nächsten Version** – Der Bestellknopf öffnet die Vorschau mit allen gewählten Tagen, egal welche Woche gerade zu sehen ist.
-Die Leiste zeigt dazu „✓ 10 (3)“: 10 Tage gewählt, 3 davon gerade nicht zu sehen.
-Öffnest du die Vorschau für einen Zeitraum ohne eigene Häkchen, bleibt die Liste beim Abbrechen unverändert.
-Mit den Häkchen kannst du Tage abwählen und wieder auswählen. Beim Bestellen gilt die Auswahl in der Vorschau.
-Schließt du die Vorschau vorher, fragt LunchLoop, ob du die abgewählten Tage aus der Auswahl entfernen möchtest.
-Bestätigen und Abbrechen bleiben in einer schwebenden Leiste am unteren Rand sichtbar. Ein Klick daneben schließt das Fenster.
+> **Stand:** Testversion für wenige Familien. Was sie kann und was noch fehlt, steht in den [Hinweisen zu Version 0.1.0](docs/versionen/0.1.0.md).
+> Was geplant ist, steht in [`KONZEPT.md`](KONZEPT.md).
 
 [Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) · Zielbild und geplante Umsetzung in sechs Schritten.
 
-## So soll es funktionieren
+## So funktioniert es
 
 1. LunchLoop auf dem eigenen Windows-PC installieren.
 2. Unter **Einstellungen → Kinder** je Kind die MensaMax-Zugangsdaten eingeben (Projekt, Einrichtung, Benutzer, Kennwort).
@@ -53,6 +45,11 @@ sich mit „Beenden“ (am PC unten in der Seitenleiste, am Handy oben rechts in
 - Bestellungen erfolgen im eigenen Namen und auf eigenes Risiko. Bitte das Ergebnis in MensaMax
   gegenprüfen. Ohne Gewähr, siehe [Lizenz](LICENSE).
 - Unterstützt wird nur Mensahaus (`mensahaus.de`).
+
+## Version veröffentlichen
+
+Hinweise unter `docs/versionen/<Version>.md` anlegen und mergen. Danach auf GitHub **Actions → Windows-Paket → Run workflow** öffnen, `main` wählen
+und die Version eintragen, zum Beispiel `0.1.0`. Der Ablauf baut und prüft den Installer und legt erst dann Tag und Release an. Ohne Version entsteht nur ein Test-Installer.
 
 ## Mitarbeit
 
