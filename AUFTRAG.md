@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Kurze Meldungen statt stehender Hinweise
+# Aktueller Auftrag: MensaMax in den Tests realistischer nachbauen
+
+**29.12.2026** · Auftrag des Nutzers („Wir machen nachher 2“) nach einem Bericht zu Lücken in den Tests: Das nachgebaute MensaMax soll sich wie das echte verhalten. Der Nutzer hat sich dafür angemeldet und
+Lesen sowie Bestellen und Abbestellen zum Testen erlaubt, der Ausgangszustand ist wiederhergestellt. Hier das Testportal und neue Tests (Kern 1.23.1), App-Code unverändert. homebase übernimmt den Kern danach.
+Im Repo stehen nur Aufbau und Verhalten der Seite, alle Inhalte sind erfunden. Kein Merge durch Claude.
+
+## Früherer Auftrag: Kurze Meldungen statt stehender Hinweise, erledigt (PR #75)
 
 **28.12.2026** · Rückmeldung des Nutzers: Nachrichten wie „Bestellung erledigt“ sollen nichts überlagern, bis man sie wegklickt. Nach einem Entwurf mit Bildern hat er
 „Ja, mit Glocke bauen“ gewählt. Hier der gemeinsame Teil (Kern 1.23.0, baut auf PR #76 auf): eine kurze Meldung, die von selbst verschwindet, und die Liste unter „Meldungen“. homebase
