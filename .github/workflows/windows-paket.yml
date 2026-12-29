@@ -13,6 +13,7 @@ on:
       - "tests/test_start.py"
       - "tests/test_windows_paket.py"
       - "scripts/windows_bauen.py"
+      - "scripts/release_anlegen.sh"
       - "requirements.txt"
       - ".github/workflows/windows-paket.yml"
   push:
@@ -65,8 +66,9 @@ jobs:
           if [[ "$release" == ja && ! -f "docs/versionen/$wert.md" ]]; then echo "docs/versionen/$wert.md fehlt" >&2; exit 1; fi
           if [[ -n "$EINGABE" ]]; then
             if [[ "$GITHUB_REF" != refs/heads/main ]]; then echo "Veröffentlicht wird nur von main" >&2; exit 1; fi
-            vorhanden="$(git ls-remote origin "refs/tags/v$wert")"
-            if [[ -n "$vorhanden" ]]; then echo "Version $wert gibt es schon" >&2; exit 1; fi
+            # Früh abbrechen, wenn die Version vergeben ist; verbindlich prüft scripts/release_anlegen.sh nach dem Bauen
+            vorhanden="$(git ls-remote origin "refs/tags/v$wert" "refs/tags/v$wert^{}" | tail -n 1 | cut -f 1)"
+            if [[ -n "$vorhanden" && "$vorhanden" != "$(git rev-parse HEAD)" ]]; then echo "Version $wert gibt es schon" >&2; exit 1; fi
           fi
           echo "wert=$wert" >> "$GITHUB_OUTPUT"
           echo "release=$release" >> "$GITHUB_OUTPUT"
@@ -182,7 +184,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.wert }}
-        run: |
-          # Ohne vorhandenen Tag setzt GitHub ihn auf genau den hier gebauten und geprüften Commit
-          gh release create "v$VERSION" build/LunchLoop-Setup.exe \
-            --target "$GITHUB_SHA" --title "LunchLoop $VERSION" --notes-file "docs/versionen/$VERSION.md" --latest
+        run: bash scripts/release_anlegen.sh "$VERSION" build/LunchLoop-Setup.exe
