@@ -687,6 +687,13 @@ class Speicher:
                                 + (" WHERE quittiert = 0" if offen else "") + " ORDER BY id DESC").fetchall()
         return [dict(zip(("id", "zeit", "kind", "datum", "art", "text", "quittiert"), z)) for z in zeilen]
 
+    def hinweis_speichern(self, art: str, tag: date, text: str, jetzt: datetime) -> None:
+        """Hinweis der App ohne Bezug zu einem Kind (z. B. nachgeholte Wochen der Automatik); derselbe Hinweis steht nur einmal da."""
+        with self.sperre, self._verbindung() as db:
+            db.execute("INSERT INTO hinweise (zeit, kind, datum, art, text) VALUES (?, '', ?, ?, ?) "
+                       "ON CONFLICT (kind, datum, art, text) DO UPDATE SET quittiert = 0, zeit = excluded.zeit",
+                       (jetzt.isoformat(timespec="seconds"), tag.isoformat(), art, text))
+
     def hinweis_quittieren(self, hinweis_id: int) -> bool:
         with self.sperre, self._verbindung() as db:
             return db.execute("UPDATE hinweise SET quittiert = 1 WHERE id = ?", (hinweis_id,)).rowcount == 1

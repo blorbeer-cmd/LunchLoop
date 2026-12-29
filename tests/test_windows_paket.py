@@ -290,6 +290,7 @@ class FalscherDienst:
         self.geplant = list(geplant or [])  # Reihenfolge der Antworten von automatik_naechster_versuch
         self.uhrzeit = JETZT
         self.nicht_bestaetigt = 0
+        self.nachgeholt = None
         self.gemeldet = None
 
     def jetzt(self):
@@ -301,6 +302,7 @@ class FalscherDienst:
     def buchungen_klaeren(self): pass
     def seitencheck_laden(self): return self._seitencheck
     def automatik_offen(self): return self.nicht_bestaetigt
+    def nachgeholt_text(self): return self.nachgeholt
 
     def seitenfehler_neu(self):
         neu = self._seitencheck is not None and self._seitencheck != self.gemeldet
@@ -326,6 +328,16 @@ class Hintergrund(unittest.TestCase):
         dienst.nicht_bestaetigt = 5
         self.assertIn("5 Bestellungen hat MensaMax nicht bestätigt", self.lauf(dienst))
         self.assertEqual(self.lauf(FalscherDienst(["fertig"])), benachrichtigung.TEXTE["fertig"])
+
+    def test_nachgeholte_wochen_stehen_vor_dem_ergebnis_der_woche_oder_allein(self):
+        for ergebnis, dazu in (("nachgeholt", "„Meldungen“"), ("fertig", "abgearbeitet"), ("aufgegeben", "konnte nichts bestellen")):
+            with self.subTest(ergebnis=ergebnis):
+                dienst = FalscherDienst([ergebnis])
+                dienst.nachgeholt = "Verpasste Wochen nachgeholt: 28 Essen bestellt, 12 nicht. 2 Wochen waren schon vorbei."
+                text = self.lauf(dienst)
+                self.assertTrue(text.startswith(dienst.nachgeholt))
+                self.assertIn(dazu, text)
+                self.assertLessEqual(len(text), 250)  # Windows bekommt höchstens 250 Zeichen (benachrichtigung.zeigen)
 
     def test_derselbe_seitenfehler_wird_bei_spaeteren_starts_nicht_erneut_gemeldet(self):
         dienst = FalscherDienst([None, "pause", None], seitencheck={"seit": "x", "text": "Seite geändert"})

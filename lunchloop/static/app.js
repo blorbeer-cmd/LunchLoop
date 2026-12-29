@@ -343,7 +343,8 @@ function automatikErklaerung(a) {
   return el("details", {klasse: "erklaerung", id: "auto-erklaerung", open: true}, el("summary", {}, "So läuft die Automatik"),
     el("ul", {},
       punkt("Wann:", `Jeden Montag ab 6:30 Uhr bestellt LunchLoop eine Woche, die ${n} ${n === 1 ? "Woche" : "Wochen"} nach der laufenden liegt (bei ${n} also die Woche, die ${n === 1 ? "nächsten Montag" : `in ${n} Wochen am Montag`} beginnt). Jede Woche wird nur einmal automatisch bestellt.`),
-      punkt("Muss die App laufen?", "Nein. Beim Einschalten legt LunchLoop eine Windows-Aufgabe an: Sie startet LunchLoop montags um 6:30 Uhr und dann stündlich ohne Fenster, bestellt, was fällig ist, und beendet sich wieder. Dafür muss der PC an, du bei Windows angemeldet und das Internet erreichbar sein. War der PC am Montag aus, wird die Woche nachgeholt, sobald das stimmt (bis Sonntag). Läuft LunchLoop schon, erledigt es die Automatik selbst."),
+      punkt("Muss die App laufen?", "Nein. Beim Einschalten legt LunchLoop eine Windows-Aufgabe an: Sie startet LunchLoop montags um 6:30 Uhr und dann stündlich ohne Fenster, bestellt, was fällig ist, und beendet sich wieder. Dafür muss der PC an, du bei Windows angemeldet und das Internet erreichbar sein. War der PC am Montag aus, wird die Woche nachgeholt, sobald das stimmt (bis Sonntag). War er die ganze Woche aus, hilft nur „Verpasste Wochen nachholen“. Läuft LunchLoop schon, erledigt es die Automatik selbst."),
+      punkt("Verpasste Wochen nachholen:", "Eigener Schalter, anfangs aus. War der PC eine ganze Woche oder länger aus, bestellt LunchLoop die ausgelassenen Wochen beim nächsten Start, mit denselben Prüfungen und demselben Höchstpreis. Es zählen nur Wochen, in denen Automatik und Nachholen eingeschaltet waren. Danach steht unter „Meldungen“, was bestellt wurde und was nicht mehr ging. Bist du lange weg, stelle mehr Wochen im Voraus ein: Solange der PC aus ist, kann LunchLoop weder bestellen noch warnen."),
       punkt("Was wird bestellt:", "Für jedes Kind die Tage, die dort als feste Wochentage eingestellt sind, im Standardmenü des Kindes. Vorher liest LunchLoop die Woche bei MensaMax neu. Tage, die schon bestellt sind, vorbei sind oder deren Stand unklar ist, bleiben unberührt."),
       punkt("Höchstpreis:", "Ist ein Essen teurer, wird es nicht bestellt und steht mit Grund im Ergebnis unten."),
       punkt("Was nicht passiert:", "Die Automatik bestellt nie ab und ändert keine bestehende Bestellung. Hat Mensahaus seine Seite geändert, pausiert sie, bis das geklärt ist."),
@@ -365,7 +366,8 @@ async function ansichtAutomatik(ziel, gespeichert = null, konflikt = null) {
   const wochen = el("input", {type: "number", id: "auto-wochen", min: 1, max: 12, value: a.wochen_voraus});
   const preis = el("input", {type: "number", id: "auto-preis", min: 0.5, max: 20, step: 0.1, value: a.preis_max_cent ? (a.preis_max_cent / 100).toFixed(2) : ""});
   const knopf = el("button", {klasse: "knopf haupt", type: "button", id: "auto-speichern", onclick: () => speichern()}, "Speichern");
-  const felder = [ein, wochen, preis, knopf];
+  const nachholen = el("input", {type: "checkbox", id: "auto-nachholen", checked: a.nachholen});
+  const felder = [ein, wochen, preis, nachholen, knopf];
   // Der laufende Speichervorgang gilt für die ganze Seite, nicht nur für dieses Formular: auch nach einem Ansichtswechsel kann keine
   // zweite Anfrage die ältere überholen (eine verspätete ältere würde die Einstellung sonst wieder umstellen).
   const sperren = (gesperrt) => { for (const f of felder) f.disabled = gesperrt; };
@@ -375,7 +377,7 @@ async function ansichtAutomatik(ziel, gespeichert = null, konflikt = null) {
     seite.automatikSpeichert = true;
     sperren(true);
     const eingabe = {revision: a.revision, ein: ein.checked, wochen_voraus: Number(wochen.value),
-      preis_max_cent: preis.value ? Math.round(Number(preis.value.replace(",", ".")) * 100) : null};
+      preis_max_cent: preis.value ? Math.round(Number(preis.value.replace(",", ".")) * 100) : null, nachholen: nachholen.checked};
     let s;
     try { s = await api("PUT", "automatik", eingabe); } finally { seite.automatikSpeichert = false; sperren(false); }
     if (s.ok) { await statusLaden(); await ansichtAutomatik(ziel, "Gespeichert."); return; }  // gespeicherten Stand neu anzeigen
@@ -386,7 +388,8 @@ async function ansichtAutomatik(ziel, gespeichert = null, konflikt = null) {
     const aktuell = $("#auto-speichern");  // eine inzwischen neu aufgebaute Ansicht wurde während des Speicherns gesperrt: wieder freigeben
     if (aktuell && aktuell.disabled && (location.hash || "").startsWith("#/automatik")) await ansichtAutomatik(ziel);
   };
-  const ergebnisse = (a.ergebnisse || []).map((e) => el("div", {klasse: "karte"}, el("h3", {}, "Woche ab " + datumKurz(e.woche)),
+  const ergebnisse = (a.ergebnisse || []).map((e) => el("div", {klasse: "karte"}, el("h3", {}, "Woche ab " + datumKurz(e.woche) + (e.nachgeholt ? " · nachgeholt" : "")),
+    e.vorbei_vor ? el("p", {klasse: "muted small"}, `Tage vor dem ${datumKurz(e.vorbei_vor)} waren schon vorbei.`) : null,
     e.fehler ? el("p", {klasse: "meldung schlecht"}, e.fehler) : null,
     ergebnisListe("Bestellt", e.gebucht, "gut"), ergebnisListe("Nicht bestellt", e.nicht_gebucht, "schlecht"), ergebnisListe("Stand unbekannt", e.unklar, ""),
     ergebnisListe("Übersprungen (nichts gesendet)", e.uebersprungen, ""),
@@ -399,9 +402,11 @@ async function ansichtAutomatik(ziel, gespeichert = null, konflikt = null) {
       el("label", {klasse: "haken"}, ein, "Automatisch bestellen"),
       el("label", {klasse: "feld"}, "Wochen im Voraus (1 bis 12)", wochen),
       el("label", {klasse: "feld"}, "Höchstpreis je Essen in Euro (Pflicht zum Einschalten)", preis),
+      el("label", {klasse: "haken"}, nachholen, "Verpasste Wochen nachholen"),
       meldung,
       el("div", {klasse: "zeile"}, knopf),
-      a.ein ? el("p", {klasse: "muted small"}, a.naechster_lauf ? `Nächster Lauf: ${zeit(a.naechster_lauf)} für die Woche ab ${datumKurz(a.zielwoche)}.` : "Kein Lauf geplant.") : el("p", {klasse: "muted small"}, "Die Automatik ist aus.")),
+      a.ein ? el("p", {klasse: "muted small"}, a.naechster_lauf ? `Nächster Lauf: ${zeit(a.naechster_lauf)} für die Woche ab ${datumKurz(a.zielwoche)}.` : "Kein Lauf geplant.") : el("p", {klasse: "muted small"}, "Die Automatik ist aus."),
+      a.nachzuholen.length ? el("p", {klasse: "muted small", id: "auto-nachzuholen"}, `Wird nachgeholt: ${a.nachzuholen.map((w) => "Woche ab " + datumKurz(w)).join(", ")}.`) : null),
     ...ergebnisse].filter(Boolean));  // ohne Pause kein Text „null“
 }
 

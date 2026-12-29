@@ -103,12 +103,11 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
         return benachrichtigung.TEXTE["pause"]
     if ergebnis == "pause":
         return None
-    if ergebnis == "aufgegeben":
-        return benachrichtigung.TEXTE["aufgegeben"]
-    if ergebnis == "fertig":
-        return benachrichtigung.text("fertig", dienst.automatik_offen())
+    nachgeholt = dienst.nachgeholt_text()
+    if ergebnis in ("aufgegeben", "fertig", "nachgeholt"):
+        return benachrichtigung.text(ergebnis, dienst.automatik_offen(), nachgeholt)
     if ergebnis in ("spaeter", "fehler") or dienst.speicher.buchungen(nur_offen=True) or dienst.automatik_naechster_versuch() is not None:
-        return benachrichtigung.TEXTE["spaeter"]
+        return benachrichtigung.text("spaeter", nachgeholt=nachgeholt)
     return None
 
 
@@ -165,7 +164,7 @@ def main(argumente: list[str] | None = None) -> None:
         else:
             print(startmeldung(app.port))
             fenster.oeffnen(app.startadresse())
-        dienst.melden = lambda ergebnis: benachrichtigung.zeigen("LunchLoop", benachrichtigung.text(ergebnis, dienst.automatik_offen()))
+        dienst.melden = lambda ergebnis: benachrichtigung.zeigen("LunchLoop", benachrichtigung.text(ergebnis, dienst.automatik_offen(), dienst.nachgeholt_text()))
         dienst.hintergrund_starten()
         try:
             _dauerhaft_warten(app.beenden)

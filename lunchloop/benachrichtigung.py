@@ -29,9 +29,15 @@ TEXTE = {
 }
 
 
-def text(ergebnis: str, offen: int = 0) -> str:
-    """Text der Benachrichtigung. Bei „fertig“ nennt er die Zahl der Bestellungen, die MensaMax abgelehnt oder nicht bestätigt hat
+def text(ergebnis: str, offen: int = 0, nachgeholt: str | None = None) -> str:
+    """nachgeholt: Satz zu nachgeholten Wochen (Dienst.nachgeholt_text). Er steht vor dem Text zum wöchentlichen Lauf oder allein.
+
+    Text der Benachrichtigung. Bei „fertig“ nennt er die Zahl der Bestellungen, die MensaMax abgelehnt oder nicht bestätigt hat
     (nie Namen oder Kontodaten)."""
+    if ergebnis == "nachgeholt":
+        return f"{nachgeholt or 'Verpasste Wochen nachgeholt.'} Einzelheiten stehen in LunchLoop unter „Meldungen“."
+    if nachgeholt:
+        return f"{nachgeholt} {text(ergebnis, offen)}"
     if ergebnis == "fertig" and offen > 0:
         wort = "Bestellung" if offen == 1 else "Bestellungen"
         return (f"Die Automatik ist fertig, aber {offen} {wort} hat MensaMax nicht bestätigt. Bitte in LunchLoop unter „Automatik“ "

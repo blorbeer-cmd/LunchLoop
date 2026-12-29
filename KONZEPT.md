@@ -66,6 +66,9 @@ Daraus folgen diese Grenzen:
   Eine neue Vorschau gibt es dann nicht; das Ergebnis nennt jede Abweichung und jeden unbekannten Preis erst danach.
 - **Automatik:** Einmal pro Woche die Woche in X Wochen bestellen (1 bis 12), je Kind feste
   Wochentage, Preisgrenze je Essen, Ausnahmetage wie Urlaub. Standardmäßig aus.
+  Mit dem eigenen Schalter „Verpasste Wochen nachholen“ (standardmäßig aus, Entscheidung des Nutzers vom 30.12.2026) bestellt
+  LunchLoop nach einer Pause des PCs alle Zielwochen nach, für die noch kein Lauf stattfand, und meldet, was nicht mehr ging. Zeiten mit
+  ausgeschalteter Automatik oder ausgeschaltetem Nachholen zählen nicht. homebase braucht das nicht, es läuft durchgehend auf dem Server.
 - **Meldungen:** Windows-Benachrichtigung nach jeder Automatik, bei Fehlern, bei geänderter
   Mensahaus-Seite und bei niedrigem Guthaben.
 - **Handy im WLAN:** Kopplung per QR-Code, dieselbe Oberfläche, als App-Symbol ablegbar.
@@ -89,7 +92,7 @@ Adressleiste. MensaMax wird über das installierte Microsoft Edge gesteuert, wie
 | MensaMax-Zugriff | Playwright mit installiertem Edge (`channel=msedge`) | kein eigener Browser-Download, gleicher geprüfter Weg |
 | Kennwörter | Windows-Anmeldespeicher (pywin32) | nie im Klartext auf der Platte oder in der Oberfläche |
 | Daten | SQLite unter `%LOCALAPPDATA%\LunchLoop` | Bestellstand, Aktionsprotokoll, Einstellungen |
-| Automatik | Windows-Aufgabenplanung (Montag ab 6:30 Uhr), Nachholen beim nächsten Start | läuft auch ohne offenes Fenster |
+| Automatik | Windows-Aufgabenplanung (Montag ab 6:30 Uhr), Nachholen beim nächsten Start (bis Sonntag, mit eigenem Schalter auch frühere Wochen) | läuft auch ohne offenes Fenster |
 | Handy | Dienst lauscht nur nach Kopplung im WLAN; QR-Code mit Einmal-Code, Sitzungs-Cookie, Geräte am PC widerrufbar | Kennwörter gehen nie ans Handy |
 | Installer | Inno Setup, Installation nur für den eigenen Benutzer, mit eingebautem Python | Doppelklick, fertig |
 | Updates | GitHub-Releases dieses Repos, Prüfung beim Start | schnell reagieren, wenn Mensahaus etwas ändert |

@@ -16,7 +16,7 @@ from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from http import HTTPStatus
 
-from . import einstellungen, geheim as geheim_modul
+from . import einstellungen, geheim as geheim_modul, nachholen as nachholen_modul
 from . import speicher as speicher_modul
 from . import update as update_modul
 from .bestellkern import abruf as abruf_modul
@@ -604,11 +604,21 @@ class Dienst(steuerung.Bestellsteuerung):
                 eingabe = dict(eingabe)
                 if eingabe.pop("revision") != self.speicher.automatik_revision():
                     return fehler(HTTPStatus.CONFLICT, "Die Einstellung wurde inzwischen in einem anderen Fenster geändert. Bitte die Seite neu laden.")
+            alt, nachholen = self.automatik, None  # „nachholen“ gehört zur App, der Bestellkern kennt es nicht (nachholen.py)
             try:
-                neu = automatik_modul.pruefen(self.automatik, eingabe)
+                if isinstance(eingabe, dict) and "nachholen" in eingabe:
+                    eingabe = dict(eingabe)
+                    nachholen = eingabe.pop("nachholen")
+                    if not isinstance(nachholen, bool):
+                        raise ValueError("'nachholen' muss wahr oder falsch sein.")
+                neu = automatik_modul.pruefen(alt, eingabe) if eingabe or nachholen is None else alt
             except ValueError as problem:
                 return fehler(HTTPStatus.BAD_REQUEST, str(problem))
-            self.speicher.automatik_speichern(automatik_modul.als_json(neu))
+            with self.speicher.eine_transaktion():
+                stand = self._verpasste_merken()  # noch mit den bisherigen Einstellungen: Sie galten, während LunchLoop aus war
+                self.speicher.automatik_speichern(automatik_modul.als_json(neu))
+                self._nachholen_speichern(nachholen_modul.umstellen(stand, stand.ein if nachholen is None else nachholen, alt.ein, neu.ein,
+                                                                    mensamax.montag(regeln.lokal(self.jetzt()).date())))
         return antwort(HTTPStatus.OK, self.automatik_als_json())
 
     def automatik_ziel(self, ziel: date) -> str | None:
@@ -652,40 +662,107 @@ class Dienst(steuerung.Bestellsteuerung):
                  "naechster": naechster.isoformat() if naechster else None, "meldung": self._auto["meldung"]}
         self.speicher.automatik_wartet_setzen(stand if stand["versuche"] or naechster else None)
 
+    # Verpasste Wochen (nachholen.py)
+    def nachholen(self) -> nachholen_modul.Stand:
+        return nachholen_modul.laden(self.speicher.meta_json("automatik_nachholen"))
+
+    def _nachholen_speichern(self, stand: nachholen_modul.Stand) -> None:
+        self.speicher.meta_json_speichern("automatik_nachholen", nachholen_modul.als_json(stand))
+
+    def _verpasste_merken(self) -> nachholen_modul.Stand:
+        """Prüft die Kalenderwochen seit dem letzten Mal und merkt sich verpasste Zielwochen. Läuft vor jedem Automatik-Lauf und vor jeder
+        Änderung der Einstellung, damit der Vorlauf gilt, der in den verpassten Wochen eingestellt war."""
+        with self.schreib_sperre, self.speicher.eine_transaktion():
+            stand, einst = self.nachholen(), self.automatik
+            if not stand.ein or not einst.ein:
+                return stand
+            neu = nachholen_modul.fortschreiben(stand, mensamax.montag(regeln.lokal(self.jetzt()).date()), einst.wochen_voraus,
+                                                self._kalenderwoche_gelaufen, lambda ziel: self.automatik_ziel(ziel) is None)
+            if neu != stand:
+                self._nachholen_speichern(neu)
+            return neu
+
+    def _nachholen_melden(self) -> bool:
+        """Ist alles Verpasste abgearbeitet, steht der Bericht einmal unter „Meldungen“ und in der Windows-Benachrichtigung."""
+        with self.schreib_sperre, self.speicher.eine_transaktion():
+            stand = self._verpasste_merken()
+            if stand.offen or not (stand.erledigt or stand.vorbei):
+                return False
+            ergebnisse = {date.fromisoformat(e["woche"]): e for e in self.automatik_ergebnisse({z.isoformat() for z in stand.erledigt})}
+            text, kurz = nachholen_modul.bericht(stand, ergebnisse)
+            self.speicher.hinweis_speichern("automatik_nachgeholt", regeln.lokal(self.jetzt()).date(), text, self.jetzt())
+            self._nachholen_speichern(replace(stand, erledigt=(), vorbei=()))
+        with self._auto_sperre:
+            self._auto["nachgeholt"] = kurz
+        return True
+
+    def nachgeholt_text(self) -> str | None:
+        """Kurzer Satz zum letzten Nachholen für die Windows-Benachrichtigung, genau einmal."""
+        with self._auto_sperre:
+            return self._auto.pop("nachgeholt", None)
+
+    def _ziel_gilt(self, ziel: date, einst, nachgeholt: bool) -> bool:
+        """Ob die Zielwoche nach den Einstellungen von jetzt noch zu bestellen ist."""
+        if nachgeholt:
+            stand = self.nachholen()
+            return stand.ein and ziel in (*stand.offen, *stand.erledigt)  # „erledigt“ heißt auch: Der Lauf ist schon geplant
+        return automatik_modul.zielwoche(self.jetzt(), einst.wochen_voraus) == ziel
+
     def automatik_woche_gelaufen(self, jetzt: datetime) -> bool:
+        return self._kalenderwoche_gelaufen(mensamax.montag(regeln.lokal(jetzt).date()))
+
+    def _kalenderwoche_gelaufen(self, montag: date) -> bool:
         marke = self.speicher.automatik_woche()
-        if marke is None or marke["woche"] != mensamax.montag(regeln.lokal(jetzt).date()).isoformat():
+        if marke is None or marke["woche"] != montag.isoformat():
             return False
         return bool(marke.get("abgeschlossen")) or any(b["gesendet"] for b in self.speicher.buchungen(marke.get("kennung")))
 
     def automatik_pruefen(self) -> str | None:
-        """Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist. Gibt zurück, was geschah ("fertig", "aufgegeben" =
-        nach dem letzten Versuch nichts bestellt, "spaeter", "aus", "pause") oder None, wenn nichts zu tun war."""
+        """Bestellt die Zielwoche, wenn die Automatik eingeschaltet und fällig ist, und davor oder danach verpasste Zielwochen, wenn das
+        Nachholen eingeschaltet ist (die früheste zuerst, ihre Frist endet am ehesten). Gibt zurück, was geschah ("fertig", "aufgegeben" =
+        nach dem letzten Versuch nichts bestellt, "nachgeholt" = nur Verpasstes bearbeitet, "spaeter", "aus", "pause") oder None, wenn nichts
+        zu tun war."""
         self.automatik_nachholen()
         einst = self.automatik
         jetzt = self.jetzt()
-        if not einst.ein or einst.preis_max_cent is None or not automatik_modul.faellig(jetzt) or self.automatik_woche_gelaufen(jetzt):
+        if not einst.ein or einst.preis_max_cent is None:
             return None
-        if automatik_modul.pause_grund(self.speicher):
+        verpasst = self._verpasste_merken().offen
+        faellig = automatik_modul.faellig(jetzt) and not self.automatik_woche_gelaufen(jetzt)
+        if (faellig or verpasst) and automatik_modul.pause_grund(self.speicher):
             return "pause"
-        ziel = automatik_modul.zielwoche(jetzt, einst.wochen_voraus)
-        kennung = self.automatik_ziel(ziel)
-        if kennung is None:
-            return None
+        normal = automatik_modul.zielwoche(jetzt, einst.wochen_voraus) if faellig else None
+        ergebnis = None
+        for ziel in sorted({*verpasst, *([normal] if normal else [])}):
+            kennung = self.automatik_ziel(ziel)
+            if kennung is None:
+                continue
+            lauf = self._automatik_einmal(ziel, kennung, self.jetzt(), nachgeholt=ziel != normal)
+            if lauf not in ("fertig", "aufgegeben"):  # später, aus oder gerade nicht möglich: Der Rest wartet mit
+                return lauf
+            if ziel == normal:
+                ergebnis = lauf
+        nachgeholt = self._nachholen_melden()
+        if ergebnis is None and verpasst and not nachgeholt:
+            return "spaeter"  # eine Einstellung änderte sich während des Laufs: Die Woche wird neu geplant
+        return ergebnis or ("nachgeholt" if nachgeholt else None)
+
+    def _automatik_einmal(self, ziel: date, kennung: str, jetzt: datetime, nachgeholt: bool) -> str | None:
+        """Ein Lauf für eine Zielwoche. None, wenn gerade keiner beginnen darf (läuft schon, Wartefrist, LunchLoop wird beendet)."""
         with self._auto_sperre:
             naechster = self._auto["naechster_versuch"]
             if self._beenden_angefordert or self._auto["laeuft"] or (naechster is not None and jetzt < naechster):
                 return None
             self._auto.update(laeuft=True, ziel=ziel)
         try:
-            ergebnis = self._automatik_lauf(ziel, kennung, jetzt)
+            ergebnis = self._automatik_lauf(ziel, kennung, jetzt, nachgeholt)
         finally:
             with self._auto_sperre:
                 self._auto.update(laeuft=False, ziel=None)
         with self._auto_sperre:
             aufgegeben = self._auto.pop("aufgegeben", False)
         ergebnis = "aufgegeben" if aufgegeben and ergebnis == "fertig" else ergebnis
-        if ergebnis == "fertig":  # abgelehnte oder nicht bestätigte Bestellungen nennt die Benachrichtigung (automatik_offen)
+        if ergebnis == "fertig" and not nachgeholt:  # abgelehnte oder nicht bestätigte Bestellungen nennt die Benachrichtigung (automatik_offen)
             offen = sum(1 for b in self.speicher.buchungen(kennung) if b["zustand"] != "bestaetigt")
             with self._auto_sperre:
                 self._auto["offen"] = offen
@@ -731,7 +808,8 @@ class Dienst(steuerung.Bestellsteuerung):
             with self._auto_sperre:
                 self._auto["laeuft"] = False
 
-    def _automatik_lauf(self, ziel: date, kennung: str, jetzt: datetime) -> str:
+    def _automatik_lauf(self, ziel: date, kennung: str, jetzt: datetime, nachgeholt: bool = False) -> str:
+        """nachgeholt: eine verpasste Zielwoche. Sie belegt die laufende Kalenderwoche nicht, sonst gelten alle Prüfungen gleich."""
         versuch = self._auto["versuche"].get(ziel, 0) + 1
         letzter = versuch >= automatik_modul.VERSUCHE or kennung == automatik_modul.anfrage_id(ziel, automatik_modul.KENNUNGEN)
 
@@ -747,7 +825,7 @@ class Dienst(steuerung.Bestellsteuerung):
         woche = mensamax.montag(regeln.lokal(jetzt).date()).isoformat()
 
         def abschliessen(abgeschlossen: bool = True) -> str:
-            if abgeschlossen:
+            if abgeschlossen and not nachgeholt:
                 self.speicher.automatik_woche_setzen({"woche": woche, "kennung": kennung, "abgeschlossen": True})
             with self._auto_sperre:
                 self._auto["meldung"] = None
@@ -758,7 +836,8 @@ class Dienst(steuerung.Bestellsteuerung):
 
         def aufgeben(text: str) -> str:
             leer = {"simulation": False, "aktion": "bestellen", "gebucht": [], "nicht_gebucht": [], "unklar": [], "summe_cent": 0,
-                    "schon_bestellt": 0, "ohne_essen": 0, "ohne_preis": 0, "fehler": f"{text} Es wurde nichts bestellt."}
+                    "schon_bestellt": 0, "ohne_essen": 0, "ohne_preis": 0, "fehler": f"{text} Es wurde nichts bestellt.",
+                    **({"nachgeholt": True} if nachgeholt else {})}
             self.speicher.bestellanfrage_speichern(kennung, leer, self.jetzt())
             self.speicher.protokollieren("automatik", kennung, False, text, self.jetzt())
             with self._auto_sperre:
@@ -786,14 +865,14 @@ class Dienst(steuerung.Bestellsteuerung):
                 if pause:  # die Seite hat sich geändert: nichts senden, ohne den Versuch zu verbrauchen
                     return spaeter(pause, automatik_modul.PAUSE, zaehlt=False)
                 with self.schreib_sperre:
-                    if self.automatik_ziel(ziel) != kennung or self.automatik_woche_gelaufen(self.jetzt()):
+                    if self.automatik_ziel(ziel) != kennung or (not nachgeholt and self.automatik_woche_gelaufen(self.jetzt())):
                         return "fertig"
                     einst = self.automatik
                     if not einst.ein or einst.preis_max_cent is None:
                         with self._auto_sperre:
                             self._auto["meldung"] = None
                         return "aus"
-                    if automatik_modul.zielwoche(self.jetzt(), einst.wochen_voraus) != ziel:
+                    if not self._ziel_gilt(ziel, einst, nachgeholt):
                         return "spaeter"
                     if self.speicher.anbieter_parameter() != anbieter:  # Adresse oder Menü wurden nach dem Abruf geändert: neu lesen
                         return spaeter(ANBIETER_GEAENDERT, automatik_modul.PAUSE, zaehlt=False)
@@ -806,8 +885,10 @@ class Dienst(steuerung.Bestellsteuerung):
                     daten = self._daten_belegt()
                     plan_kinder = [(k["id"], tuple(k["wochentage"])) for k in daten["kinder"]]  # Stand der Planung: Kinder und ihre Wochentage
                     kinder = [k.kind for k in konten_liste]
-                    vorschau = ansicht.bestell_vorschau(daten, automatik_modul.paare(daten, kinder, ziel), jetzt, self.einstellungen,
-                                                        "bestellen", echt=True)
+                    paare = automatik_modul.paare(daten, kinder, ziel)
+                    if nachgeholt:  # vergangene Tage der laufenden Woche können von Hand bestellt gewesen sein: nie „nicht bestellt“ nennen
+                        paare = [(k, t) for k, t in paare if not regeln.tag_vergangen(t, jetzt)]
+                    vorschau = ansicht.bestell_vorschau(daten, paare, jetzt, self.einstellungen, "bestellen", echt=True)
                     # Nur gespeicherte offene Buchungen: eine manuelle Bestellung, die noch auf die Browsersperre wartet, verdrängt keinen Tag
                     offen = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)}
                     automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen, daten, pause=pause)
@@ -825,8 +906,8 @@ class Dienst(steuerung.Bestellsteuerung):
                     jetzt_einst = self.automatik
                     if not jetzt_einst.ein:
                         return "Automatisch bestellen wurde inzwischen ausgeschaltet – nichts gesendet."
-                    if automatik_modul.zielwoche(self.jetzt(), jetzt_einst.wochen_voraus) != ziel:
-                        return automatik_modul.VORLAUF_GEAENDERT
+                    if not self._ziel_gilt(ziel, jetzt_einst, nachgeholt):
+                        return nachholen_modul.AUSGESCHALTET if nachgeholt else automatik_modul.VORLAUF_GEAENDERT
                     preis = preise.get((kind, tag.isoformat()))
                     if preis is None or jetzt_einst.preis_max_cent is None or preis > jetzt_einst.preis_max_cent:
                         return "Die Preisgrenze wurde inzwischen gesenkt – nichts gesendet."
@@ -841,7 +922,10 @@ class Dienst(steuerung.Bestellsteuerung):
                     with self.schreib_sperre, self.speicher.eine_transaktion():
                         ergebnis, senden = buchen_modul.planen(self.speicher, kennung, "bestellen", vorschau, auswahl, jetzt, konten)
                         ergebnis.update(automatik_modul.ergebnis_zusatz(vorschau, ergebnis))
-                        if senden:
+                        if nachgeholt:
+                            heute = regeln.lokal(jetzt).date()
+                            ergebnis.update(nachgeholt=True, vorbei_vor=heute.isoformat() if ziel < heute else None)
+                        elif senden:
                             self.speicher.automatik_woche_setzen({"woche": woche, "kennung": kennung, "abgeschlossen": False})
                         self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, jetzt)
                     if senden:
@@ -862,7 +946,7 @@ class Dienst(steuerung.Bestellsteuerung):
         if not senden:
             with self.schreib_sperre:  # Vorlaufprüfung und Abschluss unteilbar: ein geänderter Vorlauf kann nicht dazwischenkommen
                 aktuell = self.automatik
-                if (automatik_modul.zielwoche(self.jetzt(), aktuell.wochen_voraus) != ziel or aktuell.preis_max_cent != einst.preis_max_cent
+                if (not self._ziel_gilt(ziel, aktuell, nachgeholt) or aktuell.preis_max_cent != einst.preis_max_cent
                         or self.speicher.anbieter_parameter() != anbieter or self.speicher.mensamax_stand()[0] != konten_liste
                         or [(k["id"], tuple(k["wochentage"])) for k in self.speicher.daten()["kinder"]] != plan_kinder):
                     # Vorlauf, Preisgrenze, Quelle (Adresse, Menü), Konten oder Wochentage der Kinder änderten sich nach der Auswahl: der leere Lauf
@@ -932,17 +1016,25 @@ class Dienst(steuerung.Bestellsteuerung):
             meldung, naechster = self._auto["meldung"], self._auto["naechster_versuch"]
         ergebnis = {**automatik_modul.als_json(einst), "revision": self.speicher.automatik_revision(), "laeuft": laufend is not None, "laufende_zielwoche": laufend.isoformat() if laufend else None,
                     "meldung": meldung, "naechster_lauf": None, "zielwoche": None, "pause": automatik_modul.pause_grund(self.speicher),
-                    "ergebnisse": []}
+                    "nachholen": self.nachholen().ein, "nachzuholen": [z.isoformat() for z in self.nachholen().offen],
+                    "ergebnisse": self.automatik_ergebnisse()}
         termin = self.automatik_termin(jetzt, einst) if einst.ein else None
         if termin is not None:
             lauf, ziel = termin
             if lauf <= jetzt:
                 lauf = max(jetzt, naechster) if naechster is not None else jetzt
             ergebnis.update(naechster_lauf=lauf.isoformat(timespec="minutes"), zielwoche=ziel.isoformat())
-        gesehen = set()
+        return ergebnis
+
+    def automatik_ergebnisse(self, wochen: set[str] | None = None) -> list[dict]:
+        """Ergebnisse je Zielwoche, neueste zuerst: die letzten vier und dazu alle in den letzten zwei Wochen nachgeholten, oder genau `wochen`."""
+        ergebnisse, gesehen = [], set()
+        frisch = self.jetzt() - timedelta(weeks=2)
         for kennung, erg, erstellt in self.speicher.bestellanfragen(automatik_modul.PRAEFIX, 4 * automatik_modul.KENNUNGEN):
             woche = automatik_modul.woche_aus(kennung)
-            if erg.get("wiederholen") or woche in gesehen or len(gesehen) == 4:
+            if erg.get("wiederholen") or woche in gesehen or (wochen is not None and woche not in wochen):
+                continue
+            if wochen is None and len(gesehen) >= 4 and not (erg.get("nachgeholt") and datetime.fromisoformat(erstellt) >= frisch):
                 continue
             gesehen.add(woche)
             zeilen = self.speicher.buchungen(kennung)
@@ -964,10 +1056,10 @@ class Dienst(steuerung.Bestellsteuerung):
             ueber = erg.get("uebersprungen", [])
             eindeutig = self._eindeutig({"gebucht": erg.get("gebucht", []), "unklar": unbekannt, "nicht_gebucht": nicht_gebucht, "uebersprungen": ueber})
             unbekannt, nicht_gebucht = eindeutig["unklar"], eindeutig["nicht_gebucht"]  # jeder Kind-Tag steht nur in einer Liste
-            ergebnis["ergebnisse"].append({"woche": woche, "stand": erstellt, "fehler": erg.get("fehler"), "gebucht": erg.get("gebucht", []),
-                                           "nicht_gebucht": nicht_gebucht, "unklar": unbekannt, "summe_cent": erg.get("summe_cent", 0),
-                                           "uebersprungen": ueber})
-        return ergebnis
+            ergebnisse.append({"woche": woche, "stand": erstellt, "fehler": erg.get("fehler"), "gebucht": erg.get("gebucht", []),
+                               "nicht_gebucht": nicht_gebucht, "unklar": unbekannt, "summe_cent": erg.get("summe_cent", 0),
+                               "uebersprungen": ueber, "nachgeholt": bool(erg.get("nachgeholt")), "vorbei_vor": erg.get("vorbei_vor")})
+        return ergebnisse
 
     # --- Hintergrund ----------------------------------------------------------------------------------------------
     def hintergrund_starten(self, intervall: float = 60.0) -> None:
@@ -991,13 +1083,13 @@ class Dienst(steuerung.Bestellsteuerung):
 
     def _automatik_gemeldet(self, ergebnis: str | None) -> None:
         """Meldet das Ergebnis eines Automatik-Laufs der laufenden App (einmal je Änderung: „pausiert“ oder „später“ wiederholen sich jede Minute)."""
-        if ergebnis in ("fertig", "aufgegeben", "pause", "spaeter"):
+        if ergebnis in ("fertig", "aufgegeben", "nachgeholt", "pause", "spaeter"):
             if ergebnis == self._letzte_meldung or self.melden is None:
                 return
             if ergebnis == "pause" and not self.seitenfehler_neu():  # derselbe Seitenfehler wurde schon gemeldet (auch vor einem Neustart)
                 self._letzte_meldung = ergebnis
                 return
-            self._letzte_meldung = None if ergebnis in ("fertig", "aufgegeben") else ergebnis
+            self._letzte_meldung = None if ergebnis in ("fertig", "aufgegeben", "nachgeholt") else ergebnis
             try:
                 self.melden(ergebnis)
             except Exception:  # noqa: BLE001 - eine fehlgeschlagene Benachrichtigung stört die Automatik nie
