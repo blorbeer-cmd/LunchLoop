@@ -371,7 +371,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("link", name="Automatik").click()
         text = seite.locator("#auto-erklaerung")
         text.wait_for()
-        for teil in ("Jeden Montag ab 6:30 Uhr", "Muss die App laufen?", "Windows-Aufgabe", "nie ab", "Höchstpreis"):
+        for teil in ("Jeden Montag ab 6:30 Uhr", "Muss die App laufen?", "Windows-Aufgabe", "nie ab", "Höchstpreis", "in LunchLoop abbestellt hast"):
             expect(text).to_contain_text(teil)
         expect(text).to_contain_text("4 Wochen nach der laufenden")  # Standard: vier Wochen im Voraus
         seite.locator("#auto-wochen").fill("1")
@@ -933,6 +933,33 @@ class Oberflaeche(unittest.TestCase):
         self.assertTrue(self.dienst.automatik.ein)
         self.assertEqual(seite.locator("#auto-preis").input_value(), "4.50")
         seite.get_by_text("Nächster Lauf").wait_for()  # zeigt den gespeicherten Stand, nicht „Die Automatik ist aus“
+
+    def test_verpasste_wochen_nachholen_ist_ein_eigener_schalter_und_zeigt_offenes_und_ergebnis(self):
+        self.kinder_anlegen()
+        self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 4})
+        seite = self.seite("handy")
+        seite.get_by_role("link", name="Automatik").click()
+        schalter = seite.get_by_label("Verpasste Wochen nachholen")
+        expect(schalter).not_to_be_checked()
+        schalter.check()
+        seite.locator("#auto-speichern").click()
+        seite.get_by_text("Gespeichert.").wait_for()
+        expect(seite.get_by_label("Verpasste Wochen nachholen")).to_be_checked()
+        self.assertTrue(self.dienst.nachholen().ein and self.dienst.automatik.ein)
+        self.assertEqual(seite.locator("#auto-nachzuholen").count(), 0)
+        self.dienst.automatik_pruefen()  # Woche des Einschaltens
+        self.dienst.jetzt_fest = JETZT + timedelta(days=14)
+        self.dienst._verpasste_merken()
+        seite.reload()
+        expect(seite.locator("#auto-nachzuholen")).to_contain_text("Wird nachgeholt: Woche ab Mo")
+        self.kein_seitwaerts_scrollen(seite)
+        self.dienst.automatik_pruefen()
+        seite.reload()
+        seite.get_by_role("heading", name="nachgeholt").wait_for()
+        self.assertEqual(seite.locator("#auto-nachzuholen").count(), 0)
+        seite.get_by_role("link", name="Meldungen").click()
+        seite.get_by_text("Verpasste Wochen nachgeholt.").wait_for()
+        self.kein_seitwaerts_scrollen(seite)
 
     def test_alle_wochentage_abwaehlen_wird_abgelehnt(self):
         self.kinder_anlegen()

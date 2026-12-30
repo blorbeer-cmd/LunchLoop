@@ -766,6 +766,24 @@ class Automatik(DienstBasis):
         self.dienst.automatik_pruefen()
         self.assertEqual(len(self.anbieter.gesendet), zahl)  # zweiter Lauf sendet nichts erneut
 
+    def test_automatik_laesst_ueber_die_app_abbestellte_tage_aus_bis_sie_wieder_bestellt_sind(self):
+        self.dienst.jetzt_fest = JETZT.replace(day=7, hour=7)
+        ziel = date(2026, 12, 14)
+        abruf.mensamax_abrufen(self.dienst.speicher, self.dienst.geheim(), self.dienst.jetzt_fest, None, [ziel])
+        beide = (("anna", ziel), ("ben", ziel))
+        for paare, aktion in ((beide, "bestellen"), (beide, "abbestellen"), (beide[1:], "bestellen")):
+            self.assertEqual(self.bestellen(*paare, aktion=aktion)[0], HTTPStatus.CREATED)
+        von_hand = len(self.anbieter.gesendet)
+        self.assertEqual(self.dienst.automatik_speichern({"ein": True, "preis_max_cent": 450, "wochen_voraus": 1})[0], HTTPStatus.OK)
+        self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+        self.assertEqual({(k, t) for k, t, _ in self.anbieter.gesendet[von_hand:]},
+                         {(k, ziel + timedelta(days=i)) for k in ("anna", "ben") for i in range(1, 5)})
+        ergebnis = self.dienst.automatik_als_json()["ergebnisse"][0]
+        gruende = {(u["kind"], u["datum"]): u["grund"] for u in ergebnis["uebersprungen"]}
+        self.assertEqual((gruende[("anna", "2026-12-14")], gruende[("ben", "2026-12-14")]), ("in LunchLoop abbestellt", "schon bestellt"))
+        self.assertEqual(self.bestellen(("anna", ziel))[0], HTTPStatus.CREATED)  # von Hand jederzeit wieder bestellbar
+        self.assertIn(("anna", ziel), self.anbieter.bestellt)
+
     def test_nach_angenommenem_beenden_startet_weder_automatik_noch_bestellung(self):
         # Review PR #10 (P2): Prüfen und Annehmen in einem Schritt; danach beginnt nichts Neues mehr, beide Kinder unberührt
         montag = JETZT.replace(day=7, hour=7)

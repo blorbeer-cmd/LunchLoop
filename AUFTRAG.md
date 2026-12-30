@@ -1,4 +1,13 @@
-# Aktueller Auftrag: MensaMax in den Tests realistischer nachbauen
+# Aktueller Auftrag: Verpasste Wochen der Automatik nachholen
+
+**30.12.2026** · Auftrag des Nutzers („baue den nachholweg ein. Der muss extra aktiviert werden.“): War der PC eine ganze Woche oder länger aus, bestellt LunchLoop die ausgelassenen Zielwochen beim nächsten
+Start nach und meldet das Ergebnis. Eigener Schalter, standardmäßig aus. Der Teil liegt in der App (`lunchloop/nachholen.py`, `dienst.py`), homebase braucht ihn nicht, es läuft durchgehend auf einem
+Server. Einen eigenen Rückmeldeweg für Tester will der Nutzer nicht. Nur Simulator und erfundene Daten, kein Merge durch Claude.
+
+**Nachtrag vom 30.12.2026:** Tage, die über LunchLoop abbestellt wurden, bestellt die Automatik nicht wieder. In Essen steht dazu nichts, die Regel gehört in die Erklärung zur Automatik. Sie gilt auch in
+homebase und liegt deshalb im gemeinsamen Bestellkern (1.24.0).
+
+## Früherer Auftrag: MensaMax in den Tests realistischer nachbauen, erledigt (PR #77)
 
 **29.12.2026** · Auftrag des Nutzers („Wir machen nachher 2“) nach einem Bericht zu Lücken in den Tests: Das nachgebaute MensaMax soll sich wie das echte verhalten. Der Nutzer hat sich dafür angemeldet und
 Lesen sowie Bestellen und Abbestellen zum Testen erlaubt, der Ausgangszustand ist wiederhergestellt. Hier das Testportal und neue Tests (Kern 1.23.1), App-Code unverändert. homebase übernimmt den Kern danach.
