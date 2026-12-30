@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lunchloop import __main__ as start
-from lunchloop import aufgabe, benachrichtigung, fenster, geheim, update
+from lunchloop import aufgabe, benachrichtigung, fenster, geheim, nachholen, update
 from lunchloop.dienst import Dienst
 
 JETZT = datetime(2026, 12, 14, 7, 0)
@@ -290,6 +290,7 @@ class FalscherDienst:
         self.geplant = list(geplant or [])  # Reihenfolge der Antworten von automatik_naechster_versuch
         self.uhrzeit = JETZT
         self.nicht_bestaetigt = 0
+        self.nachgeholt = None
         self.gemeldet = None
 
     def jetzt(self):
@@ -301,6 +302,7 @@ class FalscherDienst:
     def buchungen_klaeren(self): pass
     def seitencheck_laden(self): return self._seitencheck
     def automatik_offen(self): return self.nicht_bestaetigt
+    def nachgeholt_text(self): return self.nachgeholt
 
     def seitenfehler_neu(self):
         neu = self._seitencheck is not None and self._seitencheck != self.gemeldet
@@ -327,11 +329,46 @@ class Hintergrund(unittest.TestCase):
         self.assertIn("5 Bestellungen hat MensaMax nicht bestätigt", self.lauf(dienst))
         self.assertEqual(self.lauf(FalscherDienst(["fertig"])), benachrichtigung.TEXTE["fertig"])
 
+    def test_nachgeholte_wochen_stehen_vor_dem_ergebnis_der_woche_oder_allein(self):
+        for ergebnis, dazu in (("nachgeholt", "„Meldungen“"), ("fertig", "abgearbeitet"), ("aufgegeben", "konnte nichts bestellen")):
+            with self.subTest(ergebnis=ergebnis):
+                dienst = FalscherDienst([ergebnis])
+                dienst.nachgeholt = "Verpasste Wochen nachgeholt: 28 Essen bestellt, 12 nicht bestellt. 2 Wochen waren schon vorbei."
+                text = self.lauf(dienst)
+                self.assertTrue(text.startswith(dienst.nachgeholt))
+                self.assertIn(dazu, text)
+                self.assertLessEqual(len(text), 250)  # Windows bekommt höchstens 250 Zeichen (benachrichtigung.zeigen)
+
+    def test_lange_meldung_nennt_ausgang_und_naechsten_schritt_vollstaendig(self):
+        stand = nachholen.Stand(True, erledigt=(date(2027, 1, 4), date(2027, 1, 11)), vorbei=(date(2026, 12, 21), date(2026, 12, 28)))
+        _, ueblich = nachholen.bericht(stand, {date(2027, 1, 4): {"gebucht": range(30)}, date(2027, 1, 11): {"fehler": "x"}})
+        for satz in (ueblich, ueblich + " Noch ein Satz." * 10):
+            for ergebnis, offen, schritt in (("aufgegeben", 0, "Bitte in LunchLoop selbst bestellen."), ("fertig", 5, "nachsehen."), ("fertig", 0, "abgearbeitet"),
+                                             ("spaeter", 0, "später noch einmal"), ("nachgeholt", 0, "")):
+                for pause in (False, True):
+                    with self.subTest(laenge=len(satz), ergebnis=ergebnis, offen=offen, pause=pause):
+                        text = benachrichtigung.text(ergebnis, offen, satz, pause=pause)
+                        schritt = "Bitte direkt bei Mensahaus prüfen und bestellen." if pause and ergebnis == "aufgegeben" else schritt
+                        self.assertLessEqual(len(text), benachrichtigung.LAENGE)
+                        self.assertEqual("Mensahaus hat seine Seite geändert" in text, pause and ergebnis != "spaeter")
+                        self.assertIn(schritt, text)
+                        self.assertTrue(benachrichtigung.BERICHT in text or satz == ueblich and satz in text, text)
+
     def test_derselbe_seitenfehler_wird_bei_spaeteren_starts_nicht_erneut_gemeldet(self):
         dienst = FalscherDienst([None, "pause", None], seitencheck={"seit": "x", "text": "Seite geändert"})
         self.assertIn("Seite geändert", self.lauf(dienst))
         self.assertIsNone(self.lauf(dienst))  # Automatik aus: nichts
         self.assertIsNone(self.lauf(dienst))  # Automatik pausiert, Fehler unverändert: nichts
+
+    def test_ausgang_der_woche_steht_auch_bei_geaenderter_seite_in_der_meldung(self):
+        for antworten, offen, erwartet in ((["spaeter", "aufgegeben"], 0, benachrichtigung.GESCHEITERT_PAUSE), (["aufgegeben", "pause"], 1, benachrichtigung.GESCHEITERT_PAUSE),
+                                           (["nachgeholt", "pause"], 1, benachrichtigung.SEITE), (["fertig"], 0, "Wochenbestellung abgearbeitet. Mensahaus hat seine Seite geändert")):
+            for bekannt in (False, True):  # auch wenn der Seitenfehler schon früher gemeldet wurde
+                with self.subTest(antworten=antworten, bekannt=bekannt):
+                    dienst = FalscherDienst(list(antworten), offen=offen, seitencheck={"seit": "x", "text": "Seite geändert"})
+                    if bekannt:
+                        dienst.seitenfehler_neu()
+                    self.assertIn(erwartet, self.lauf(dienst, maximal=60))
 
     def test_nichts_zu_tun_beendet_sofort_ohne_meldung(self):
         dienst = FalscherDienst([None])
