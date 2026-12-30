@@ -28,6 +28,14 @@ on:
 permissions:
   contents: read
 
+# Veröffentlichungen laufen einzeln nacheinander, per Knopfdruck wie per Tag: Sonst hielten sich zwei gleichzeitige Läufe beide für die
+# höchste Version, und die ältere könnte den Update-Hinweis auf die neuere verdecken. Läufe ohne Release warten nicht.
+concurrency:
+  group: >-
+    ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.version != '') && 'windows-paket-release'
+    || format('windows-paket-{0}', github.run_id) }}
+  queue: max
+
 jobs:
   paket:
     name: Installer bauen und prüfen
