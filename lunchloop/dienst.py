@@ -740,7 +740,7 @@ class Dienst(steuerung.Bestellsteuerung):
         verpasst = self._verpasste_merken().offen
         faellig = automatik_modul.faellig(jetzt) and not self.automatik_woche_gelaufen(jetzt)
         if (faellig or verpasst) and automatik_modul.pause_grund(self.speicher):
-            return "pause"
+            return self._wochenergebnis_abholen() or "pause"  # was schon feststeht, wartet nicht auf die Seite
         normal = automatik_modul.zielwoche(jetzt, einst.wochen_voraus) if faellig else None
         for ziel in sorted({*verpasst, *([normal] if normal else [])}):
             kennung = self.automatik_ziel(ziel)
@@ -1119,6 +1119,8 @@ class Dienst(steuerung.Bestellsteuerung):
                 self._letzte_meldung = ergebnis
                 return
             self._letzte_meldung = None if ergebnis in ("fertig", "aufgegeben", "nachgeholt") else ergebnis
+            if ergebnis in ("fertig", "aufgegeben"):
+                self.seitenfehler_neu()  # eine geänderte Seite nennt schon diese Meldung (benachrichtigung.text, pause)
             try:
                 self.melden(ergebnis)
             except Exception:  # noqa: BLE001 - eine fehlgeschlagene Benachrichtigung stört die Automatik nie

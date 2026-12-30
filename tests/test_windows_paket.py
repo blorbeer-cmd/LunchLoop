@@ -345,17 +345,29 @@ class Hintergrund(unittest.TestCase):
         for satz in (ueblich, ueblich + " Noch ein Satz." * 10):
             for ergebnis, offen, schritt in (("aufgegeben", 0, "Bitte in LunchLoop selbst bestellen."), ("fertig", 5, "nachsehen."), ("fertig", 0, "abgearbeitet"),
                                              ("spaeter", 0, "später noch einmal"), ("nachgeholt", 0, "„Meldungen“")):
-                with self.subTest(laenge=len(satz), ergebnis=ergebnis, offen=offen):
-                    text = benachrichtigung.text(ergebnis, offen, satz)
-                    self.assertLessEqual(len(text), benachrichtigung.LAENGE)
-                    self.assertIn(schritt, text)
-                    self.assertIn(satz if satz == ueblich else benachrichtigung.BERICHT, text)
+                for pause in (False, True):
+                    with self.subTest(laenge=len(satz), ergebnis=ergebnis, offen=offen, pause=pause):
+                        text = benachrichtigung.text(ergebnis, offen, satz, pause=pause)
+                        schritt = "Bitte direkt bei Mensahaus prüfen und bestellen." if pause and ergebnis == "aufgegeben" else schritt
+                        self.assertLessEqual(len(text), benachrichtigung.LAENGE)
+                        self.assertIn(schritt, text)
+                        self.assertTrue(benachrichtigung.BERICHT in text or satz == ueblich and satz in text, text)
 
     def test_derselbe_seitenfehler_wird_bei_spaeteren_starts_nicht_erneut_gemeldet(self):
         dienst = FalscherDienst([None, "pause", None], seitencheck={"seit": "x", "text": "Seite geändert"})
         self.assertIn("Seite geändert", self.lauf(dienst))
         self.assertIsNone(self.lauf(dienst))  # Automatik aus: nichts
         self.assertIsNone(self.lauf(dienst))  # Automatik pausiert, Fehler unverändert: nichts
+
+    def test_ausgang_der_woche_steht_auch_bei_geaenderter_seite_in_der_meldung(self):
+        for antworten, offen, erwartet in ((["spaeter", "aufgegeben"], 0, benachrichtigung.GESCHEITERT_PAUSE), (["aufgegeben", "pause"], 1, benachrichtigung.GESCHEITERT_PAUSE),
+                                           (["fertig"], 0, "Wochenbestellung abgearbeitet. Mensahaus hat seine Seite geändert")):
+            for bekannt in (False, True):  # auch wenn der Seitenfehler schon früher gemeldet wurde
+                with self.subTest(antworten=antworten, bekannt=bekannt):
+                    dienst = FalscherDienst(list(antworten), offen=offen, seitencheck={"seit": "x", "text": "Seite geändert"})
+                    if bekannt:
+                        dienst.seitenfehler_neu()
+                    self.assertIn(erwartet, self.lauf(dienst, maximal=60))
 
     def test_nichts_zu_tun_beendet_sofort_ohne_meldung(self):
         dienst = FalscherDienst([None])

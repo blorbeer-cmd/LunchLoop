@@ -34,20 +34,26 @@ KURZ = {
     "aufgegeben": "Wochenbestellung gescheitert. Bitte in LunchLoop selbst bestellen.",
     "spaeter": "Nicht alles ist bestellt oder bestätigt. LunchLoop versucht es später noch einmal.",
 }
+GESCHEITERT_PAUSE = ("Wochenbestellung gescheitert. Mensahaus hat seine Seite geändert, LunchLoop kann gerade nicht bestellen. "
+                     "Bitte direkt bei Mensahaus prüfen und bestellen.")
 BERICHT = "Verpasste Wochen: Bitte das Ergebnis in LunchLoop unter „Meldungen“ ansehen."
 
 
-def text(ergebnis: str, offen: int = 0, nachgeholt: str | None = None) -> str:
+def text(ergebnis: str, offen: int = 0, nachgeholt: str | None = None, pause: bool = False) -> str:
     """nachgeholt: Satz zu nachgeholten Wochen (Dienst.nachgeholt_text). Er steht vor dem Text zum wöchentlichen Lauf oder allein.
+    pause: Die Mensahaus-Seite hat sich geändert, LunchLoop kann gerade nicht bestellen; das steht dann mit in der Meldung zur Woche.
 
     Text der Benachrichtigung. Bei „fertig“ nennt er die Zahl der Bestellungen, die MensaMax abgelehnt oder nicht bestätigt hat
     (nie Namen oder Kontodaten)."""
     if ergebnis == "nachgeholt":
         satz = nachgeholt or "Verpasste Wochen nachgeholt."
         return _passend(f"{satz} Einzelheiten stehen in LunchLoop unter „Meldungen“.", f"{satz} Mehr unter „Meldungen“.", BERICHT)
+    kurz = (f"{offen} der neuen Bestellungen nicht bestätigt, bitte unter „Automatik“ nachsehen." if ergebnis == "fertig" and offen > 0
+            else KURZ.get(ergebnis, TEXTE[ergebnis]))
+    if pause and ergebnis in ("fertig", "aufgegeben"):
+        kurz = GESCHEITERT_PAUSE if ergebnis == "aufgegeben" else f"{kurz} Mensahaus hat seine Seite geändert, Bestellen ist angehalten."
+        return _passend(f"{nachgeholt} {kurz}", f"{kurz} {BERICHT}") if nachgeholt else kurz
     if nachgeholt:
-        kurz = (f"{offen} der neuen Bestellungen nicht bestätigt, bitte unter „Automatik“ nachsehen." if ergebnis == "fertig" and offen > 0
-                else KURZ.get(ergebnis, TEXTE[ergebnis]))
         return _passend(f"{nachgeholt} {text(ergebnis, offen)}", f"{nachgeholt} {kurz}", f"{kurz} {BERICHT}")
     if ergebnis == "fertig" and offen > 0:
         wort = "Bestellung" if offen == 1 else "Bestellungen"

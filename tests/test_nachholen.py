@@ -261,6 +261,25 @@ class Lauf(DienstBasis):
                 self.assertIn("10 Essen bestellt", self.dienst.nachgeholt_text())
                 self.assertIsNone(self.dienst.automatik_pruefen())  # genau einmal
 
+    def test_fehler_der_regulaeren_woche_wird_auch_bei_geaenderter_seite_einmal_gemeldet(self):
+        self.ein(wochen_voraus=4)
+        self.dienst.automatik_pruefen()
+        self.zeit(W0 + 2 * WOCHE)
+        self.ein(wochen_voraus=1)
+        zahl, texte = len(self.anbieter.gesendet), []
+        with patch.object(abruf_modul, "playwright_pruefen", side_effect=abruf_modul.AbrufFehler("Kein Browser.")):
+            for _ in range(automatik_modul.VERSUCHE):
+                self.assertEqual(self.dienst.automatik_pruefen(), "spaeter")
+                self.dienst.jetzt_fest += timedelta(minutes=31)
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", self.dienst.jetzt())
+        self.dienst = self.neuer_dienst()
+        self.dienst.melden = texte.append
+        for _ in range(3):  # die laufende App prüft jede Minute
+            self.dienst._automatik_gemeldet(self.dienst.automatik_pruefen())
+        self.assertEqual(texte, ["aufgegeben"])  # eine Meldung, sie nennt auch die geänderte Seite
+        self.assertEqual(len(self.anbieter.gesendet), zahl)  # die Seitensperre bleibt
+        self.assertEqual(self.dienst.automatik_als_json()["nachzuholen"], [(W0 + 5 * WOCHE).isoformat()])
+
     def test_bericht_trennt_gelungene_und_aufgegebene_wochen(self):
         text, kurz = nachholen.bericht(nachholen.Stand(True, W0, erledigt=(W0, W0 + WOCHE)), {W0: {"gebucht": [1, 2]}, W0 + WOCHE: {"fehler": "x"}})
         self.assertEqual(kurz, "Verpasste Wochen nachgeholt: 2 Essen bestellt. Bei 1 Woche ist der Stand unbekannt, bitte bei MensaMax prüfen.")

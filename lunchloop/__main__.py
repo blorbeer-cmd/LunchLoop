@@ -90,7 +90,8 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
             gelaufen = dienst.automatik_pruefen()
         except Exception:  # noqa: BLE001
             gelaufen = "fehler"
-        ergebnis = gelaufen or ergebnis
+        if not (ergebnis == "aufgegeben" or (ergebnis == "fertig" and gelaufen == "pause")):  # der Ausgang der Woche geht im selben Lauf nie verloren
+            ergebnis = gelaufen or ergebnis
         geplant = dienst.automatik_naechster_versuch()  # ein später geplanter Versuch (z. B. nach einem Abruffehler) hält den Lauf offen
         wartet = (gelaufen in ("spaeter", "fehler") or bool(dienst.speicher.buchungen(nur_offen=True))
                   or (geplant is not None and geplant > dienst.jetzt()))
@@ -99,13 +100,14 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
         warten(takt)
         if beenden is not None and beenden.is_set():
             break
-    if dienst.seitenfehler_neu():  # nur ein neuer Seitenfehler; ein schon gemeldeter erscheint bei späteren Starts nicht erneut
+    seite_neu = dienst.seitenfehler_neu()
+    if seite_neu and ergebnis not in ("aufgegeben", "fertig"):  # nur ein neuer Seitenfehler; ein schon gemeldeter erscheint bei späteren Starts nicht erneut
         return benachrichtigung.TEXTE["pause"]
     if ergebnis == "pause":
         return None
     nachgeholt = dienst.nachgeholt_text()
     if ergebnis in ("aufgegeben", "fertig", "nachgeholt"):
-        return benachrichtigung.text(ergebnis, dienst.automatik_offen(), nachgeholt)
+        return benachrichtigung.text(ergebnis, dienst.automatik_offen(), nachgeholt, pause=dienst.speicher.seitencheck_laden() is not None)
     if ergebnis in ("spaeter", "fehler") or dienst.speicher.buchungen(nur_offen=True) or dienst.automatik_naechster_versuch() is not None:
         return benachrichtigung.text("spaeter", nachgeholt=nachgeholt)
     return None
@@ -164,7 +166,8 @@ def main(argumente: list[str] | None = None) -> None:
         else:
             print(startmeldung(app.port))
             fenster.oeffnen(app.startadresse())
-        dienst.melden = lambda ergebnis: benachrichtigung.zeigen("LunchLoop", benachrichtigung.text(ergebnis, dienst.automatik_offen(), dienst.nachgeholt_text()))
+        dienst.melden = lambda ergebnis: benachrichtigung.zeigen("LunchLoop", benachrichtigung.text(
+            ergebnis, dienst.automatik_offen(), dienst.nachgeholt_text(), pause=dienst.speicher.seitencheck_laden() is not None))
         dienst.hintergrund_starten()
         try:
             _dauerhaft_warten(app.beenden)
