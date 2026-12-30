@@ -1,4 +1,10 @@
-# Aktueller Auftrag: Verpasste Wochen der Automatik nachholen
+# Aktueller Auftrag: Erstes Release vorbereiten
+
+**30.12.2026** · Auftrag des Nutzers („kannst du dann das erste Release vorbereiten?“), damit wenige Eltern aus der Kita LunchLoop testen können. Hinweise zu Version 0.1.0
+(`docs/versionen/0.1.0.md`), README und Veröffentlichen auf Knopfdruck (`windows-paket.yml`). App und Bestellkern bleiben unverändert. Veröffentlicht wird erst nach Freigabe
+des Nutzers. Kein Merge durch Claude.
+
+## Früherer Auftrag: Verpasste Wochen der Automatik nachholen, erledigt (PR #79)
 
 **30.12.2026** · Auftrag des Nutzers („baue den nachholweg ein. Der muss extra aktiviert werden.“): War der PC eine ganze Woche oder länger aus, bestellt LunchLoop die ausgelassenen Zielwochen beim nächsten
 Start nach und meldet das Ergebnis. Eigener Schalter, standardmäßig aus. Der Teil liegt in der App (`lunchloop/nachholen.py`, `dienst.py`), homebase braucht ihn nicht, es läuft durchgehend auf einem

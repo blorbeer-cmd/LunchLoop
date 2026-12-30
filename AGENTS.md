@@ -39,8 +39,8 @@ bei jedem PR aus.
   Vermerke „Herkunft“ und „Gegenstück“ im Kopf einer Datei nennen nur noch ihren Ursprung; geändert wird der Kern nur hier, homebase übernimmt ihn.
 - `tests/`: Tests gegen Simulator und erfundene lokale Seiten (Browsertests mit Microsoft Edge); `tests/kern/`: gemeinsame Tests des
   Bestellkerns, alle Dateien außer `tests/kern/app.py` (Anbindung an die App) gleich in homebase
-- `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`)
-- `scripts/`: Prüfbefehl, `kern_tag.sh` (Tag für die Kernversion)
+- `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`); `docs/versionen/`: Release-Notizen je Version, Pflicht für jedes Release
+- `scripts/`: Prüfbefehl, `kern_tag.sh` (Tag für die Kernversion), `release_anlegen.sh` (Tag und Release der App)
 - `.github/`: CI (`qa.yml`), PR-Vorlage; `kern-tag.yml` setzt nach dem Merge einer neuen `lunchloop/bestellkern/VERSION` den Tag
   `kern-vX.Y.Z` von selbst (Entscheidung des Nutzers vom 22.12.2026). **Achtung:** Der Merge gibt diesen Stand damit für homebase frei.
 - `lunchloop/fenster.py`, `benachrichtigung.py`, `aufgabe.py`, `update.py` (Edge-App-Fenster, Windows-Benachrichtigung, Aufgabenplanung, Update-Hinweis), `installer/lunchloop.iss`, `scripts/windows_bauen.py`, `.github/workflows/windows-paket.yml` (Etappe 5)

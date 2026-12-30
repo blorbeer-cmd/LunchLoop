@@ -2,8 +2,8 @@ name: Windows-Paket
 
 # Baut den Installer (Inno Setup, eigenes Python) auf Windows und prüft ihn: Installation ohne Administratorrechte, Start, Aufgabenplanung,
 # Update und Deinstallation bei laufendem LunchLoop.
-# Läuft bei Änderungen am Paket, auf Knopfdruck und bei einem Versions-Tag (v*); nur ein Tag legt ein Release an, der Knopfdruck
-# stellt den Installer zum Testen als Download am Lauf bereit.
+# Läuft bei Änderungen am Paket, auf Knopfdruck und bei einem Versions-Tag (v*). Knopfdruck ohne Version: Installer zum Testen als Download
+# am Lauf. Knopfdruck auf main mit Version: Nach allen Prüfungen entstehen Tag und Release mit dem Text aus docs/versionen/<Version>.md.
 on:
   pull_request:
     paths:
@@ -13,14 +13,28 @@ on:
       - "tests/test_start.py"
       - "tests/test_windows_paket.py"
       - "scripts/windows_bauen.py"
+      - "scripts/release_anlegen.sh"
       - "requirements.txt"
       - ".github/workflows/windows-paket.yml"
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version veröffentlichen, z. B. 0.1.0 (leer: nur Test-Installer)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+
+# Veröffentlichungen laufen einzeln nacheinander, per Knopfdruck wie per Tag: Sonst hielten sich zwei gleichzeitige Läufe beide für die
+# höchste Version, und die ältere könnte den Update-Hinweis auf die neuere verdecken. Läufe ohne Release warten nicht.
+concurrency:
+  group: >-
+    ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.version != '') && 'windows-paket-release'
+    || format('windows-paket-{0}', github.run_id) }}
+  queue: max
 
 jobs:
   paket:
@@ -28,7 +42,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
-      contents: write  # nur für das Release bei einem Tag
+      contents: write  # nur für Tag und Release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -42,13 +56,30 @@ jobs:
           python -m unittest tests.test_geheim tests.test_windows_paket tests.test_start
       - name: Version bestimmen
         id: version
+        env:
+          EINGABE: ${{ inputs.version }}
         shell: bash
         run: |
           wert=0.0.0
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then wert="${GITHUB_REF_NAME#v}"; fi
-          # Nur Ziffern und Punkte: der Wert geht in Build-Befehle, ein ungewöhnlicher Tagname darf sie nie verändern
-          if [[ ! "$wert" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]]; then echo "Ungültige Version im Tag" >&2; exit 1; fi
+          release=nein
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            wert="${GITHUB_REF_NAME#v}"
+            release=ja
+          elif [[ -n "$EINGABE" ]]; then
+            wert="$EINGABE"
+            release=ja
+          fi
+          # Nur Ziffern und Punkte: der Wert geht in Build-Befehle, ein ungewöhnlicher Name darf sie nie verändern
+          if [[ ! "$wert" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]]; then echo "Ungültige Version (erwartet: 0.1.0)" >&2; exit 1; fi
+          if [[ "$release" == ja && ! -f "docs/versionen/$wert.md" ]]; then echo "docs/versionen/$wert.md fehlt" >&2; exit 1; fi
+          if [[ -n "$EINGABE" ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then echo "Veröffentlicht wird nur von main" >&2; exit 1; fi
+            # Früh abbrechen, wenn die Version vergeben ist; verbindlich prüft scripts/release_anlegen.sh nach dem Bauen
+            vorhanden="$(git ls-remote origin "refs/tags/v$wert" "refs/tags/v$wert^{}" | tail -n 1 | cut -f 1)"
+            if [[ -n "$vorhanden" && "$vorhanden" != "$(git rev-parse HEAD)" ]]; then echo "Version $wert gibt es schon" >&2; exit 1; fi
+          fi
           echo "wert=$wert" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
       - name: Paket bauen
         env:
           VERSION: ${{ steps.version.outputs.wert }}
@@ -146,9 +177,9 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw "Aufgabenplanung wurde nicht entfernt" }
           exit 0  # der letzte schtasks-Aufruf meldet Fehler, weil die Aufgabe weg ist: das ist hier der Erfolg
       - name: Installer zum Testen bereitstellen
-        # Nur auf Knopfdruck (Actions → Windows-Paket → Run workflow): Download unter „Artifacts“ des Laufs, für jeden mit
+        # Nur auf Knopfdruck ohne Version (Actions → Windows-Paket → Run workflow): Download unter „Artifacts“ des Laufs, für jeden mit
         # GitHub-Konto ladbar (öffentliches Repo), nach 14 Tagen gelöscht. So lässt sich ein Stand auf einem echten PC testen, ohne Release.
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && steps.version.outputs.release == 'nein'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: LunchLoop-Setup-Test
@@ -156,11 +187,9 @@ jobs:
           retention-days: 14
           if-no-files-found: error
       - name: Release anlegen
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.version.outputs.release == 'ja'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          notizen="Windows-Installer ohne Signatur. Windows kann beim ersten Start vor einem unbekannten Herausgeber warnen (siehe README)."
-          gh release create "$GITHUB_REF_NAME" build/LunchLoop-Setup.exe \
-            --title "LunchLoop $GITHUB_REF_NAME" --notes "$notizen" --verify-tag
+          VERSION: ${{ steps.version.outputs.wert }}
+        run: bash scripts/release_anlegen.sh "$VERSION" build/LunchLoop-Setup.exe
