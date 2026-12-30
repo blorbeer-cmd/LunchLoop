@@ -23,10 +23,10 @@ def nie(_):
 
 class Rechnung(unittest.TestCase):
     def test_ohne_schalter_und_bei_beschaedigtem_stand_wird_nichts_nachgeholt(self):
-        for wert in (None, {}, [], {"ein": "ja"}, {"ein": True, "offen": ["kaputt"]}, {"ein": True, "offen": 5}, {"ein": True, "bis": "2026-12-08"}):
+        for wert in (None, {}, [], {"ein": "ja"}, {"ein": True, "offen": ["kaputt"]}, {"ein": True, "offen": 5}, {"ein": True, "bis": "2026-12-08"}, {"ein": False, "melden": 5}):
             with self.subTest(wert=wert):
                 self.assertEqual(nachholen.laden(wert), nachholen.Stand())
-        stand = nachholen.Stand(True, W0, (W0 + WOCHE,), (W0,), (W0 + 2 * WOCHE,))
+        stand = nachholen.Stand(True, W0, (W0 + WOCHE,), (W0,), (W0 + 2 * WOCHE,), (W0 + 3 * WOCHE,))
         self.assertEqual(nachholen.laden(nachholen.als_json(stand)), stand)
 
     def test_nur_ganze_wochen_ohne_lauf_zaehlen_die_laufende_gehoert_der_automatik(self):
@@ -126,6 +126,23 @@ class Lauf(DienstBasis):
         self.dienst.automatik_pruefen()
         self.assertEqual(self.tage(), self.woche(W0 + 4 * WOCHE) | self.woche(W0 + 7 * WOCHE))
 
+    def test_angebrochene_woche_des_einschaltens_wird_nie_nachgeholt(self):
+        for nr, vorher in enumerate(({}, {"nachholen": False}, {"ein": False})):  # neu, nur Nachholen neu, nur Automatik neu
+            with self.subTest(vorher=vorher):
+                start = W0 + 20 * nr * WOCHE
+                self.zeit(start + timedelta(days=6), stunde=21)
+                if vorher:
+                    self.ein(**vorher)
+                self.zeit(start + timedelta(days=6), stunde=22)
+                self.ein()
+                zahl = len(self.anbieter.gesendet)
+                self.zeit(start + WOCHE, stunde=5)
+                self.assertIsNone(self.dienst.automatik_pruefen())
+                self.assertEqual(len(self.anbieter.gesendet), zahl)
+                self.zeit(start + 2 * WOCHE, stunde=5)  # die erste volle Woche zählt
+                self.assertEqual(self.dienst.automatik_pruefen(), "nachgeholt")
+                self.assertEqual({(k, t) for k, t, _ in self.anbieter.gesendet[zahl:]}, self.woche(start + 5 * WOCHE))
+
     def test_geaenderter_vorlauf_vor_dem_ersten_lauf_behaelt_die_verpassten_wochen(self):
         self.ein(wochen_voraus=1)
         self.dienst.automatik_pruefen()
@@ -193,14 +210,15 @@ class Lauf(DienstBasis):
                 self.assertEqual(self.dienst.automatik_pruefen(), "spaeter")
                 self.dienst.jetzt_fest += timedelta(minutes=31)
             self.assertEqual(self.dienst.automatik_pruefen(), "nachgeholt")
-        self.assertEqual(self.dienst.nachgeholt_text(), "Verpasste Wochen nicht nachgeholt. 1 Woche ist gescheitert, bitte selbst bestellen.")
+        self.assertEqual(self.dienst.nachgeholt_text(), "Verpasste Wochen nicht nachgeholt. Bei 1 Woche ist der Stand unbekannt, bitte bei MensaMax prüfen.")
         text = self.dienst.speicher.hinweise()[0]["text"]
-        self.assertTrue(text.startswith("Verpasste Wochen nicht nachgeholt. Woche ab 11.1.: nicht bestellt"), text)
+        self.assertTrue(text.startswith("Verpasste Wochen nicht nachgeholt. Woche ab 11.1.: Stand unbekannt"), text)
+        self.assertNotIn("nicht bestellt", text)  # der Stand wurde nie gelesen: Die Essen können schon bestellt sein
 
     def test_bericht_trennt_gelungene_und_aufgegebene_wochen(self):
         text, kurz = nachholen.bericht(nachholen.Stand(True, W0, erledigt=(W0, W0 + WOCHE)), {W0: {"gebucht": [1, 2]}, W0 + WOCHE: {"fehler": "x"}})
-        self.assertEqual(kurz, "Verpasste Wochen nachgeholt: 2 Essen bestellt. 1 Woche ist gescheitert, bitte selbst bestellen.")
-        self.assertIn("Woche ab 14.12.: nicht bestellt", text)
+        self.assertEqual(kurz, "Verpasste Wochen nachgeholt: 2 Essen bestellt. Bei 1 Woche ist der Stand unbekannt, bitte bei MensaMax prüfen.")
+        self.assertIn("Woche ab 14.12.: Stand unbekannt", text)
 
     def test_geaenderte_seite_pausiert_auch_das_nachholen(self):
         self.ein()
@@ -224,6 +242,29 @@ class Lauf(DienstBasis):
         self.dienst.automatik_pruefen()
         self.assertEqual(len(self.anbieter.gesendet), vorher + 1)
 
+    def test_ausgefuehrte_buchung_wird_auch_nach_dem_ausschalten_einmal_gemeldet(self):
+        for nr, (aus, neustart) in enumerate((({"nachholen": False}, False), ({"ein": False}, False), ({"ein": False}, True))):
+            with self.subTest(aus=aus, neustart=neustart):
+                start = W0 + 10 * nr * WOCHE
+                self.zeit(start)
+                self.ein()
+                self.dienst.automatik_pruefen()
+                self.zeit(start + 3 * WOCHE, stunde=5)  # zwei verpasste Wochen, die zweite bleibt nach dem Ausschalten liegen
+                vorher, meldungen = len(self.anbieter.gesendet), len(self.dienst.speicher.hinweise())
+                self.anbieter.beim_klick = lambda kind, tag: self.dienst.automatik_speichern(aus)
+                if neustart:
+                    with patch.object(self.dienst, "_automatik_nachbereiten", side_effect=RuntimeError("Prozessende")), self.assertRaises(RuntimeError):
+                        self.dienst.automatik_pruefen()
+                self.assertEqual(self.dienst.automatik_pruefen(), "nachgeholt")
+                self.anbieter.beim_klick = None
+                self.assertEqual(len(self.anbieter.gesendet), vorher + 1)
+                self.assertEqual(self.dienst.nachgeholt_text(), "Verpasste Wochen nachgeholt: 1 Essen bestellt, 9 nicht bestellt.")
+                self.assertIsNone(self.dienst.automatik_pruefen())
+                self.assertEqual(len(self.dienst.speicher.hinweise()), meldungen + 1)
+                self.ein()  # wieder eingeschaltet: Verworfenes kommt nicht zurück, Gemeldetes nicht noch einmal
+                self.assertIsNone(self.dienst.automatik_pruefen())
+                self.assertEqual((len(self.anbieter.gesendet), len(self.dienst.speicher.hinweise())), (vorher + 1, meldungen + 1))
+
     def test_ausschalten_vor_dem_ersten_klick_laesst_die_woche_fuer_die_regulaere_automatik_offen(self):
         echt = buchen_modul.planen
         for nr, aus in enumerate(({"nachholen": False}, {"ein": False})):
@@ -243,6 +284,7 @@ class Lauf(DienstBasis):
                 with patch.object(buchen_modul, "planen", ausschalten):
                     self.dienst.automatik_pruefen()
                 self.assertEqual(len(self.anbieter.gesendet), vorher)
+                self.assertIsNone(self.dienst.nachgeholt_text())  # nichts gesendet: nichts zu melden
                 self.ein(wochen_voraus=3, nachholen=False)  # jetzt ist dieselbe Zielwoche regulär an der Reihe
                 self.zeit(start + 2 * WOCHE)
                 self.assertEqual(self.dienst.automatik_pruefen(), "fertig")

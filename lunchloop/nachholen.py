@@ -3,7 +3,7 @@
 
 Die Automatik bestellt je Kalenderwoche eine Zielwoche. Lief LunchLoop eine ganze Woche nicht, fehlt deren Zielwoche. Mit dem Schalter
 merkt sich LunchLoop diese Zielwochen und bestellt sie beim nächsten Start. Es zählen nur Kalenderwochen, in denen Automatik und
-Nachholen durchgehend eingeschaltet waren, und nur Zielwochen, für die noch kein Lauf stattfand: Von Hand Abbestelltes aus einer schon
+Nachholen durchgehend eingeschaltet waren (die Woche des Einschaltens also nie), und nur Zielwochen, für die noch kein Lauf stattfand: Von Hand Abbestelltes aus einer schon
 bearbeiteten Woche wird nie erneut bestellt. Hier steht nur die Rechnung; den Lauf macht dienst.py auf demselben Weg wie jede Woche."""
 
 from __future__ import annotations
@@ -22,39 +22,45 @@ AUSGESCHALTET = "„Verpasste Wochen nachholen“ wurde inzwischen ausgeschaltet
 @dataclass(frozen=True)
 class Stand:
     """bis: Montag der letzten Kalenderwoche, die schon geprüft ist. offen: Zielwochen, die noch nachzuholen sind. vorbei und erledigt:
-    Zielwochen, die nicht mehr bestellbar waren bzw. einen Lauf hatten und noch gemeldet werden."""
+    Zielwochen, die nicht mehr bestellbar waren bzw. einen Lauf hatten und noch gemeldet werden. melden: Zielwochen mit Lauf, bei denen
+    danach oder währenddessen ausgeschaltet wurde. Sie werden nur noch gemeldet, nie mehr bestellt."""
     ein: bool = False
     bis: date | None = None
     offen: tuple[date, ...] = ()
     vorbei: tuple[date, ...] = ()
     erledigt: tuple[date, ...] = ()
+    melden: tuple[date, ...] = ()
+
+
+LISTEN = ("offen", "vorbei", "erledigt", "melden")
 
 
 def als_json(stand: Stand) -> dict:
     return {"ein": stand.ein, "bis": stand.bis.isoformat() if stand.bis else None,
-            **{feld: [w.isoformat() for w in getattr(stand, feld)] for feld in ("offen", "vorbei", "erledigt")}}
+            **{feld: [w.isoformat() for w in getattr(stand, feld)] for feld in LISTEN}}
 
 
 def laden(wert) -> Stand:
     """Gespeicherter Stand; Beschädigtes schaltet das Nachholen aus, statt etwas Falsches zu bestellen."""
-    if not isinstance(wert, dict) or wert.get("ein") is not True:
+    if not isinstance(wert, dict) or not isinstance(wert.get("ein"), bool):
         return Stand()
     try:
-        stand = Stand(True, date.fromisoformat(wert["bis"]) if wert.get("bis") else None,
-                      *(tuple(date.fromisoformat(w) for w in wert.get(feld) or ()) for feld in ("offen", "vorbei", "erledigt")))
+        stand = Stand(wert["ein"], date.fromisoformat(wert["bis"]) if wert.get("bis") else None,
+                      *(tuple(date.fromisoformat(w) for w in wert.get(feld) or ()) for feld in LISTEN))
     except (TypeError, ValueError):
         return Stand()
-    tage = (*((stand.bis,) if stand.bis else ()), *stand.offen, *stand.vorbei, *stand.erledigt)
+    tage = (*((stand.bis,) if stand.bis else ()), *stand.offen, *stand.vorbei, *stand.erledigt, *stand.melden)
     return stand if all(t.weekday() == 0 for t in tage) else Stand()
 
 
 def umstellen(stand: Stand, ein: bool, automatik_vorher: bool, automatik_nachher: bool, montag: date) -> Stand:
-    """Stand nach dem Speichern der Einstellungen. Eine Zeit, in der eines von beiden aus war, zählt nie als verpasst."""
+    """Stand nach dem Speichern der Einstellungen. Eine Zeit, in der eines von beiden aus war, zählt nie als verpasst, auch
+    nicht die angebrochene Woche des Einschaltens (montag). Beim Ausschalten bleibt nur, was noch zu melden ist."""
     if not (ein and automatik_nachher):
-        return Stand(ein=ein)
+        return Stand(ein=ein, melden=tuple(sorted({*stand.melden, *stand.erledigt})))
     if stand.ein and automatik_vorher:
         return stand
-    return Stand(ein=True, bis=montag - WOCHE)
+    return Stand(ein=True, bis=montag, melden=stand.melden)
 
 
 def fortschreiben(stand: Stand, montag: date, wochen_voraus: int, gelaufen, erledigt) -> Stand:
@@ -72,7 +78,8 @@ def fortschreiben(stand: Stand, montag: date, wochen_voraus: int, gelaufen, erle
     offen = {z for z in offen if z <= montag + automatik.WOCHEN_MAX * WOCHE}
     fertig = {z for z in offen if erledigt(z)}
     vorbei = {z for z in offen - fertig if z < montag}
-    return replace(stand, bis=letzte, offen=tuple(sorted(offen - fertig - vorbei)), vorbei=tuple(sorted({*stand.vorbei, *vorbei})),
+    bis = montag if stand.bis == montag else letzte  # montag: erst in dieser Woche eingeschaltet, sie zählt auch später nicht
+    return replace(stand, bis=bis, offen=tuple(sorted(offen - fertig - vorbei)), vorbei=tuple(sorted({*stand.vorbei, *vorbei})),
                    erledigt=tuple(sorted({*(z for z in stand.erledigt if erledigt(z)), *fertig})))
 
 
@@ -90,9 +97,9 @@ def bericht(stand: Stand, ergebnisse: dict[date, dict]) -> tuple[str, str]:
     saetze, bestellt_summe, fehlt_summe, unklar_summe, gescheitert = [], 0, 0, 0, 0
     for ziel in stand.erledigt:
         e = ergebnisse.get(ziel, {})
-        if e.get("fehler"):  # nach dem letzten Versuch aufgegeben: hat keine einzelnen Tage, darf aber nicht wie erledigt klingen
+        if e.get("fehler"):  # nach dem letzten Versuch aufgegeben: hat keine einzelnen Tage, der Bestellstand ist unbekannt
             gescheitert += 1
-            saetze.append(f"Woche ab {_tag(ziel)}: nicht bestellt, alle Versuche sind gescheitert (Grund unter „Automatik“). Bitte selbst bestellen.")
+            saetze.append(f"Woche ab {_tag(ziel)}: Stand unbekannt, alle Versuche sind gescheitert (Grund unter „Automatik“). Bitte bei MensaMax prüfen und Fehlendes selbst bestellen.")
             continue
         bestellt, fehlt, unklar = (len(e.get(liste, [])) for liste in ("gebucht", "nicht_gebucht", "unklar"))
         bestellt_summe, fehlt_summe, unklar_summe = bestellt_summe + bestellt, fehlt_summe + fehlt, unklar_summe + unklar
@@ -114,7 +121,7 @@ def bericht(stand: Stand, ergebnisse: dict[date, dict]) -> tuple[str, str]:
                 + (f", {unklar_summe} Stand unbekannt, bitte prüfen" if unklar_summe else "") + "."
                 if gescheitert < len(stand.erledigt) else f"{titel}.")
         if gescheitert:
-            kurz += f" {_anzahl(gescheitert, 'Woche ist', 'Wochen sind')} gescheitert, bitte selbst bestellen."
+            kurz += f" Bei {_anzahl(gescheitert, 'Woche', 'Wochen')} ist der Stand unbekannt, bitte bei MensaMax prüfen."
         if stand.vorbei:
             kurz += f" {_anzahl(len(stand.vorbei), 'Woche war', 'Wochen waren')} schon vorbei."
         return f"{titel}. " + " ".join(saetze) + " Die einzelnen Tage stehen unter „Automatik“.", kurz

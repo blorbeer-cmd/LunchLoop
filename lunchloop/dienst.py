@@ -683,15 +683,24 @@ class Dienst(steuerung.Bestellsteuerung):
             return neu
 
     def _nachholen_melden(self) -> bool:
-        """Ist alles Verpasste abgearbeitet, steht der Bericht einmal unter „Meldungen“ und in der Windows-Benachrichtigung."""
+        """Ist alles Verpasste abgearbeitet, steht der Bericht einmal unter „Meldungen“ und in der Windows-Benachrichtigung. Auch nach dem
+        Ausschalten, wenn ein Lauf schon begonnen hatte; hat er nichts gesendet und ist wiederholbar, gibt es nichts zu melden."""
+        with self._auto_sperre:
+            if self._auto["laeuft"]:
+                return False
         with self.schreib_sperre, self.speicher.eine_transaktion():
             stand = self._verpasste_merken()
-            if stand.offen or not (stand.erledigt or stand.vorbei):
+            if stand.offen:
                 return False
-            ergebnisse = {date.fromisoformat(e["woche"]): e for e in self.automatik_ergebnisse({z.isoformat() for z in stand.erledigt})}
-            text, kurz = nachholen_modul.bericht(stand, ergebnisse)
+            fertig = tuple(sorted({*stand.erledigt, *(z for z in stand.melden if self.automatik_ziel(z) is None)}))
+            if not (fertig or stand.vorbei):
+                if stand.melden:
+                    self._nachholen_speichern(replace(stand, melden=()))
+                return False
+            ergebnisse = {date.fromisoformat(e["woche"]): e for e in self.automatik_ergebnisse({z.isoformat() for z in fertig})}
+            text, kurz = nachholen_modul.bericht(replace(stand, erledigt=fertig), ergebnisse)
             self.speicher.hinweis_speichern("automatik_nachgeholt", regeln.lokal(self.jetzt()).date(), text, self.jetzt())
-            self._nachholen_speichern(replace(stand, erledigt=(), vorbei=()))
+            self._nachholen_speichern(replace(stand, erledigt=(), vorbei=(), melden=()))
         with self._auto_sperre:
             self._auto["nachgeholt"] = kurz
         return True
@@ -726,7 +735,7 @@ class Dienst(steuerung.Bestellsteuerung):
         einst = self.automatik
         jetzt = self.jetzt()
         if not einst.ein or einst.preis_max_cent is None:
-            return None
+            return "nachgeholt" if self._nachholen_melden() else None
         verpasst = self._verpasste_merken().offen
         faellig = automatik_modul.faellig(jetzt) and not self.automatik_woche_gelaufen(jetzt)
         if (faellig or verpasst) and automatik_modul.pause_grund(self.speicher):
@@ -735,11 +744,11 @@ class Dienst(steuerung.Bestellsteuerung):
         ergebnis = None
         for ziel in sorted({*verpasst, *([normal] if normal else [])}):
             kennung = self.automatik_ziel(ziel)
-            if kennung is None:
-                continue
+            if kennung is None or (ziel != normal and not (self.automatik.ein and self._ziel_gilt(ziel, None, nachgeholt=True))):
+                continue  # erledigt oder inzwischen ausgeschaltet
             lauf = self._automatik_einmal(ziel, kennung, self.jetzt(), nachgeholt=ziel != normal)
             if lauf not in ("fertig", "aufgegeben"):  # später, aus oder gerade nicht möglich: Der Rest wartet mit
-                return lauf
+                return "nachgeholt" if lauf == "aus" and self._nachholen_melden() else lauf
             if ziel == normal:
                 ergebnis = lauf
         nachgeholt = self._nachholen_melden()

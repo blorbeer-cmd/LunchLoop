@@ -69,7 +69,7 @@ Daraus folgen diese Grenzen:
   Über LunchLoop abbestellte Tage lässt sie aus, bis sie dort wieder bestellt sind (Entscheidung des Nutzers vom 30.12.2026).
   Mit dem eigenen Schalter „Verpasste Wochen nachholen“ (standardmäßig aus, Entscheidung des Nutzers vom 30.12.2026) bestellt
   LunchLoop nach einer Pause des PCs alle Zielwochen nach, für die noch kein Lauf stattfand, und meldet, was nicht mehr ging. Zeiten mit
-  ausgeschalteter Automatik oder ausgeschaltetem Nachholen zählen nicht. homebase braucht das nicht, es läuft durchgehend auf dem Server.
+  ausgeschalteter Automatik oder ausgeschaltetem Nachholen zählen nicht, auch nicht die angebrochene Woche des Einschaltens. homebase braucht das nicht, es läuft durchgehend auf dem Server.
 - **Meldungen:** Windows-Benachrichtigung nach jeder Automatik, bei Fehlern, bei geänderter
   Mensahaus-Seite und bei niedrigem Guthaben.
 - **Handy im WLAN:** Kopplung per QR-Code, dieselbe Oberfläche, als App-Symbol ablegbar.
