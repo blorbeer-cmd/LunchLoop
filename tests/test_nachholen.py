@@ -8,7 +8,7 @@ from http import HTTPStatus
 from unittest.mock import patch
 
 from lunchloop import nachholen
-from lunchloop.bestellkern import automatik as automatik_modul, buchungen as buchen_modul
+from lunchloop.bestellkern import abruf as abruf_modul, automatik as automatik_modul, buchungen as buchen_modul
 
 from .kern.hilfen import JETZT
 from .test_dienst import DienstBasis
@@ -183,6 +183,24 @@ class Lauf(DienstBasis):
         self.zeit(W0 + 2 * WOCHE, stunde=8)
         self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
         self.assertEqual(self.tage(), set().union(*(self.woche(W0 + n * WOCHE) for n in (4, 5, 6))))
+
+    def test_aufgegebene_woche_steht_im_bericht_und_in_der_benachrichtigung(self):
+        self.ein()
+        self.dienst.automatik_pruefen()
+        self.zeit(W0 + 2 * WOCHE, stunde=3)  # vor der Fälligkeit: nur die verpasste Woche
+        with patch.object(abruf_modul, "playwright_pruefen", side_effect=abruf_modul.AbrufFehler("Kein Browser.")):
+            for _ in range(automatik_modul.VERSUCHE - 1):
+                self.assertEqual(self.dienst.automatik_pruefen(), "spaeter")
+                self.dienst.jetzt_fest += timedelta(minutes=31)
+            self.assertEqual(self.dienst.automatik_pruefen(), "nachgeholt")
+        self.assertEqual(self.dienst.nachgeholt_text(), "Verpasste Wochen nicht nachgeholt. 1 Woche ist gescheitert, bitte selbst bestellen.")
+        text = self.dienst.speicher.hinweise()[0]["text"]
+        self.assertTrue(text.startswith("Verpasste Wochen nicht nachgeholt. Woche ab 11.1.: nicht bestellt"), text)
+
+    def test_bericht_trennt_gelungene_und_aufgegebene_wochen(self):
+        text, kurz = nachholen.bericht(nachholen.Stand(True, W0, erledigt=(W0, W0 + WOCHE)), {W0: {"gebucht": [1, 2]}, W0 + WOCHE: {"fehler": "x"}})
+        self.assertEqual(kurz, "Verpasste Wochen nachgeholt: 2 Essen bestellt. 1 Woche ist gescheitert, bitte selbst bestellen.")
+        self.assertIn("Woche ab 14.12.: nicht bestellt", text)
 
     def test_geaenderte_seite_pausiert_auch_das_nachholen(self):
         self.ein()

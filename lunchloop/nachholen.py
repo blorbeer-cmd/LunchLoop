@@ -86,9 +86,13 @@ def _tag(tag: date) -> str:
 def bericht(stand: Stand, ergebnisse: dict[date, dict]) -> tuple[str, str]:
     """(Text für „Meldungen“, kurzer Satz für die Windows-Benachrichtigung). Beide ohne Namen; die Tage mit Grund stehen unter „Automatik“.
     ergebnisse: je Zielwoche das Ergebnis aus Dienst.automatik_ergebnisse."""
-    saetze, bestellt_summe, fehlt_summe = [], 0, 0
+    saetze, bestellt_summe, fehlt_summe, gescheitert = [], 0, 0, 0
     for ziel in stand.erledigt:
         e = ergebnisse.get(ziel, {})
+        if e.get("fehler"):  # nach dem letzten Versuch aufgegeben: hat keine einzelnen Tage, darf aber nicht wie erledigt klingen
+            gescheitert += 1
+            saetze.append(f"Woche ab {_tag(ziel)}: nicht bestellt, alle Versuche sind gescheitert (Grund unter „Automatik“). Bitte selbst bestellen.")
+            continue
         bestellt, fehlt = len(e.get("gebucht", [])), len(e.get("nicht_gebucht", [])) + len(e.get("unklar", []))
         bestellt_summe, fehlt_summe = bestellt_summe + bestellt, fehlt_summe + fehlt
         teile = [f"{bestellt} Essen bestellt" if bestellt else "nichts bestellt"]
@@ -101,9 +105,13 @@ def bericht(stand: Stand, ergebnisse: dict[date, dict]) -> tuple[str, str]:
         saetze.append(("Schon vorbei war die Woche ab " if len(stand.vorbei) == 1 else "Schon vorbei waren die Wochen ab ")
                       + ", ".join(_tag(z) for z in stand.vorbei) + " – nicht mehr bestellbar.")
     if stand.erledigt:
-        kurz = f"Verpasste Wochen nachgeholt: {bestellt_summe} Essen bestellt" + (f", {fehlt_summe} nicht" if fehlt_summe else "") + "."
+        titel = "Verpasste Wochen nachgeholt" if gescheitert < len(stand.erledigt) else "Verpasste Wochen nicht nachgeholt"
+        kurz = (f"{titel}: {bestellt_summe} Essen bestellt" + (f", {fehlt_summe} nicht" if fehlt_summe else "") + "."
+                if gescheitert < len(stand.erledigt) else f"{titel}.")
+        if gescheitert:
+            kurz += f" {_anzahl(gescheitert, 'Woche ist', 'Wochen sind')} gescheitert, bitte selbst bestellen."
         if stand.vorbei:
             kurz += f" {_anzahl(len(stand.vorbei), 'Woche war', 'Wochen waren')} schon vorbei."
-        return "Verpasste Wochen nachgeholt. " + " ".join(saetze) + " Die einzelnen Tage stehen unter „Automatik“.", kurz
+        return f"{titel}. " + " ".join(saetze) + " Die einzelnen Tage stehen unter „Automatik“.", kurz
     return "Verpasste Wochen der Automatik: " + " ".join(saetze), \
         f"{_anzahl(len(stand.vorbei), 'verpasste Woche war', 'verpasste Wochen waren')} schon vorbei und nicht mehr bestellbar."
