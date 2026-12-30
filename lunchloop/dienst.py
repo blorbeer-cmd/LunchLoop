@@ -682,15 +682,16 @@ class Dienst(steuerung.Bestellsteuerung):
                 self._nachholen_speichern(neu)
             return neu
 
-    def _nachholen_melden(self) -> bool:
+    def _nachholen_melden(self, trotz_offener: bool = False) -> bool:
         """Ist alles Verpasste abgearbeitet, steht der Bericht einmal unter „Meldungen“ und in der Windows-Benachrichtigung. Auch nach dem
-        Ausschalten, wenn ein Lauf schon begonnen hatte; hat er nichts gesendet und ist wiederholbar, gibt es nichts zu melden."""
+        Ausschalten, wenn ein Lauf schon begonnen hatte; hat er nichts gesendet und ist wiederholbar, gibt es nichts zu melden.
+        trotz_offener: Weitere Wochen sind auf unbestimmte Zeit angehalten; gemeldet wird, was schon feststeht, der Rest bleibt offen."""
         with self._auto_sperre:
             if self._auto["laeuft"]:
                 return False
         with self.schreib_sperre, self.speicher.eine_transaktion():
             stand = self._verpasste_merken()
-            if stand.offen:
+            if stand.offen and not trotz_offener:
                 return False
             fertig = tuple(sorted({*stand.erledigt, *(z for z in stand.melden if self.automatik_ziel(z) is None)}))
             if not (fertig or stand.vorbei):
@@ -740,7 +741,8 @@ class Dienst(steuerung.Bestellsteuerung):
         verpasst = self._verpasste_merken().offen
         faellig = automatik_modul.faellig(jetzt) and not self.automatik_woche_gelaufen(jetzt)
         if (faellig or verpasst) and automatik_modul.pause_grund(self.speicher):
-            return self._wochenergebnis_abholen() or "pause"  # was schon feststeht, wartet nicht auf die Seite
+            nachgeholt = self._nachholen_melden(trotz_offener=True)  # was schon feststeht, wartet nicht auf die Seite
+            return self._wochenergebnis_abholen() or ("nachgeholt" if nachgeholt else "pause")
         normal = automatik_modul.zielwoche(jetzt, einst.wochen_voraus) if faellig else None
         for ziel in sorted({*verpasst, *([normal] if normal else [])}):
             kennung = self.automatik_ziel(ziel)
@@ -1119,7 +1121,7 @@ class Dienst(steuerung.Bestellsteuerung):
                 self._letzte_meldung = ergebnis
                 return
             self._letzte_meldung = None if ergebnis in ("fertig", "aufgegeben", "nachgeholt") else ergebnis
-            if ergebnis in ("fertig", "aufgegeben"):
+            if ergebnis in ("fertig", "aufgegeben", "nachgeholt"):
                 self.seitenfehler_neu()  # eine geänderte Seite nennt schon diese Meldung (benachrichtigung.text, pause)
             try:
                 self.melden(ergebnis)

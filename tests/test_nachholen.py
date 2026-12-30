@@ -280,6 +280,29 @@ class Lauf(DienstBasis):
         self.assertEqual(len(self.anbieter.gesendet), zahl)  # die Seitensperre bleibt
         self.assertEqual(self.dienst.automatik_als_json()["nachzuholen"], [(W0 + 5 * WOCHE).isoformat()])
 
+    def test_feststehendes_wird_bei_geaenderter_seite_einmal_gemeldet_der_rest_bleibt_offen(self):
+        self.ein(wochen_voraus=1)
+        self.dienst.automatik_pruefen()
+        self.zeit(W0 + 3 * WOCHE)  # Zielwochen ab 21.12. (vorbei) und ab 28.12. (noch offen)
+        self.dienst.speicher.seitencheck_setzen("Seite geändert: Aktion Bestellen fehlt.", self.dienst.jetzt())
+        zahl, texte = len(self.anbieter.gesendet), []
+        for _ in range(2):  # auch nach einem Neustart nicht noch einmal
+            self.dienst = self.neuer_dienst()
+            self.dienst.melden = texte.append
+            for _ in range(2):
+                self.dienst._automatik_gemeldet(self.dienst.automatik_pruefen())
+        self.assertEqual(texte, ["nachgeholt"])
+        hinweise = [h["text"] for h in self.dienst.speicher.hinweise()]
+        self.assertEqual(hinweise, ["Verpasste Wochen der Automatik: Schon vorbei war die Woche ab 21.12. – nicht mehr bestellbar."])
+        self.assertEqual(len(self.anbieter.gesendet), zahl)
+        self.assertEqual(self.dienst.automatik_als_json()["nachzuholen"], [(W0 + 3 * WOCHE).isoformat()])
+        self.dienst.speicher.seitencheck_setzen(None, self.dienst.jetzt())
+        self.assertEqual(self.dienst.automatik_pruefen(), "fertig")  # Seite wieder in Ordnung: der Rest folgt und steht in einem zweiten Bericht
+        self.assertTrue(self.woche(W0 + 3 * WOCHE) <= self.tage())
+        neu = [h["text"] for h in self.dienst.speicher.hinweise() if h["text"] not in hinweise]
+        self.assertEqual(len(neu), 1)
+        self.assertNotIn("21.12.", neu[0])
+
     def test_bericht_trennt_gelungene_und_aufgegebene_wochen(self):
         text, kurz = nachholen.bericht(nachholen.Stand(True, W0, erledigt=(W0, W0 + WOCHE)), {W0: {"gebucht": [1, 2]}, W0 + WOCHE: {"fehler": "x"}})
         self.assertEqual(kurz, "Verpasste Wochen nachgeholt: 2 Essen bestellt. Bei 1 Woche ist der Stand unbekannt, bitte bei MensaMax prüfen.")

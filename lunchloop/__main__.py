@@ -90,7 +90,7 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
             gelaufen = dienst.automatik_pruefen()
         except Exception:  # noqa: BLE001
             gelaufen = "fehler"
-        if not (ergebnis == "aufgegeben" or (ergebnis == "fertig" and gelaufen == "pause")):  # der Ausgang der Woche geht im selben Lauf nie verloren
+        if not (ergebnis == "aufgegeben" or (ergebnis in ("fertig", "nachgeholt") and gelaufen == "pause")):  # ein Ausgang geht im selben Lauf nie verloren
             ergebnis = gelaufen or ergebnis
         geplant = dienst.automatik_naechster_versuch()  # ein später geplanter Versuch (z. B. nach einem Abruffehler) hält den Lauf offen
         wartet = (gelaufen in ("spaeter", "fehler") or bool(dienst.speicher.buchungen(nur_offen=True))
@@ -101,7 +101,7 @@ def hintergrund_lauf(dienst: Dienst, maximal: float = HINTERGRUND_MAX, takt: flo
         if beenden is not None and beenden.is_set():
             break
     seite_neu = dienst.seitenfehler_neu()
-    if seite_neu and ergebnis not in ("aufgegeben", "fertig"):  # nur ein neuer Seitenfehler; ein schon gemeldeter erscheint bei späteren Starts nicht erneut
+    if seite_neu and ergebnis not in ("aufgegeben", "fertig", "nachgeholt"):  # nur ein neuer Seitenfehler; ein schon gemeldeter erscheint bei späteren Starts nicht erneut
         return benachrichtigung.TEXTE["pause"]
     if ergebnis == "pause":
         return None
