@@ -1,6 +1,7 @@
 """Release anlegen (scripts/release_anlegen.sh) an einem Übungs-Repo mit nachgebautem „gh“, ohne Netz."""
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -102,6 +103,18 @@ class ReleaseAnlegen(unittest.TestCase):
         (self.basis / "liste-kaputt").touch()
         self.assertNotEqual(self.skript().returncode, 0)
         self.assertEqual((self.tag(), self.erstellt()), (None, None))
+
+    @unittest.skipUnless(shutil.which("gh"), "gh ist nicht installiert (in der CI vorhanden)")
+    def test_das_echte_gh_kennt_alle_optionen(self):
+        """Das nachgebaute gh nimmt jede Option an; ein Schreibfehler fiele sonst erst beim Veröffentlichen auf."""
+        aufrufe = re.findall(r"\bgh (release \w+|api)\b([^\n|)]*)", "\n".join(z for z in SKRIPT.read_text(encoding="utf-8").splitlines() if not z.lstrip().startswith("#")))
+        self.assertEqual([befehl for befehl, _ in aufrufe], ["release list", "api", "release create"])
+        for befehl, rest in aufrufe:
+            hilfe = subprocess.run(["gh", *befehl.split(), "--help"], capture_output=True, text=True, check=True).stdout
+            bekannt = set(re.findall(r"--[a-z][a-z-]*", hilfe))
+            optionen = set(re.findall(r"--[a-z][a-z-]*", rest))
+            self.assertTrue(optionen, befehl)
+            self.assertEqual(optionen - bekannt, set(), befehl)
 
 
 if __name__ == "__main__":

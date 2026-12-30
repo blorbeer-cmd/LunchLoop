@@ -18,7 +18,7 @@ tag_commit() { git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail 
 
 # Neuestes Release ist nur, was keine höhere Version über sich hat: Die Update-Prüfung der App fragt allein nach diesem Release. Vor dem
 # Tag abfragen, damit ein Fehler hier nichts hinterlässt.
-veroeffentlicht="$(gh release list --limit 1000 --exclude-drafts --exclude-prereleases --json tagName --jq '.[].tagName')"
+veroeffentlicht="$(gh release list --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')"
 hoechste="$(printf '%s\n' "$veroeffentlicht" "$tag" | tr -d '\r' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
 neuestes=false
 if [[ "$hoechste" == "$tag" ]]; then neuestes=true; fi
