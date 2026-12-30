@@ -15,6 +15,7 @@ from .bestellkern import automatik
 
 WOCHE = timedelta(weeks=1)
 RUECKBLICK = 52  # Wochen; ältere Zielwochen sind höchstens zwölf Wochen später und damit sicher vorbei
+AUTOMATIK_AUS = "Automatisch bestellen wurde inzwischen ausgeschaltet – nichts gesendet."
 AUSGESCHALTET = "„Verpasste Wochen nachholen“ wurde inzwischen ausgeschaltet – nichts gesendet."
 
 
@@ -86,18 +87,20 @@ def _tag(tag: date) -> str:
 def bericht(stand: Stand, ergebnisse: dict[date, dict]) -> tuple[str, str]:
     """(Text für „Meldungen“, kurzer Satz für die Windows-Benachrichtigung). Beide ohne Namen; die Tage mit Grund stehen unter „Automatik“.
     ergebnisse: je Zielwoche das Ergebnis aus Dienst.automatik_ergebnisse."""
-    saetze, bestellt_summe, fehlt_summe, gescheitert = [], 0, 0, 0
+    saetze, bestellt_summe, fehlt_summe, unklar_summe, gescheitert = [], 0, 0, 0, 0
     for ziel in stand.erledigt:
         e = ergebnisse.get(ziel, {})
         if e.get("fehler"):  # nach dem letzten Versuch aufgegeben: hat keine einzelnen Tage, darf aber nicht wie erledigt klingen
             gescheitert += 1
             saetze.append(f"Woche ab {_tag(ziel)}: nicht bestellt, alle Versuche sind gescheitert (Grund unter „Automatik“). Bitte selbst bestellen.")
             continue
-        bestellt, fehlt = len(e.get("gebucht", [])), len(e.get("nicht_gebucht", [])) + len(e.get("unklar", []))
-        bestellt_summe, fehlt_summe = bestellt_summe + bestellt, fehlt_summe + fehlt
-        teile = [f"{bestellt} Essen bestellt" if bestellt else "nichts bestellt"]
+        bestellt, fehlt, unklar = (len(e.get(liste, [])) for liste in ("gebucht", "nicht_gebucht", "unklar"))
+        bestellt_summe, fehlt_summe, unklar_summe = bestellt_summe + bestellt, fehlt_summe + fehlt, unklar_summe + unklar
+        teile = [f"{bestellt} Essen bestellt"]  # nie „nichts bestellt“: Bei unbekanntem Stand kann ein Tag schon bestellt sein
         if fehlt:
-            teile.append(f"{fehlt} nicht bestellt oder unklar")
+            teile.append(f"{fehlt} nicht bestellt")
+        if unklar:
+            teile.append(f"{unklar} Stand unbekannt")
         if e.get("vorbei_vor"):
             teile.append(f"Tage vor dem {_tag(date.fromisoformat(e['vorbei_vor']))} waren schon vorbei")
         saetze.append(f"Woche ab {_tag(ziel)}: {', '.join(teile)}.")
@@ -105,8 +108,10 @@ def bericht(stand: Stand, ergebnisse: dict[date, dict]) -> tuple[str, str]:
         saetze.append(("Schon vorbei war die Woche ab " if len(stand.vorbei) == 1 else "Schon vorbei waren die Wochen ab ")
                       + ", ".join(_tag(z) for z in stand.vorbei) + " – nicht mehr bestellbar.")
     if stand.erledigt:
-        titel = "Verpasste Wochen nachgeholt" if gescheitert < len(stand.erledigt) else "Verpasste Wochen nicht nachgeholt"
-        kurz = (f"{titel}: {bestellt_summe} Essen bestellt" + (f", {fehlt_summe} nicht" if fehlt_summe else "") + "."
+        titel = ("Verpasste Wochen nicht nachgeholt" if gescheitert == len(stand.erledigt) else
+                 "Verpasste Wochen nachgeholt" if bestellt_summe or not unklar_summe else "Verpasste Wochen bearbeitet")
+        kurz = (f"{titel}: {bestellt_summe} Essen bestellt" + (f", {fehlt_summe} nicht bestellt" if fehlt_summe else "")
+                + (f", {unklar_summe} Stand unbekannt, bitte prüfen" if unklar_summe else "") + "."
                 if gescheitert < len(stand.erledigt) else f"{titel}.")
         if gescheitert:
             kurz += f" {_anzahl(gescheitert, 'Woche ist', 'Wochen sind')} gescheitert, bitte selbst bestellen."

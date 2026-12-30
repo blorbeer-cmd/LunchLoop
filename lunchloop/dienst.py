@@ -906,7 +906,7 @@ class Dienst(steuerung.Bestellsteuerung):
                         return grund
                     jetzt_einst = self.automatik
                     if not jetzt_einst.ein:
-                        return "Automatisch bestellen wurde inzwischen ausgeschaltet – nichts gesendet."
+                        return nachholen_modul.AUTOMATIK_AUS
                     if not self._ziel_gilt(ziel, jetzt_einst, nachgeholt):
                         return nachholen_modul.AUSGESCHALTET if nachgeholt else automatik_modul.VORLAUF_GEAENDERT
                     preis = preise.get((kind, tag.isoformat()))
@@ -963,7 +963,7 @@ class Dienst(steuerung.Bestellsteuerung):
 
     def _automatik_nachbereiten(self, kennung: str, letzter: bool, konfig_geaendert: bool = False) -> str:
         """Trennt im Ergebnis, was MensaMax zuletzt belastbar zeigte, davon, ob die Automatik gesendet hat. Rückgabe: "wiederholen",
-        "vorlauf" (Vorlauf geändert, nichts gesendet) oder "fertig"."""
+        "vorlauf" (Vorlauf geändert oder Nachholen ausgeschaltet, nichts gesendet) oder "fertig"."""
         with self.speicher.eine_transaktion():
             zeilen = self.speicher.buchungen(kennung)
             daten = self.speicher.daten()
@@ -986,7 +986,9 @@ class Dienst(steuerung.Bestellsteuerung):
             gesendet = sum(1 for b in zeilen if b["gesendet"])
             bestaetigt = sum(1 for b in zeilen if b["zustand"] == "bestaetigt")
             wiederholen = bool(zeilen) and gesendet == 0 and (neu_unbekannt or konfig_geaendert) and not letzter
-            vorlauf = bool(zeilen) and gesendet == 0 and any(b["grund"] == automatik_modul.VORLAUF_GEAENDERT for b in zeilen)
+            # Vor dem ersten Klick umgestellt: Die Zielwoche bleibt offen. Wurde beim Nachholen ausgeschaltet, kann sie später regulär fällig werden.
+            umgestellt = {automatik_modul.VORLAUF_GEAENDERT, *((nachholen_modul.AUSGESCHALTET, nachholen_modul.AUTOMATIK_AUS) if ergebnis.get("nachgeholt") else ())}
+            vorlauf = bool(zeilen) and gesendet == 0 and any(b["grund"] in umgestellt for b in zeilen)
             ergebnis.update(stand_unbekannt=unbekannt, uebersprungen=ueber, wiederholen=wiederholen or vorlauf, lauf_fertig=True)
             self.speicher.bestellanfrage_ersetzen(kennung, ergebnis, self.jetzt())
             self.speicher.protokollieren("automatik", kennung, bool(zeilen) and bestaetigt == len(zeilen),

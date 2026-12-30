@@ -333,7 +333,7 @@ class Hintergrund(unittest.TestCase):
         for ergebnis, dazu in (("nachgeholt", "„Meldungen“"), ("fertig", "abgearbeitet"), ("aufgegeben", "konnte nichts bestellen")):
             with self.subTest(ergebnis=ergebnis):
                 dienst = FalscherDienst([ergebnis])
-                dienst.nachgeholt = "Verpasste Wochen nachgeholt: 28 Essen bestellt, 12 nicht. 2 Wochen waren schon vorbei."
+                dienst.nachgeholt = "Verpasste Wochen nachgeholt: 28 Essen bestellt, 12 nicht bestellt. 2 Wochen waren schon vorbei."
                 text = self.lauf(dienst)
                 self.assertTrue(text.startswith(dienst.nachgeholt))
                 self.assertIn(dazu, text)

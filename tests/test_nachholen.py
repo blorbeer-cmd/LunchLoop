@@ -90,11 +90,11 @@ class Lauf(DienstBasis):
         teuer = {(k, W0 + 5 * WOCHE) for k in ("anna", "ben")}
         self.assertEqual(self.tage(), set().union(*(self.woche(W0 + n * WOCHE) for n in (4, 5, 6, 7))) - teuer)
         self.assertTrue(all(aktion == "bestellen" for _, _, aktion in self.anbieter.gesendet))
-        self.assertEqual(self.dienst.nachgeholt_text(), "Verpasste Wochen nachgeholt: 18 Essen bestellt, 2 nicht.")
+        self.assertEqual(self.dienst.nachgeholt_text(), "Verpasste Wochen nachgeholt: 18 Essen bestellt, 2 nicht bestellt.")
         self.assertIsNone(self.dienst.nachgeholt_text())
         hinweise = [h["text"] for h in self.dienst.speicher.hinweise()]
         self.assertEqual(len(hinweise), 1)
-        self.assertIn("Woche ab 11.1.: 8 Essen bestellt, 2 nicht bestellt oder unklar.", hinweise[0])
+        self.assertIn("Woche ab 11.1.: 8 Essen bestellt, 2 nicht bestellt.", hinweise[0])
         self.assertIn("Woche ab 18.1.: 10 Essen bestellt.", hinweise[0])
         self.assertNotIn("Anna", hinweise[0])
         zahl = len(self.anbieter.gesendet)
@@ -223,6 +223,44 @@ class Lauf(DienstBasis):
         self.anbieter.beim_klick = None
         self.dienst.automatik_pruefen()
         self.assertEqual(len(self.anbieter.gesendet), vorher + 1)
+
+    def test_ausschalten_vor_dem_ersten_klick_laesst_die_woche_fuer_die_regulaere_automatik_offen(self):
+        echt = buchen_modul.planen
+        for nr, aus in enumerate(({"nachholen": False}, {"ein": False})):
+            with self.subTest(aus=aus):
+                start = W0 + 10 * nr * WOCHE
+                self.zeit(start)
+                self.ein(wochen_voraus=4)
+                self.dienst.automatik_pruefen()
+                self.zeit(start + 2 * WOCHE, stunde=5)
+                vorher = len(self.anbieter.gesendet)
+
+                def ausschalten(*args):
+                    geplant = echt(*args)
+                    self.dienst.automatik_speichern(aus)
+                    return geplant
+
+                with patch.object(buchen_modul, "planen", ausschalten):
+                    self.dienst.automatik_pruefen()
+                self.assertEqual(len(self.anbieter.gesendet), vorher)
+                self.ein(wochen_voraus=3, nachholen=False)  # jetzt ist dieselbe Zielwoche regulär an der Reihe
+                self.zeit(start + 2 * WOCHE)
+                self.assertEqual(self.dienst.automatik_pruefen(), "fertig")
+                self.assertEqual({(k, t) for k, t, _ in self.anbieter.gesendet[vorher:]}, self.woche(start + 5 * WOCHE))
+
+    def test_unlesbare_woche_heisst_stand_unbekannt_nie_nicht_bestellt(self):
+        self.ein()
+        self.dienst.automatik_pruefen()
+        self.zeit(W0 + 2 * WOCHE, stunde=3)
+        self.anbieter.lesen_fehler = "nicht erreichbar"
+        for _ in range(automatik_modul.VERSUCHE):
+            ergebnis = self.dienst.automatik_pruefen()
+            self.dienst.jetzt_fest += timedelta(minutes=31)
+        self.assertEqual(ergebnis, "nachgeholt")
+        self.assertEqual(self.dienst.nachgeholt_text(), "Verpasste Wochen bearbeitet: 0 Essen bestellt, 10 Stand unbekannt, bitte prüfen.")
+        text = self.dienst.speicher.hinweise()[0]["text"]
+        self.assertIn("Woche ab 11.1.: 0 Essen bestellt, 10 Stand unbekannt.", text)
+        self.assertNotIn("nicht bestellt", text)
 
     def test_andere_einstellung_waehrend_des_nachholens_stoppt_es_nicht(self):
         self.ein()
