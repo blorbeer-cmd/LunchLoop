@@ -20,6 +20,7 @@ $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershe
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
 """
 
+LAENGE = 250  # Zeichen; mehr bekommt Windows nicht (zeigen)
 
 TEXTE = {
     "fertig": "Die Automatik hat die Wochenbestellung abgearbeitet. Das Ergebnis steht in LunchLoop unter „Automatik“.",
@@ -27,6 +28,13 @@ TEXTE = {
     "pause": "Mensahaus hat seine Seite geändert oder die Automatik ist pausiert. Bestellen ist angehalten – bitte LunchLoop öffnen.",
     "spaeter": "Nicht alles konnte bestellt oder bestätigt werden. LunchLoop versucht es später noch einmal; bitte bei Gelegenheit nachsehen.",
 }
+# Kürzer, wenn der Text sonst zusammen mit den nachgeholten Wochen nicht passt: Ausgang und nächster Schritt bleiben vollständig.
+KURZ = {
+    "fertig": "Wochenbestellung abgearbeitet.",
+    "aufgegeben": "Wochenbestellung gescheitert. Bitte in LunchLoop selbst bestellen.",
+    "spaeter": "Nicht alles ist bestellt oder bestätigt. LunchLoop versucht es später noch einmal.",
+}
+BERICHT = "Verpasste Wochen: Bitte das Ergebnis in LunchLoop unter „Meldungen“ ansehen."
 
 
 def text(ergebnis: str, offen: int = 0, nachgeholt: str | None = None) -> str:
@@ -35,14 +43,22 @@ def text(ergebnis: str, offen: int = 0, nachgeholt: str | None = None) -> str:
     Text der Benachrichtigung. Bei „fertig“ nennt er die Zahl der Bestellungen, die MensaMax abgelehnt oder nicht bestätigt hat
     (nie Namen oder Kontodaten)."""
     if ergebnis == "nachgeholt":
-        return f"{nachgeholt or 'Verpasste Wochen nachgeholt.'} Einzelheiten stehen in LunchLoop unter „Meldungen“."
+        satz = nachgeholt or "Verpasste Wochen nachgeholt."
+        return _passend(f"{satz} Einzelheiten stehen in LunchLoop unter „Meldungen“.", f"{satz} Mehr unter „Meldungen“.", BERICHT)
     if nachgeholt:
-        return f"{nachgeholt} {text(ergebnis, offen)}"
+        kurz = (f"{offen} der neuen Bestellungen nicht bestätigt, bitte unter „Automatik“ nachsehen." if ergebnis == "fertig" and offen > 0
+                else KURZ.get(ergebnis, TEXTE[ergebnis]))
+        return _passend(f"{nachgeholt} {text(ergebnis, offen)}", f"{nachgeholt} {kurz}", f"{kurz} {BERICHT}")
     if ergebnis == "fertig" and offen > 0:
         wort = "Bestellung" if offen == 1 else "Bestellungen"
         return (f"Die Automatik ist fertig, aber {offen} {wort} hat MensaMax nicht bestätigt. Bitte in LunchLoop unter „Automatik“ "
                 "nachsehen.")
     return TEXTE[ergebnis]
+
+
+def _passend(*texte: str) -> str:
+    """Der erste Text, der ganz in die Benachrichtigung passt, nie ein mitten im Satz abgeschnittener."""
+    return next((t for t in texte if len(t) <= LAENGE), texte[-1])
 
 
 def befehl() -> list[str]:
@@ -60,7 +76,7 @@ def zeigen(titel: str, text: str) -> bool:
     if not windows():
         return False
     try:
-        umgebung = {**os.environ, "LUNCHLOOP_TITEL": titel[:100], "LUNCHLOOP_TEXT": text[:250]}
+        umgebung = {**os.environ, "LUNCHLOOP_TITEL": titel[:100], "LUNCHLOOP_TEXT": text[:LAENGE]}
         return subprocess.run(befehl(), env=umgebung, timeout=20, capture_output=True, check=False).returncode == 0  # noqa: S603
     except (OSError, subprocess.SubprocessError):
         return False

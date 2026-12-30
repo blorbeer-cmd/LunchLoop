@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from lunchloop import nachholen
 from lunchloop.bestellkern import abruf as abruf_modul, automatik as automatik_modul, buchungen as buchen_modul
+from lunchloop.dienst import Dienst
 
 from .kern.hilfen import JETZT
 from .test_dienst import DienstBasis
@@ -58,6 +59,12 @@ class Lauf(DienstBasis):
     def setUp(self):
         super().setUp()
         self.zeit(W0)
+
+    def neuer_dienst(self):
+        """Derselbe Datenordner nach einem Neustart von LunchLoop."""
+        neu = Dienst(self.dienst.ordner, geheim=self.dienst._geheim, jetzt_fn=lambda: JETZT, buchen_fn=self.anbieter)
+        neu.jetzt_fest = self.dienst.jetzt_fest
+        return neu
 
     def zeit(self, tag, stunde=7):
         self.dienst.jetzt_fest = JETZT.replace(year=tag.year, month=tag.month, day=tag.day, hour=stunde, minute=0)
@@ -232,6 +239,27 @@ class Lauf(DienstBasis):
         text = self.dienst.speicher.hinweise()[0]["text"]
         self.assertTrue(text.startswith("Verpasste Wochen nicht nachgeholt. Woche ab 11.1.: Stand unbekannt"), text)
         self.assertNotIn("nicht bestellt", text)  # der Stand wurde nie gelesen: Die Essen können schon bestellt sein
+
+    def test_fehler_der_regulaeren_woche_wird_nach_gestoertem_nachholen_noch_gemeldet(self):
+        for nr, neustart in enumerate((False, True)):
+            with self.subTest(neustart=neustart):
+                start = W0 + 20 * nr * WOCHE
+                self.zeit(start)
+                self.ein(wochen_voraus=4)
+                self.dienst.automatik_pruefen()
+                self.zeit(start + 2 * WOCHE)
+                self.ein(wochen_voraus=1)  # die reguläre Zielwoche liegt jetzt vor der nachzuholenden
+                verpasst, zahl = start + 5 * WOCHE, len(self.anbieter.gesendet)
+                with patch.object(abruf_modul, "playwright_pruefen", side_effect=abruf_modul.AbrufFehler("Kein Browser.")):
+                    for _ in range(automatik_modul.VERSUCHE):  # beim letzten gibt die reguläre Woche auf, die verpasste scheitert zum ersten Mal
+                        self.assertEqual(self.dienst.automatik_pruefen(), "spaeter")
+                        self.dienst.jetzt_fest += timedelta(minutes=31)
+                if neustart:
+                    self.dienst = self.neuer_dienst()
+                self.assertEqual(self.dienst.automatik_pruefen(), "aufgegeben")
+                self.assertEqual({(k, t) for k, t, _ in self.anbieter.gesendet[zahl:]}, self.woche(verpasst))
+                self.assertIn("10 Essen bestellt", self.dienst.nachgeholt_text())
+                self.assertIsNone(self.dienst.automatik_pruefen())  # genau einmal
 
     def test_bericht_trennt_gelungene_und_aufgegebene_wochen(self):
         text, kurz = nachholen.bericht(nachholen.Stand(True, W0, erledigt=(W0, W0 + WOCHE)), {W0: {"gebucht": [1, 2]}, W0 + WOCHE: {"fehler": "x"}})

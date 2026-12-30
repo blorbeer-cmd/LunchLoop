@@ -735,13 +735,13 @@ class Dienst(steuerung.Bestellsteuerung):
         einst = self.automatik
         jetzt = self.jetzt()
         if not einst.ein or einst.preis_max_cent is None:
-            return "nachgeholt" if self._nachholen_melden() else None
+            nachgeholt = self._nachholen_melden()
+            return self._wochenergebnis_abholen() or ("nachgeholt" if nachgeholt else None)
         verpasst = self._verpasste_merken().offen
         faellig = automatik_modul.faellig(jetzt) and not self.automatik_woche_gelaufen(jetzt)
         if (faellig or verpasst) and automatik_modul.pause_grund(self.speicher):
             return "pause"
         normal = automatik_modul.zielwoche(jetzt, einst.wochen_voraus) if faellig else None
-        ergebnis = None
         for ziel in sorted({*verpasst, *([normal] if normal else [])}):
             kennung = self.automatik_ziel(ziel)
             if kennung is None or (ziel != normal and not (self.automatik.ein and self._ziel_gilt(ziel, None, nachgeholt=True))):
@@ -750,11 +750,28 @@ class Dienst(steuerung.Bestellsteuerung):
             if lauf not in ("fertig", "aufgegeben"):  # später, aus oder gerade nicht möglich: Der Rest wartet mit
                 return "nachgeholt" if lauf == "aus" and self._nachholen_melden() else lauf
             if ziel == normal:
-                ergebnis = lauf
+                self._wochenergebnis_merken(lauf)
         nachgeholt = self._nachholen_melden()
+        ergebnis = self._wochenergebnis_abholen()
         if ergebnis is None and verpasst and not nachgeholt:
             return "spaeter"  # eine Einstellung änderte sich während des Laufs: Die Woche wird neu geplant
         return ergebnis or ("nachgeholt" if nachgeholt else None)
+
+    def _wochenergebnis_merken(self, ergebnis: str) -> None:
+        """Das Ergebnis der regulären Woche gilt als gemeldet, sobald automatik_pruefen es zurückgibt. Halten nachzuholende Wochen den Durchgang
+        vorher an, wartet es hier, auch über einen Neustart. Ein noch nicht gemeldeter endgültiger Fehler bleibt vor einem späteren Erfolg."""
+        alt = self.speicher.meta_json("automatik_wochenergebnis") or {}
+        self.speicher.meta_json_speichern("automatik_wochenergebnis", {
+            "ergebnis": "aufgegeben" if alt.get("ergebnis") == "aufgegeben" else ergebnis, "offen": self.automatik_offen() if ergebnis == "fertig" else 0})
+
+    def _wochenergebnis_abholen(self) -> str | None:
+        wert = self.speicher.meta_json("automatik_wochenergebnis") or {}
+        if wert.get("ergebnis") not in ("fertig", "aufgegeben"):
+            return None
+        self.speicher.meta_json_speichern("automatik_wochenergebnis", {})
+        with self._auto_sperre:
+            self._auto["offen"] = wert["offen"] if isinstance(wert.get("offen"), int) else 0
+        return wert["ergebnis"]
 
     def _automatik_einmal(self, ziel: date, kennung: str, jetzt: datetime, nachgeholt: bool) -> str | None:
         """Ein Lauf für eine Zielwoche. None, wenn gerade keiner beginnen darf (läuft schon, Wartefrist, LunchLoop wird beendet)."""

@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lunchloop import __main__ as start
-from lunchloop import aufgabe, benachrichtigung, fenster, geheim, update
+from lunchloop import aufgabe, benachrichtigung, fenster, geheim, nachholen, update
 from lunchloop.dienst import Dienst
 
 JETZT = datetime(2026, 12, 14, 7, 0)
@@ -338,6 +338,18 @@ class Hintergrund(unittest.TestCase):
                 self.assertTrue(text.startswith(dienst.nachgeholt))
                 self.assertIn(dazu, text)
                 self.assertLessEqual(len(text), 250)  # Windows bekommt höchstens 250 Zeichen (benachrichtigung.zeigen)
+
+    def test_lange_meldung_nennt_ausgang_und_naechsten_schritt_vollstaendig(self):
+        stand = nachholen.Stand(True, erledigt=(date(2027, 1, 4), date(2027, 1, 11)), vorbei=(date(2026, 12, 21), date(2026, 12, 28)))
+        _, ueblich = nachholen.bericht(stand, {date(2027, 1, 4): {"gebucht": range(30)}, date(2027, 1, 11): {"fehler": "x"}})
+        for satz in (ueblich, ueblich + " Noch ein Satz." * 10):
+            for ergebnis, offen, schritt in (("aufgegeben", 0, "Bitte in LunchLoop selbst bestellen."), ("fertig", 5, "nachsehen."), ("fertig", 0, "abgearbeitet"),
+                                             ("spaeter", 0, "später noch einmal"), ("nachgeholt", 0, "„Meldungen“")):
+                with self.subTest(laenge=len(satz), ergebnis=ergebnis, offen=offen):
+                    text = benachrichtigung.text(ergebnis, offen, satz)
+                    self.assertLessEqual(len(text), benachrichtigung.LAENGE)
+                    self.assertIn(schritt, text)
+                    self.assertIn(satz if satz == ueblich else benachrichtigung.BERICHT, text)
 
     def test_derselbe_seitenfehler_wird_bei_spaeteren_starts_nicht_erneut_gemeldet(self):
         dienst = FalscherDienst([None, "pause", None], seitencheck={"seit": "x", "text": "Seite geändert"})
