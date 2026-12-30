@@ -371,7 +371,7 @@ class Oberflaeche(unittest.TestCase):
         seite.get_by_role("link", name="Automatik").click()
         text = seite.locator("#auto-erklaerung")
         text.wait_for()
-        for teil in ("Jeden Montag ab 6:30 Uhr", "Muss die App laufen?", "Windows-Aufgabe", "nie ab", "Höchstpreis"):
+        for teil in ("Jeden Montag ab 6:30 Uhr", "Muss die App laufen?", "Windows-Aufgabe", "nie ab", "Höchstpreis", "in LunchLoop abbestellt hast"):
             expect(text).to_contain_text(teil)
         expect(text).to_contain_text("4 Wochen nach der laufenden")  # Standard: vier Wochen im Voraus
         seite.locator("#auto-wochen").fill("1")

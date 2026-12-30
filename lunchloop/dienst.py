@@ -891,7 +891,8 @@ class Dienst(steuerung.Bestellsteuerung):
                     vorschau = ansicht.bestell_vorschau(daten, paare, jetzt, self.einstellungen, "bestellen", echt=True)
                     # Nur gespeicherte offene Buchungen: eine manuelle Bestellung, die noch auf die Browsersperre wartet, verdrängt keinen Tag
                     offen = {(b["kind"], b["datum"]) for b in self.speicher.buchungen(nur_offen=True)}
-                    automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen, daten, pause=pause)
+                    automatik_modul.vorschau_begrenzen(vorschau, einst.preis_max_cent, offen, daten, pause=pause,
+                                                       abbestellt=automatik_modul.abbestellte(self.speicher.buchungen()))
                     auswahl = ansicht.bestell_auswahl(vorschau)[0]
                 betroffen = sorted((kind, date.fromisoformat(tag)) for kind, tag in auswahl)
                 preise = {(z["kind"], z["datum"]): z["preis_cent"] for z in ansicht.bestell_ergebnis_start(vorschau, "bestellen", auswahl)[1]}

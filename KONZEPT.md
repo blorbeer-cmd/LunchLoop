@@ -66,6 +66,7 @@ Daraus folgen diese Grenzen:
   Eine neue Vorschau gibt es dann nicht; das Ergebnis nennt jede Abweichung und jeden unbekannten Preis erst danach.
 - **Automatik:** Einmal pro Woche die Woche in X Wochen bestellen (1 bis 12), je Kind feste
   Wochentage, Preisgrenze je Essen, Ausnahmetage wie Urlaub. Standardmäßig aus.
+  Über LunchLoop abbestellte Tage lässt sie aus, bis sie dort wieder bestellt sind (Entscheidung des Nutzers vom 30.12.2026).
   Mit dem eigenen Schalter „Verpasste Wochen nachholen“ (standardmäßig aus, Entscheidung des Nutzers vom 30.12.2026) bestellt
   LunchLoop nach einer Pause des PCs alle Zielwochen nach, für die noch kein Lauf stattfand, und meldet, was nicht mehr ging. Zeiten mit
   ausgeschalteter Automatik oder ausgeschaltetem Nachholen zählen nicht. homebase braucht das nicht, es läuft durchgehend auf dem Server.
