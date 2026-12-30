@@ -44,7 +44,7 @@ class Rechnung(unittest.TestCase):
         zukunft = nachholen.fortschreiben(nachholen.Stand(True, W0), W0 + 500 * WOCHE, 4, nie, nie)
         self.assertLessEqual(len(zukunft.offen) + len(zukunft.vorbei), nachholen.RUECKBLICK + automatik_modul.WOCHEN_MAX)
         zurueck = nachholen.fortschreiben(zukunft, W0 + WOCHE, 4, nie, nie)
-        self.assertEqual((zurueck.offen, zurueck.bis), ((), W0))
+        self.assertEqual((zurueck.offen, zurueck.bis), ((), zukunft.bis))  # geprüfte Wochen bleiben geprüft
 
     def test_lauf_der_doch_wiederholt_wird_ist_wieder_offen(self):
         ziel = W0 + WOCHE
@@ -142,6 +142,24 @@ class Lauf(DienstBasis):
                 self.zeit(start + 2 * WOCHE, stunde=5)  # die erste volle Woche zählt
                 self.assertEqual(self.dienst.automatik_pruefen(), "nachgeholt")
                 self.assertEqual({(k, t) for k, t, _ in self.anbieter.gesendet[zahl:]}, self.woche(start + 5 * WOCHE))
+
+    def test_zurueckgestellte_uhr_oeffnet_keine_fruehere_woche(self):
+        self.zeit(W0 + timedelta(days=6), stunde=22)
+        self.ein(wochen_voraus=3)
+        self.dienst.automatik_pruefen()  # Einschaltwoche regulär erledigt: Zielwoche W0 + 3
+        self.ein(wochen_voraus=5)  # anderer Vorlauf: Erneut geprüft ergäbe dieselbe Woche ein neues Ziel
+        zahl = len(self.anbieter.gesendet)
+        for zurueck in (1, 60):
+            with self.subTest(zurueck=zurueck):
+                self.zeit(W0 - zurueck * WOCHE + timedelta(days=6), stunde=22)
+                with patch.object(self.dienst, "_automatik_einmal", return_value=None):  # nur die Zählung, kein regulärer Lauf mit falscher Uhr
+                    self.dienst.automatik_pruefen()
+                self.zeit(W0 + WOCHE, stunde=5)
+                self.assertIsNone(self.dienst.automatik_pruefen())
+                self.assertEqual(len(self.anbieter.gesendet), zahl)
+        self.zeit(W0 + 2 * WOCHE, stunde=5)  # danach zählt die erste volle Woche wie sonst
+        self.assertEqual(self.dienst.automatik_pruefen(), "nachgeholt")
+        self.assertEqual({(k, t) for k, t, _ in self.anbieter.gesendet[zahl:]}, self.woche(W0 + 6 * WOCHE))
 
     def test_geaenderter_vorlauf_vor_dem_ersten_lauf_behaelt_die_verpassten_wochen(self):
         self.ein(wochen_voraus=1)

@@ -21,7 +21,7 @@ AUSGESCHALTET = "„Verpasste Wochen nachholen“ wurde inzwischen ausgeschaltet
 
 @dataclass(frozen=True)
 class Stand:
-    """bis: Montag der letzten Kalenderwoche, die schon geprüft ist. offen: Zielwochen, die noch nachzuholen sind. vorbei und erledigt:
+    """bis: Montag der letzten Kalenderwoche, die schon geprüft ist oder vor der Freigabe lag; er geht nie zurück. offen: Zielwochen, die noch nachzuholen sind. vorbei und erledigt:
     Zielwochen, die nicht mehr bestellbar waren bzw. einen Lauf hatten und noch gemeldet werden. melden: Zielwochen mit Lauf, bei denen
     danach oder währenddessen ausgeschaltet wurde. Sie werden nur noch gemeldet, nie mehr bestellt."""
     ein: bool = False
@@ -65,10 +65,12 @@ def umstellen(stand: Stand, ein: bool, automatik_vorher: bool, automatik_nachher
 
 def fortschreiben(stand: Stand, montag: date, wochen_voraus: int, gelaufen, erledigt) -> Stand:
     """Prüft alle Kalenderwochen vor der laufenden (montag), die noch nicht geprüft sind. gelaufen(Kalenderwoche): In ihr lief die
-    Automatik. erledigt(Zielwoche): Für sie gab es schon einen Lauf. Die laufende Woche gehört bis Sonntag der normalen Automatik."""
+    Automatik. erledigt(Zielwoche): Für sie gab es schon einen Lauf. Die laufende Woche gehört bis Sonntag der normalen Automatik.
+    Geht die Uhr des PCs falsch, wird lieber zu wenig nachgeholt als etwas Falsches bestellt: Eine zurückgestellte Uhr öffnet keine geprüfte
+    Woche erneut. Lief sie vor, zählt das Nachholen erst wieder ab dem damaligen Datum oder nach Aus- und Einschalten."""
     letzte = montag - WOCHE
     offen = {*stand.offen, *(z for z in stand.erledigt if not erledigt(z))}  # ein Lauf, der doch wiederholt wird, ist wieder offen
-    if stand.bis is not None:  # liegt „bis“ in der Zukunft (Uhr des PCs war verstellt), beginnt die Zählung neu
+    if stand.bis is not None:
         woche = max(stand.bis + WOCHE, montag - RUECKBLICK * WOCHE)
         while woche <= letzte:
             ziel = woche + wochen_voraus * WOCHE
@@ -78,8 +80,7 @@ def fortschreiben(stand: Stand, montag: date, wochen_voraus: int, gelaufen, erle
     offen = {z for z in offen if z <= montag + automatik.WOCHEN_MAX * WOCHE}
     fertig = {z for z in offen if erledigt(z)}
     vorbei = {z for z in offen - fertig if z < montag}
-    bis = montag if stand.bis == montag else letzte  # montag: erst in dieser Woche eingeschaltet, sie zählt auch später nicht
-    return replace(stand, bis=bis, offen=tuple(sorted(offen - fertig - vorbei)), vorbei=tuple(sorted({*stand.vorbei, *vorbei})),
+    return replace(stand, bis=max(stand.bis or letzte, letzte), offen=tuple(sorted(offen - fertig - vorbei)), vorbei=tuple(sorted({*stand.vorbei, *vorbei})),
                    erledigt=tuple(sorted({*(z for z in stand.erledigt if erledigt(z)), *fertig})))
 
 
