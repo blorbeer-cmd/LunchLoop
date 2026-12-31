@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
 
-from lunchloop import geheim, server, speicher
+from lunchloop import __version__, geheim, server, speicher
 from lunchloop.bestellkern import abruf, mensamax
 from lunchloop.bestellkern.buchungen import konto_stand
 from lunchloop.dienst import Dienst
@@ -150,6 +150,19 @@ class Oberflaeche(unittest.TestCase):
                 self.kein_seitwaerts_scrollen(seite)
                 self.assertEqual(seite.get_by_role("link", name="MensaMax öffnen").get_attribute("href"),
                                  "https://mensahaus.de/mensamax/index.aspx")
+                neu = seite.get_by_role("link", name="Changelog", exact=True)
+                neu.click()
+                expect(neu).to_have_attribute("aria-current", "page")
+                expect(einstellungen).to_have_attribute("aria-current", "page")
+                expect(seite.get_by_text(f"Installiert ist Version {__version__}.")).to_be_visible()
+                eintraege = seite.locator('[data-version="0.1.0"] li').filter(visible=True)
+                expect(eintraege).to_have_count(1)
+                technisch = seite.get_by_label("Technische Änderungen anzeigen")
+                expect(technisch).not_to_be_checked()
+                technisch.check()
+                expect(eintraege).to_have_count(3)
+                expect(seite.get_by_role("heading", name="Nächste Version")).to_have_count(0)
+                self.kein_seitwaerts_scrollen(seite)
                 seite.get_by_role("link", name="Fristen").click()
                 tage = seite.get_by_label("Kalendertage vor dem Essen (0 bis 14)")
                 uhr = seite.get_by_label("Bis Uhrzeit")
@@ -6129,7 +6142,7 @@ class Oberflaeche(unittest.TestCase):
         adresse = "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"
         self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": adresse})
         seite = self.seite("pc")
-        link = seite.get_by_role("link", name="Neuerungen und Download")
+        link = seite.get_by_role("link", name="Changelog und Download")
         link.wait_for()
         self.assertEqual(link.get_attribute("href"), adresse)
         self.assertIn("9.0.0", seite.locator("#update-hinweis").inner_text())
@@ -6138,7 +6151,7 @@ class Oberflaeche(unittest.TestCase):
         adresse = "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"
         self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": adresse})
         seite = self.seite("pc")
-        link = seite.get_by_role("link", name="Neuerungen und Download")
+        link = seite.get_by_role("link", name="Changelog und Download")
         link.focus()
         with seite.expect_response(lambda a: "/api/status" in a.url):
             seite.evaluate("statusLaden()")  # wie die regelmäßige Abfrage alle 30 Sekunden

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Gibt den Text der Release-Seite aus: docs/release-text.md, darin statt der Zeile {{NEU}} der Abschnitt der Version aus CHANGELOG.md.
+# Gibt den Text der Release-Seite aus: docs/release-text.md, darin statt der Zeile {{NEU}} der Abschnitt der Version aus CHANGELOG.md
+# ohne den Teil „### Technisch“ (den zeigen App und CHANGELOG.md).
 # Bricht ab, wenn der Abschnitt fehlt oder leer ist oder unter „Nächste Version“ noch Einträge stehen. Aufruf: release_text.sh <Version>
 set -euo pipefail
 
@@ -14,12 +15,12 @@ abschnitt() {
     END { sub(/\n+$/, "", text); print text }'
 }
 
-if [[ -n "$(abschnitt "## Nächste Version ")" ]]; then
+if abschnitt "## Nächste Version " | grep -v '^### ' | grep -q '[^[:space:]]'; then
   echo "FEHLER: In CHANGELOG.md stehen noch Einträge unter „Nächste Version“. Bitte in den Abschnitt $version übernehmen." >&2
   exit 1
 fi
-neu="$(abschnitt "## $version ")"
-if [[ -z "$neu" ]]; then echo "FEHLER: CHANGELOG.md hat keine Einträge für $version." >&2; exit 1; fi
+neu="$(abschnitt "## $version " | sed '/^### /,$d')"
+if [[ -z "$neu" ]]; then echo "FEHLER: CHANGELOG.md hat für $version keine Einträge, die Familien merken." >&2; exit 1; fi
 vorlage="$(tr -d '\r' < docs/release-text.md)"
 if [[ "$vorlage" != *"{{NEU}}"* ]]; then echo "FEHLER: In docs/release-text.md fehlt {{NEU}}." >&2; exit 1; fi
 printf '%s\n' "${vorlage%%"{{NEU}}"*}$neu${vorlage#*"{{NEU}}"}"

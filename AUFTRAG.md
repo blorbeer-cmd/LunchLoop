@@ -2,7 +2,7 @@
 
 **31.12.2026** · Rückmeldung des Nutzers zu den Hinweisen von 0.1.0: Der Satz zur Testversion, die Rückfrage bei der Kita (vom Nutzer geklärt), der Punkt zur Bestellfrist (erledigt) und „ist neu“ beim
 Nachholen entfallen. Der Kita-Hinweis entfällt auch im Fenster beim ersten Start. Bestellkern unverändert. Veröffentlicht wird erst nach Freigabe des Nutzers. Kein Merge durch Claude.
-Nachtrag: Jede für Familien spürbare Änderung bekommt einen Eintrag in `CHANGELOG.md` mit Hinweis zur Version, daraus entsteht der Release-Text.
+Nachtrag: Jede Änderung bekommt einen Eintrag (spürbar oder „Technisch“, in der App einblendbar) in `CHANGELOG.md` mit Hinweis zur Version, daraus entstehen der Release-Text und die Ansicht Einstellungen → Changelog.
 
 ## Früherer Auftrag: Erstes Release vorbereiten, erledigt (0.1.0)
 

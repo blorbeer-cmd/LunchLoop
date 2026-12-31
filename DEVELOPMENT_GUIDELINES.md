@@ -69,9 +69,10 @@ Zustimmung des Nutzers.
 
 ## 6. Zusätzliche Definition of Done
 
-- Jeder PR, der für die Familien etwas ändert (Bedienung, Verhalten, behobener Fehler, Installation), ergänzt im selben PR einen Eintrag in `CHANGELOG.md` unter
-  „Nächste Version“: ein kurzer Satz ohne Fachbegriffe, der sagt, was sich für sie ändert. Tests, CI, Doku und Umbauten ohne spürbare Wirkung bekommen keinen Eintrag;
-  der PR nennt dann „kein Changelog-Eintrag“ mit Grund. Für ein Release wandern die Einträge unter `## X.Y.Z (TT.MM.JJJJ)`. Ohne diesen Abschnitt oder mit
+- Jeder PR ergänzt im selben PR einen Eintrag in `CHANGELOG.md` unter „Nächste Version“. Merken die Familien die Änderung (Bedienung, Verhalten, behobener Fehler,
+  Installation), steht sie direkt dort: ein kurzer Satz ohne Fachbegriffe, der sagt, was sich für sie ändert. Alles andere (Tests, CI, Umbauten, Abhängigkeiten) steht
+  darunter unter `### Technisch`; die App zeigt es nur auf Wunsch, die Release-Seite nicht. Ausgenommen sind reine Korrekturen an der Dokumentation und automatische
+  Dependabot-PRs. Für ein Release wandern die Einträge unter `## X.Y.Z (TT.MM.JJJJ)`. Ohne diesen Abschnitt oder mit
   übrigen Einträgen unter „Nächste Version“ bricht das Veröffentlichen ab.
 - Der Bestellkern (`lunchloop/bestellkern/`, `lunchloop/static/bestellung/`, `tests/kern/`) wird nur hier geändert, mit neuer `VERSION` und Eintrag in
   `AENDERUNGEN.md`. homebase übernimmt ihn byte-gleich aus dem Tag `kern-vX.Y.Z` und prüft die Gleichheit in seiner CI.

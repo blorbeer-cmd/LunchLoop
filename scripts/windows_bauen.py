@@ -38,12 +38,14 @@ def main() -> None:
     subprocess.run([str(python / "python.exe"), "-m", "pip", "install", "--no-warn-script-location", "-r", str(WURZEL / "requirements.txt")], check=True)
     app = PAKET / "app"
     shutil.copytree(WURZEL / "lunchloop", app / "lunchloop", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copy2(WURZEL / "CHANGELOG.md", app / "lunchloop" / "CHANGELOG.md")  # für „Changelog“ in der App
     if version:
         version_setzen(PAKET, version)
     for datei in ("LICENSE", "README.md"):
         shutil.copy2(WURZEL / datei, PAKET / datei)
-    # Schnelltest: Windows-Anmeldespeicher, Playwright und Programmcode lassen sich aus dem Paket laden.
-    subprocess.run([str(python / "python.exe"), "-c", "import win32cred, playwright, tzdata, lunchloop; print('Paket ok', lunchloop.__version__)"],
+    # Schnelltest: Windows-Anmeldespeicher, Playwright und Programmcode lassen sich aus dem Paket laden, das Changelog liegt bei.
+    subprocess.run([str(python / "python.exe"), "-c", "import win32cred, playwright, tzdata, lunchloop; from lunchloop import changelog; "
+                    "assert changelog.lesen(changelog.ORTE[:1]); print('Paket ok', lunchloop.__version__)"],
                    check=True, cwd=str(app))
 
 

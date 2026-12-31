@@ -99,6 +99,22 @@ class ReleaseAnlegen(unittest.TestCase):
                 self.assertIn("CHANGELOG.md", lauf.stderr)
                 self.assertEqual((self.tag(), self.erstellt()), (None, None))
 
+    def test_technisches_steht_nicht_auf_der_release_seite_und_zaehlt_als_offener_eintrag(self):
+        self.changelog("- Spürbar\n\n### Technisch\n\n- Umbau", naechste="### Technisch")  # leerer Teil unter „Nächste Version“ stört nicht
+        lauf = self.skript()
+        self.assertEqual(lauf.returncode, 0, lauf.stderr)
+        notiz = (self.basis / "text").read_text(encoding="utf-8")
+        self.assertIn("- Spürbar", notiz)
+        self.assertNotIn("Umbau", notiz)
+        self.assertNotIn("Technisch", notiz)
+
+    def test_offener_technischer_eintrag_oder_nur_technisches_veroeffentlicht_nichts(self):
+        for eintraege, naechste in (("- Spürbar", "### Technisch\n\n- Umbau"), ("### Technisch\n\n- Umbau", "")):
+            with self.subTest(eintraege=eintraege):
+                self.changelog(eintraege, naechste=naechste)
+                self.assertEqual(self.skript().returncode, 1)
+                self.assertEqual((self.tag(), self.erstellt()), (None, None))
+
     def test_vorhandener_tag_auf_dem_gebauten_commit_gilt_auch_mit_eigener_nachricht(self):
         self.git("tag", "-a", "v0.1.1", "-m", "Version")
         self.git("push", "-q", "origin", "v0.1.1")

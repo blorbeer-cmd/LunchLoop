@@ -4,7 +4,7 @@ LunchLoop bestellt Kita-Essen bei Mensahaus (MensaMax) für mehrere Kinder und b
 
 {{NEU}}
 
-Frühere Versionen: [Änderungen](https://github.com/blorbeer-cmd/LunchLoop/blob/main/CHANGELOG.md)
+Frühere Versionen: [Changelog](https://github.com/blorbeer-cmd/LunchLoop/blob/main/CHANGELOG.md)
 
 ## Installieren
 
