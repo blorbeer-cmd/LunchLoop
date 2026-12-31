@@ -109,8 +109,15 @@ class ReleaseAnlegen(unittest.TestCase):
         self.assertNotIn("Umbau", notiz)
         self.assertNotIn("Technisch", notiz)
 
-    def test_offener_technischer_eintrag_oder_nur_technisches_veroeffentlicht_nichts(self):
-        for eintraege, naechste in (("- Spürbar", "### Technisch\n\n- Umbau"), ("### Technisch\n\n- Umbau", "")):
+    def test_nur_technische_version_erscheint_mit_neutralem_hinweis(self):
+        self.changelog("### Technisch\n\n- Umbau")
+        lauf = self.skript()
+        self.assertEqual(lauf.returncode, 0, lauf.stderr)
+        self.assertEqual((self.basis / "text").read_text(encoding="utf-8"),
+                         "Einleitung\n\n- Verbesserungen im Hintergrund, an der Bedienung ändert sich nichts.\n\nInstallieren\n")
+
+    def test_offener_technischer_eintrag_oder_leerer_teil_veroeffentlicht_nichts(self):
+        for eintraege, naechste in (("- Spürbar", "### Technisch\n\n- Umbau"), ("### Technisch", "")):
             with self.subTest(eintraege=eintraege):
                 self.changelog(eintraege, naechste=naechste)
                 self.assertEqual(self.skript().returncode, 1)
