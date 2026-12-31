@@ -4611,6 +4611,22 @@ class Oberflaeche(unittest.TestCase):
                 seite.close()
         self.assertEqual(self.dienst.bestellungen()["fertig"], [])
 
+    def test_changelog_zeigt_beim_laden_den_neuen_reiter_statt_des_alten_inhalts(self):
+        # Review PR #2: Bis zur Antwort blieb „Fristen“ ausgewählt und bearbeitbar.
+        seite = self.seite("handy", woche=None)
+        seite.get_by_role("link", name="Einstellungen").click()
+        expect(seite.get_by_role("button", name="Fristen speichern")).to_be_visible()
+        wartend = {}
+        seite.route("**/api/changelog", lambda route: wartend.update(route=route))
+        seite.get_by_role("link", name="Changelog", exact=True).click()
+        self.warten_auf(seite, wartend, 1)
+        expect(seite.get_by_role("status").filter(has_text="Changelog wird geladen")).to_be_visible()
+        expect(seite.get_by_role("link", name="Changelog", exact=True)).to_have_attribute("aria-current", "page")
+        expect(seite.get_by_role("button", name="Fristen speichern")).to_have_count(0)
+        wartend["route"].continue_()
+        expect(seite.get_by_role("heading", name="Version 0.1.0")).to_be_visible()
+        expect(seite.get_by_text("Changelog wird geladen")).to_have_count(0)
+
     def test_verspaetetes_erneut_laden_ueberschreibt_den_gewechselten_reiter_nicht(self):
         # Review PR #2: „Erneut laden“ lief an der Reihenfolge des Routers vorbei, die späte Antwort ersetzte den inzwischen gewählten Reiter.
         seite = self.seite("pc", woche=None)

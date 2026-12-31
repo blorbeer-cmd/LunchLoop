@@ -490,6 +490,7 @@ function ansichtMensaMaxInfos(ziel) {
 }
 /* Was sich je Version geändert hat, aus dem mitgelieferten CHANGELOG.md. */
 async function ansichtChangelog(ziel) {
+  ziel.replaceChildren(...einstellungenKopf("changelog"), el("p", {klasse: "muted", role: "status"}, "Changelog wird geladen …"));
   const r = await api("GET", "changelog");
   if (!r.ok) {
     ziel.replaceChildren(...einstellungenKopf("changelog"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
