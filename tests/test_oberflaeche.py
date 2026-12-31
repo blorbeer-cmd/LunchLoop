@@ -4615,6 +4615,7 @@ class Oberflaeche(unittest.TestCase):
         # Fünftes Review PR #75: Die Bestätigung entfernt den bedienten Eintrag, danach begann die Tab-Reihenfolge wieder bei „Zum Inhalt“.
         self.kinder_anlegen()
         seite = self.seite("pc", woche=None)
+        expect(seite.locator("#darstellung option")).to_have_count(3)  # Start fertig: Sonst baut er die Ansicht nach dem Klick noch einmal auf, und der Fokus ist weg
         seite.get_by_role("link", name="Meldungen").click()
         expect(seite.locator("#keine-meldungen")).to_be_visible()
         seite.evaluate("""['a', 'b', 'c'].forEach((id, i) => ergebnisAnzeigen({marke: -1, id}, () => fensterOeffnen(`Fenster ${id}`), {text: `Ergebnis ${id}`, zeit: `2026-12-07T08:0${9 - i}:00+01:00`}))""")

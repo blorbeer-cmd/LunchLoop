@@ -15,6 +15,7 @@ Was sich je Version ändert, neueste oben: zuerst, was die Familien merken, unte
 
 - Das Changelog liegt dem Windows-Paket bei, die Release-Seite entsteht daraus (`scripts/release_text.sh`).
 - Veröffentlichen bricht ab, wenn der Abschnitt zur Version fehlt oder unter „Nächste Version“ noch Einträge stehen.
+- Ein Browsertest zu „Meldungen“ wartet jetzt, bis der Start der App fertig ist, statt gelegentlich zu scheitern.
 
 ## 0.1.0 (30.12.2026)
 
