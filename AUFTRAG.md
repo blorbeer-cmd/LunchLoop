@@ -2,11 +2,12 @@
 
 **31.12.2026** · Rückmeldung des Nutzers zu den Hinweisen von 0.1.0: Der Satz zur Testversion, die Rückfrage bei der Kita (vom Nutzer geklärt), der Punkt zur Bestellfrist (erledigt) und „ist neu“ beim
 Nachholen entfallen. Der Kita-Hinweis entfällt auch im Fenster beim ersten Start. Bestellkern unverändert. Veröffentlicht wird erst nach Freigabe des Nutzers. Kein Merge durch Claude.
+Nachtrag: Jede für Familien spürbare Änderung bekommt einen Eintrag in `CHANGELOG.md` mit Hinweis zur Version, daraus entsteht der Release-Text.
 
 ## Früherer Auftrag: Erstes Release vorbereiten, erledigt (0.1.0)
 
 **30.12.2026** · Auftrag des Nutzers („kannst du dann das erste Release vorbereiten?“), damit wenige Eltern aus der Kita LunchLoop testen können. Hinweise zu Version 0.1.0
-(`docs/versionen/0.1.0.md`), README und Veröffentlichen auf Knopfdruck (`windows-paket.yml`). App und Bestellkern bleiben unverändert. Veröffentlicht wird erst nach Freigabe
+(damals `docs/versionen/0.1.0.md`), README und Veröffentlichen auf Knopfdruck (`windows-paket.yml`). App und Bestellkern bleiben unverändert. Veröffentlicht wird erst nach Freigabe
 des Nutzers. Kein Merge durch Claude.
 
 ## Früherer Auftrag: Verpasste Wochen der Automatik nachholen, erledigt (PR #79)

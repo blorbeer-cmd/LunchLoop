@@ -1,5 +1,10 @@
-Erste Testversion von LunchLoop für wenige Familien. LunchLoop bestellt Kita-Essen bei Mensahaus (MensaMax) für mehrere Kinder und
-bis zu zwölf Wochen im Voraus. Es ist ein privates, kostenloses Projekt und kein Angebot von Mensahaus oder der MensaMax GmbH.
+LunchLoop bestellt Kita-Essen bei Mensahaus (MensaMax) für mehrere Kinder und bis zu zwölf Wochen im Voraus. Es ist ein privates, kostenloses Projekt und kein Angebot von Mensahaus oder der MensaMax GmbH.
+
+## Neu in dieser Version
+
+{{NEU}}
+
+Frühere Versionen: [Änderungen](https://github.com/blorbeer-cmd/LunchLoop/blob/main/CHANGELOG.md)
 
 ## Installieren
 
@@ -10,15 +15,15 @@ bis zu zwölf Wochen im Voraus. Es ist ein privates, kostenloses Projekt und kei
    dieselben Angaben wie bei der Anmeldung auf [mensahaus.de](https://mensahaus.de/Login.aspx).
 4. Unter **Essen** den Stand abrufen. Klappt die Anmeldung nicht, stimmen meist die Kontodaten nicht.
 
+**Update:** Den neuen Installer einfach über die vorhandene Version starten. Kinder, Kennwörter und Einstellungen bleiben erhalten.
+
 ## Bitte beachten
 
 - Prüfe deine Bestellungen in MensaMax, besonders am Anfang. Du bestellst im eigenen Namen und auf eigenes Risiko.
-- Frage vorher bei deiner Kita nach, ob automatisches Bestellen in Ordnung ist.
 - Die **Automatik** ist anfangs aus. Bestelle zuerst von Hand und schalte sie erst ein, wenn das zuverlässig klappt. Prüfe danach jede Woche unter „Meldungen“, was sie bestellt hat.
 - Ist der PC eine ganze Woche aus, lässt die Automatik eine Woche aus und meldet das nicht. Dagegen hilft der Schalter **Verpasste Wochen nachholen** unter „Automatik“, der
-  anfangs ebenfalls aus ist: LunchLoop bestellt solche Wochen beim nächsten Start nach und meldet, was nicht mehr ging. Das zählt frühestens ab der Woche nach dem Einschalten und ist neu.
+  anfangs ebenfalls aus ist: LunchLoop bestellt solche Wochen beim nächsten Start nach und meldet, was nicht mehr ging. Das zählt frühestens ab der Woche nach dem Einschalten.
 - Tage, die du in LunchLoop abbestellst, bestellt die Automatik nicht wieder, bis du sie dort selbst wieder bestellst. Was du direkt in MensaMax abbestellst, erkennt sie nicht.
-- Ist die Bestellfrist schon vorbei, bestelle bitte direkt in MensaMax ab. Dieser Fall ist mit LunchLoop noch nicht am echten System bestätigt.
 - LunchLoop läuft nur auf dem Windows-PC, noch nicht auf dem Handy.
 
 ## Deine Daten

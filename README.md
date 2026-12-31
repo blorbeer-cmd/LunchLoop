@@ -3,7 +3,7 @@
 Kita-Essen bei Mensahaus (MensaMax) einfacher bestellen: für mehrere Kinder auf einmal, für viele
 Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 
-> **Stand:** Version 0.1.1. Was sie kann und was noch fehlt, steht in den [Hinweisen zu Version 0.1.1](docs/versionen/0.1.1.md).
+> **Stand:** Version 0.1.1. Was sich je Version ändert, steht in den [Änderungen](CHANGELOG.md).
 > Was geplant ist, steht in [`KONZEPT.md`](KONZEPT.md).
 
 [Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) · Zielbild und geplante Umsetzung in sechs Schritten.
@@ -48,7 +48,7 @@ sich mit „Beenden“ (unten in der Seitenleiste, in einem schmalen Fenster obe
 
 ## Version veröffentlichen
 
-Hinweise unter `docs/versionen/<Version>.md` anlegen und mergen; der Abschnitt „Neu in dieser Version“ nennt verständlich, was sich für die Familien ändert. Der Merge ist noch keine Freigabe: Veröffentlicht wird erst, wenn der Betreuer genau diese Version ausdrücklich freigegeben hat.
+In `CHANGELOG.md` die Einträge unter „Nächste Version“ in einen Abschnitt `## X.Y.Z (TT.MM.JJJJ)` übernehmen und mergen. Daraus und aus `docs/release-text.md` entsteht der Text der Release-Seite. Der Merge ist noch keine Freigabe: Veröffentlicht wird erst, wenn der Betreuer genau diese Version ausdrücklich freigegeben hat.
 Nach dem Start fragt der Ablauf nicht noch einmal nach, und das Release ist sofort öffentlich. Nach der Freigabe auf GitHub **Actions → Windows-Paket → Run workflow** öffnen, `main` wählen
 und die Version eintragen, zum Beispiel `0.1.0`. Der Ablauf baut und prüft den Installer und legt erst dann Tag und Release an. Ohne Version entsteht nur ein Test-Installer.
 

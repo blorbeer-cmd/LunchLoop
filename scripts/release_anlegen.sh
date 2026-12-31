@@ -7,10 +7,10 @@ set -euo pipefail
 version="${1:-}"
 installer="${2:-}"
 if ! [[ "$version" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]]; then echo "FEHLER: Ungültige Version (erwartet: 0.1.0)." >&2; exit 1; fi
-hinweise="docs/versionen/$version.md"
-for datei in "$installer" "$hinweise"; do
-  if [[ ! -f "$datei" ]]; then echo "FEHLER: Datei fehlt: $datei" >&2; exit 1; fi
-done
+if [[ ! -f "$installer" ]]; then echo "FEHLER: Datei fehlt: $installer" >&2; exit 1; fi
+hinweise="$(mktemp)"
+trap 'rm -f "$hinweise"' EXIT
+bash "$(dirname "${BASH_SOURCE[0]}")/release_text.sh" "$version" > "$hinweise"
 tag="v$version"
 commit="$(git rev-parse HEAD)"
 

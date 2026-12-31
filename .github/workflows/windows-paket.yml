@@ -3,7 +3,8 @@ name: Windows-Paket
 # Baut den Installer (Inno Setup, eigenes Python) auf Windows und prüft ihn: Installation ohne Administratorrechte, Start, Aufgabenplanung,
 # Update und Deinstallation bei laufendem LunchLoop.
 # Läuft bei Änderungen am Paket, auf Knopfdruck und bei einem Versions-Tag (v*). Knopfdruck ohne Version: Installer zum Testen als Download
-# am Lauf. Knopfdruck auf main mit Version: Nach allen Prüfungen entstehen Tag und Release mit dem Text aus docs/versionen/<Version>.md.
+# am Lauf. Knopfdruck auf main mit Version: Nach allen Prüfungen entstehen Tag und Release, Text aus CHANGELOG.md und
+# docs/release-text.md.
 on:
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - "tests/test_windows_paket.py"
       - "scripts/windows_bauen.py"
       - "scripts/release_anlegen.sh"
+      - "scripts/release_text.sh"
       - "requirements.txt"
       - ".github/workflows/windows-paket.yml"
   push:
@@ -71,7 +73,7 @@ jobs:
           fi
           # Nur Ziffern und Punkte: der Wert geht in Build-Befehle, ein ungewöhnlicher Name darf sie nie verändern
           if [[ ! "$wert" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]]; then echo "Ungültige Version (erwartet: 0.1.0)" >&2; exit 1; fi
-          if [[ "$release" == ja && ! -f "docs/versionen/$wert.md" ]]; then echo "docs/versionen/$wert.md fehlt" >&2; exit 1; fi
+          if [[ "$release" == ja ]]; then bash scripts/release_text.sh "$wert"; fi  # früh abbrechen, wenn das Changelog nicht passt
           if [[ -n "$EINGABE" ]]; then
             if [[ "$GITHUB_REF" != refs/heads/main ]]; then echo "Veröffentlicht wird nur von main" >&2; exit 1; fi
             # Früh abbrechen, wenn die Version vergeben ist; verbindlich prüft scripts/release_anlegen.sh nach dem Bauen

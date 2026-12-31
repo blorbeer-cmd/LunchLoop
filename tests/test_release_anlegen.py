@@ -15,7 +15,10 @@ GH = r"""#!/usr/bin/env bash
 set -euo pipefail
 case "$1 $2" in
   "release list") [[ ! -e "$BASIS/liste-kaputt" ]] || exit 1; cat "$BASIS/releases" ;;
-  "release create") printf '%s\n' "$@" > "$BASIS/erstellt" ;;
+  "release create")
+    printf '%s\n' "$@" > "$BASIS/erstellt"
+    while [[ "$1" != --notes-file ]]; do shift; done
+    cp "$2" "$BASIS/text" ;;
   "api --silent")
     if [[ -e "$BASIS/fremder-commit" ]]; then git push -q origin "$(cat "$BASIS/fremder-commit"):refs/tags/v0.1.1"; fi
     for wert in "$@"; do case "$wert" in ref=*) ref="${wert#ref=}" ;; sha=*) sha="${wert#sha=}" ;; esac; done
@@ -46,8 +49,9 @@ class ReleaseAnlegen(unittest.TestCase):
         self.git("remote", "add", "origin", str(self.basis / "origin.git"))
         self.git("commit", "-q", "--allow-empty", "-m", "früher")
         self.anderer = self.git("rev-parse", "HEAD")
-        (self.repo / "docs" / "versionen").mkdir(parents=True)
-        (self.repo / "docs" / "versionen" / "0.1.1.md").write_text("Hinweise\n", encoding="utf-8")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs" / "release-text.md").write_text("Einleitung\n\n{{NEU}}\n\nInstallieren\n", encoding="utf-8")
+        self.changelog("- Neu A\n- Neu B")
         (self.repo / "Setup.exe").write_text("erfunden", encoding="utf-8")
         self.git("add", ".")
         self.git("commit", "-q", "-m", "gebaut")
@@ -58,6 +62,10 @@ class ReleaseAnlegen(unittest.TestCase):
 
     def skript(self, version="0.1.1"):
         return subprocess.run(["bash", str(SKRIPT), version, "Setup.exe"], cwd=self.repo, env=self.umgebung, capture_output=True, text=True)
+
+    def changelog(self, eintraege, naechste="", version="0.1.1"):
+        (self.repo / "CHANGELOG.md").write_text(f"# Änderungen\n\n## Nächste Version\n\n{naechste}\n\n## {version} (01.02.2030)\n\n{eintraege}\n\n"
+                                                "## 0.1.0 (01.01.2030)\n\n- Alt\n", encoding="utf-8")
 
     def tag(self):
         zeilen = self.git("ls-remote", "origin", "refs/tags/v0.1.1", "refs/tags/v0.1.1^{}").splitlines()
@@ -76,6 +84,20 @@ class ReleaseAnlegen(unittest.TestCase):
                 self.assertEqual(self.tag(), self.gebaut)
                 self.assertIn(f"--latest={neuestes}", self.erstellt())
                 self.assertIn("--verify-tag", self.erstellt())
+
+    def test_release_seite_zeigt_nur_die_eintraege_dieser_version(self):
+        lauf = self.skript()
+        self.assertEqual(lauf.returncode, 0, lauf.stderr)
+        self.assertEqual((self.basis / "text").read_text(encoding="utf-8"), "Einleitung\n\n- Neu A\n- Neu B\n\nInstallieren\n")
+
+    def test_unfertiges_changelog_veroeffentlicht_nichts(self):
+        for name, eintraege, naechste, version in (("leer", "", "", "0.1.1"), ("fehlt", "- X", "", "0.1.10"), ("vergessen", "- X", "- Noch offen", "0.1.1")):
+            with self.subTest(name):
+                self.changelog(eintraege, naechste, version)
+                lauf = self.skript()
+                self.assertEqual(lauf.returncode, 1)
+                self.assertIn("CHANGELOG.md", lauf.stderr)
+                self.assertEqual((self.tag(), self.erstellt()), (None, None))
 
     def test_vorhandener_tag_auf_dem_gebauten_commit_gilt_auch_mit_eigener_nachricht(self):
         self.git("tag", "-a", "v0.1.1", "-m", "Version")
