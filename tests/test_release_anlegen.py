@@ -91,7 +91,8 @@ class ReleaseAnlegen(unittest.TestCase):
         self.assertEqual((self.basis / "text").read_text(encoding="utf-8"), "Einleitung\n\n- Neu A\n- Neu B\n\nInstallieren\n")
 
     def test_unfertiges_changelog_veroeffentlicht_nichts(self):
-        for name, eintraege, naechste, version in (("leer", "", "", "0.1.1"), ("fehlt", "- X", "", "0.1.10"), ("vergessen", "- X", "- Noch offen", "0.1.1")):
+        for name, eintraege, naechste, version in (("leer", "", "", "0.1.1"), ("fehlt", "- X", "", "0.1.10"), ("vergessen", "- X", "- Noch offen", "0.1.1"),
+                                                   ("sehr viel vergessen", "- X", ("- " + "x" * 140 + "\n") * 2000, "0.1.1")):
             with self.subTest(name):
                 self.changelog(eintraege, naechste, version)
                 lauf = self.skript()

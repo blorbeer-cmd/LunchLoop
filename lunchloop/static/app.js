@@ -447,7 +447,7 @@ async function ansichtFristen(ziel) {
   const r = await api("GET", "einstellungen");
   if (!r.ok) {
     ziel.replaceChildren(...einstellungenKopf("info"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
-      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtFristen(ziel)}, "Erneut laden"));
+      el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden"));
     return;
   }
   const felder = {};
@@ -493,7 +493,7 @@ async function ansichtChangelog(ziel) {
   const r = await api("GET", "changelog");
   if (!r.ok) {
     ziel.replaceChildren(...einstellungenKopf("changelog"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
-      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtChangelog(ziel)}, "Erneut laden"));
+      el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden"));
     return;
   }
   // Technisches bleibt aus, bis es jemand einblendet; Versionen ohne spürbare Änderung erscheinen erst dann.

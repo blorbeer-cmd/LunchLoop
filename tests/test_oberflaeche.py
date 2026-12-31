@@ -4611,6 +4611,29 @@ class Oberflaeche(unittest.TestCase):
                 seite.close()
         self.assertEqual(self.dienst.bestellungen()["fertig"], [])
 
+    def test_verspaetetes_erneut_laden_ueberschreibt_den_gewechselten_reiter_nicht(self):
+        # Review PR #2: „Erneut laden“ lief an der Reihenfolge des Routers vorbei, die späte Antwort ersetzte den inzwischen gewählten Reiter.
+        seite = self.seite("pc", woche=None)
+        for reiter, pfad in (("Changelog", "changelog"), ("Fristen", "einstellungen")):
+            with self.subTest(reiter=reiter):
+                wartend = {}
+                seite.route(f"**/api/{pfad}", lambda route: route.fulfill(status=500, json={"fehler": "Erfundener Fehler"}))
+                seite.get_by_role("link", name="Einstellungen").click()
+                seite.get_by_role("link", name=reiter, exact=True).click()
+                expect(seite.get_by_text("Erfundener Fehler")).to_be_visible()
+                seite.unroute(f"**/api/{pfad}")
+                seite.route(f"**/api/{pfad}", lambda route: wartend.update(route=route))
+                seite.get_by_role("button", name="Erneut laden").click()
+                self.warten_auf(seite, wartend, 1)
+                seite.get_by_role("link", name="MensaMax Infos").click()
+                seite.wait_for_timeout(200)  # ohne die Korrektur steht der neue Reiter hier schon, erst danach kommt die Antwort
+                with seite.expect_response(f"**/api/{pfad}"):
+                    wartend["route"].continue_()
+                seite.wait_for_timeout(200)  # die Antwort ist verarbeitet; neuLaden() hier würde den Fehler verdecken
+                expect(seite.get_by_role("link", name="MensaMax Infos")).to_have_attribute("aria-current", "page")
+                expect(seite.get_by_role("heading", name="Kontakt")).to_be_visible()
+                seite.unroute(f"**/api/{pfad}")
+
     def test_fokus_kehrt_nach_dem_ergebnis_in_die_meldungsliste_zurueck(self):
         # Fünftes Review PR #75: Die Bestätigung entfernt den bedienten Eintrag, danach begann die Tab-Reihenfolge wieder bei „Zum Inhalt“.
         self.kinder_anlegen()

@@ -15,7 +15,8 @@ abschnitt() {
     END { sub(/\n+$/, "", text); print text }'
 }
 
-if abschnitt "## Nächste Version " | grep -v '^### ' | grep -q '[^[:space:]]'; then
+offen="$(abschnitt "## Nächste Version " | sed '/^### /d')"  # liest alles: „grep -q“ bräche bei viel Text die Pipe ab und meldete „nichts offen“
+if [[ "$offen" =~ [^[:space:]] ]]; then
   echo "FEHLER: In CHANGELOG.md stehen noch Einträge unter „Nächste Version“. Bitte in den Abschnitt $version übernehmen." >&2
   exit 1
 fi

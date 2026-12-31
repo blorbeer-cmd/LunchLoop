@@ -10,6 +10,7 @@ Was sich je Version ändert, neueste oben: zuerst, was die Familien merken, unte
 - Unter Einstellungen → Changelog steht, was sich mit jeder Version geändert hat. Auf Wunsch auch die technischen Änderungen.
 - Die Hinweise auf der Download-Seite und beim ersten Start sind kürzer.
 - Der Hinweis auf eine neue Version führt jetzt mit „Changelog und Download“ zur Download-Seite.
+- „Erneut laden“ unter Einstellungen → Fristen springt nicht mehr zurück, wenn du inzwischen einen anderen Reiter geöffnet hast.
 
 ### Technisch
 
