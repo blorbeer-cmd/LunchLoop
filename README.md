@@ -48,7 +48,7 @@ sich mit „Beenden“ (unten in der Seitenleiste, in einem schmalen Fenster obe
 
 ## Version veröffentlichen
 
-Hinweise unter `docs/versionen/<Version>.md` anlegen und mergen. Der Merge ist noch keine Freigabe: Veröffentlicht wird erst, wenn der Betreuer genau diese Version ausdrücklich freigegeben hat.
+Hinweise unter `docs/versionen/<Version>.md` anlegen und mergen; der Abschnitt „Neu in dieser Version“ nennt verständlich, was sich für die Familien ändert. Der Merge ist noch keine Freigabe: Veröffentlicht wird erst, wenn der Betreuer genau diese Version ausdrücklich freigegeben hat.
 Nach dem Start fragt der Ablauf nicht noch einmal nach, und das Release ist sofort öffentlich. Nach der Freigabe auf GitHub **Actions → Windows-Paket → Run workflow** öffnen, `main` wählen
 und die Version eintragen, zum Beispiel `0.1.0`. Der Ablauf baut und prüft den Installer und legt erst dann Tag und Release an. Ohne Version entsteht nur ein Test-Installer.
 

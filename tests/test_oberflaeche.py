@@ -6129,7 +6129,7 @@ class Oberflaeche(unittest.TestCase):
         adresse = "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"
         self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": adresse})
         seite = self.seite("pc")
-        link = seite.get_by_role("link", name="Zur Download-Seite")
+        link = seite.get_by_role("link", name="Neuerungen und Download")
         link.wait_for()
         self.assertEqual(link.get_attribute("href"), adresse)
         self.assertIn("9.0.0", seite.locator("#update-hinweis").inner_text())
@@ -6138,7 +6138,7 @@ class Oberflaeche(unittest.TestCase):
         adresse = "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"
         self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": adresse})
         seite = self.seite("pc")
-        link = seite.get_by_role("link", name="Zur Download-Seite")
+        link = seite.get_by_role("link", name="Neuerungen und Download")
         link.focus()
         with seite.expect_response(lambda a: "/api/status" in a.url):
             seite.evaluate("statusLaden()")  # wie die regelmäßige Abfrage alle 30 Sekunden
