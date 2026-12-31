@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lunchloop import __main__ as start
-from lunchloop import aufgabe, benachrichtigung, fenster, geheim, nachholen, update
+from lunchloop import __version__, aufgabe, benachrichtigung, changelog, fenster, geheim, nachholen, update
 from lunchloop.dienst import Dienst
 
 JETZT = datetime(2026, 12, 14, 7, 0)
@@ -46,6 +46,24 @@ class Fenster(unittest.TestCase):
     def test_falscher_edge_pfad_wird_ignoriert(self):
         with patch.dict(os.environ, {"LUNCHLOOP_EDGE": "/gibt/es/nicht.exe"}):
             self.assertIsNone(fenster.edge_pfad())
+
+
+class Changelog(unittest.TestCase):
+    def test_nur_ausgelieferte_versionen_in_reihenfolge_mit_umbrochenen_eintraegen(self):
+        text = "# Änderungen\n\nVorspann\n\n## Nächste Version\n\n- noch nicht da\n\n## 0.2.0 (01.02.2027)\n\n- Erstens\n  geht weiter\n- Zweitens\n\n### Technisch\n\n- `Umbau`\n\n## 0.1.1\n\n### Technisch\n\n- Nur intern\n\n## 0.1.0\n\n- Start\n"
+        self.assertEqual(changelog.aus_text(text), [
+            {"version": "0.2.0", "datum": "01.02.2027", "punkte": ["Erstens geht weiter", "Zweitens"], "technisch": ["Umbau"]},
+            {"version": "0.1.1", "datum": None, "punkte": [], "technisch": ["Nur intern"]},
+            {"version": "0.1.0", "datum": None, "punkte": ["Start"], "technisch": []}])
+
+    def test_changelog_im_repo_ist_lesbar_und_nennt_die_aktuelle_version(self):
+        self.assertIn(__version__, [v["version"] for v in changelog.lesen()["versionen"]])
+
+    def test_fehlende_oder_kaputte_datei_ist_kein_absturz(self):
+        with tempfile.TemporaryDirectory() as ordner:
+            kaputt = Path(ordner, "CHANGELOG.md")
+            kaputt.write_bytes(b"\xff\xfe\x00")
+            self.assertIsNone(changelog.lesen((Path(ordner, "fehlt.md"), kaputt)))
 
 
 class Benachrichtigung(unittest.TestCase):

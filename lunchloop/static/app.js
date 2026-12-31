@@ -156,7 +156,7 @@ function updateZeigen(u) {
   if (p.dataset.stand === stand) return;
   p.dataset.stand = stand;
   // Nur eine Adresse von github.com/blorbeer-cmd/LunchLoop (der Dienst prüft sie); installiert wird nie von selbst.
-  p.replaceChildren(`Neue Version ${u.version} verfügbar. `, el("a", {href: u.adresse, target: "_blank", rel: "noopener noreferrer"}, "Zur Download-Seite"));
+  p.replaceChildren(`Neue Version ${u.version} verfügbar. `, el("a", {href: u.adresse, target: "_blank", rel: "noopener noreferrer"}, "Changelog und Download"));
 }
 function erststartZeigen(status) {
   if (!status.erststart || seite.erststartGezeigt) return;
@@ -167,7 +167,6 @@ function erststartZeigen(status) {
       "LunchLoop bestellt und bestellt ab nur in dem Umfang, den du bestätigst, und bei eingeschalteter Automatik jede Woche selbst – im Namen deines MensaMax-Kontos.",
       "Es gibt keine Gewähr. Bitte prüfe wichtige Bestellungen in MensaMax. Für Fehlbuchungen übernimmt der Entwickler keine Verantwortung.",
       "Kennwörter liegen nur im Windows-Anmeldespeicher dieses PCs. LunchLoop spricht nur mit Mensahaus und fragt einmal am Tag bei GitHub nach einer neuen Version; sonst gehen keine Daten weg.",
-      "Frage bitte vorher bei deiner Kita oder deinem Träger nach, ob automatisches Bestellen in Ordnung ist.",
     ].map((t) => el("li", {}, t))),
     fensterFuss(el("button", {klasse: "knopf haupt", type: "button", id: "erststart-ok", onclick: async () => {
       const r = await api("POST", "erststart", {});
@@ -182,7 +181,7 @@ function einstellungenKopf(aktiv) {
   }
   return [el("h1", {}, "Einstellungen"),
     el("nav", {klasse: "einstellungsmenue", "aria-label": "Einstellungen"},
-      reiter("info", "Fristen"), reiter("kinder", "Kinder"), reiter("mensamax", "MensaMax Infos"))];
+      reiter("info", "Fristen"), reiter("kinder", "Kinder"), reiter("mensamax", "MensaMax Infos"), reiter("changelog", "Changelog"))];
 }
 async function ansichtKinder(ziel) {
   const r = await api("GET", "kinder");
@@ -448,7 +447,7 @@ async function ansichtFristen(ziel) {
   const r = await api("GET", "einstellungen");
   if (!r.ok) {
     ziel.replaceChildren(...einstellungenKopf("info"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
-      el("button", {klasse: "knopf", type: "button", onclick: () => ansichtFristen(ziel)}, "Erneut laden"));
+      el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden"));
     return;
   }
   const felder = {};
@@ -489,9 +488,32 @@ function ansichtMensaMaxInfos(ziel) {
       el("p", {}, el("a", {href: "mailto:infolirumlarum@gmail.com"}, "infolirumlarum@gmail.com")),
       el("p", {}, el("a", {href: "tel:01717201831"}, "0171 7201831"))));
 }
+/* Was sich je Version geändert hat, aus dem mitgelieferten CHANGELOG.md. */
+async function ansichtChangelog(ziel) {
+  ziel.replaceChildren(...einstellungenKopf("changelog"), el("p", {klasse: "muted", role: "status"}, "Changelog wird geladen …"));
+  const r = await api("GET", "changelog");
+  if (!r.ok) {
+    ziel.replaceChildren(...einstellungenKopf("changelog"), el("p", {klasse: "meldung schlecht", role: "alert"}, r.daten.fehler),
+      el("button", {klasse: "knopf", type: "button", onclick: () => neuLaden()}, "Erneut laden"));
+    return;
+  }
+  // Technisches bleibt aus, bis es jemand einblendet; Versionen ohne spürbare Änderung erscheinen erst dann.
+  const technisch = el("input", {type: "checkbox", id: "changelog-technisch", onchange: () => zeigen()});
+  const zeigen = () => {
+    for (const teil of ziel.querySelectorAll("[data-technisch]")) teil.hidden = !technisch.checked;
+  };
+  const liste = (punkte) => el("ul", {}, punkte.map((punkt) => el("li", {}, punkt)));
+  ziel.replaceChildren(...einstellungenKopf("changelog"), el("p", {klasse: "muted"}, "Installiert ist Version " + r.daten.version + "."),
+    el("label", {klasse: "haken"}, technisch, "Technische Änderungen anzeigen"),
+    ...r.daten.versionen.map((v) => el("section", {klasse: "karte", "data-version": v.version, "data-technisch": v.punkte.length ? null : "nur"},
+      el("div", {klasse: "zeile getrennt"}, el("h2", {}, "Version " + v.version), v.datum ? el("span", {klasse: "muted small"}, v.datum) : null),
+      v.punkte.length ? liste(v.punkte) : null,
+      v.technisch.length ? el("div", {"data-technisch": "teil"}, el("h3", {}, "Technisch"), liste(v.technisch)) : null)));
+  zeigen();
+}
 
 /* --- Ansichten ---------------------------------------------------------------------------------------------------- */
-const ANSICHTEN = {woche: bestellansicht, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtFristen, mensamax: ansichtMensaMaxInfos, meldungen: ansichtMeldungen};
+const ANSICHTEN = {woche: bestellansicht, kinder: ansichtKinder, automatik: ansichtAutomatik, info: ansichtFristen, mensamax: ansichtMensaMaxInfos, changelog: ansichtChangelog, meldungen: ansichtMeldungen};
 /* Ist „Essen“ die gezeigte Seite? Ohne Adresse zeigt der Router „Essen“, sobald ein Kind angelegt ist. */
 function essenSichtbar() { return (location.hash || "#/woche").startsWith("#/woche"); }
 
@@ -533,7 +555,7 @@ async function neuLadenEinmal() {
   if (seite.beendet) return;  // z. B. „Zurück“ nach dem Beenden: kein Verbindungsfehler, der Hinweis bleibt stehen
   const name = (location.hash.replace("#/", "") || "").split("/")[0];
   const ansicht = ANSICHTEN[name] ? name : (zustand.status && zustand.status.kinder.length ? "woche" : "kinder");
-  const bereich = ["kinder", "mensamax"].includes(ansicht) ? "info" : ansicht;
+  const bereich = ["kinder", "mensamax", "changelog"].includes(ansicht) ? "info" : ansicht;
   for (const a of document.querySelectorAll(".navigation a")) {
     a.dataset.ansicht === bereich ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }

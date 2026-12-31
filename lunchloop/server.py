@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import einstellungen
+from . import changelog, einstellungen
 from .bestellkern import mensamax, regeln
 from .dienst import ERSTES_DATUM, LETZTES_DATUM, Dienst, antwort, fehler
 
@@ -225,6 +225,9 @@ def handler_bauen(app: Anwendung):
                     return antwort(HTTPStatus.OK, dienst.einstellungen_json())
                 if muster == ("PUT", "einstellungen"):
                     return dienst.einstellungen_speichern(eingabe)
+                if muster == ("GET", "changelog"):
+                    stand = changelog.lesen()
+                    return antwort(HTTPStatus.OK, stand) if stand else fehler(HTTPStatus.INTERNAL_SERVER_ERROR, "Das Changelog konnte nicht gelesen werden.")
                 if muster == ("GET", "abruf"):
                     return dienst.abruf_status()
                 if muster == ("POST", "abruf"):

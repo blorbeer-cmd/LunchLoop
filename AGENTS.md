@@ -39,11 +39,11 @@ bei jedem PR aus.
   Vermerke „Herkunft“ und „Gegenstück“ im Kopf einer Datei nennen nur noch ihren Ursprung; geändert wird der Kern nur hier, homebase übernimmt ihn.
 - `tests/`: Tests gegen Simulator und erfundene lokale Seiten (Browsertests mit Microsoft Edge); `tests/kern/`: gemeinsame Tests des
   Bestellkerns, alle Dateien außer `tests/kern/app.py` (Anbindung an die App) gleich in homebase
-- `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`); `docs/versionen/`: Release-Notizen je Version, Pflicht für jedes Release
-- `scripts/`: Prüfbefehl, `kern_tag.sh` (Tag für die Kernversion), `release_anlegen.sh` (Tag und Release der App)
+- `docs/`: Anleitungen und Ablauf für Review und Merge (`docs/manual-pr-review.md`); `CHANGELOG.md`: Änderungen je Version, spürbare und technische getrennt (Regel in `DEVELOPMENT_GUIDELINES.md`, Abschnitt 6); `docs/release-text.md`: Rest der Release-Seite
+- `scripts/`: Prüfbefehl, `kern_tag.sh` (Tag für die Kernversion), `release_anlegen.sh` (Tag und Release der App), `release_text.sh` (Text der Release-Seite)
 - `.github/`: CI (`qa.yml`), PR-Vorlage; `kern-tag.yml` setzt nach dem Merge einer neuen `lunchloop/bestellkern/VERSION` den Tag
   `kern-vX.Y.Z` von selbst (Entscheidung des Nutzers vom 22.12.2026). **Achtung:** Der Merge gibt diesen Stand damit für homebase frei.
-- `lunchloop/fenster.py`, `benachrichtigung.py`, `aufgabe.py`, `update.py` (Edge-App-Fenster, Windows-Benachrichtigung, Aufgabenplanung, Update-Hinweis), `installer/lunchloop.iss`, `scripts/windows_bauen.py`, `.github/workflows/windows-paket.yml` (Etappe 5)
+- `lunchloop/fenster.py`, `benachrichtigung.py`, `aufgabe.py`, `update.py`, `changelog.py` (Edge-App-Fenster, Windows-Benachrichtigung, Aufgabenplanung, Update-Hinweis, Anzeige von `CHANGELOG.md`), `installer/lunchloop.iss`, `scripts/windows_bauen.py`, `.github/workflows/windows-paket.yml` (Etappe 5)
 - `lunchloop/dienst.py` (Abruf, Vorschau, Bestellen, Automatik-Lauf), `lunchloop/nachholen.py` (verpasste Wochen der Automatik, eigener Schalter), `lunchloop/server.py` (lokale API auf 127.0.0.1 mit Token), `lunchloop/static/` (Oberfläche; Rahmen der App in `app.js` und `app.css`, gemeinsame Bestelloberfläche in `bestellung/`, siehe unten), `lunchloop/__main__.py` (Start: `python -m lunchloop`) und `DESIGN.md`: Etappe 4; Installer ab Etappe 5 (`KONZEPT.md`, Abschnitt 8)
 - `lunchloop/static/bestellung/`: Bestelloberfläche von LunchLoop und homebase (Paket 4): Tafel, Auswahl, Vorschau, Ergebnis, Zwölf-Wochen-Übersicht als
   Module mit eigenem Zustand; Regeln und Vertrag zur App in der `README.md` dort. Sie gehört zum Stand des Bestellkerns (`VERSION`, `AENDERUNGEN.md`).
@@ -87,7 +87,9 @@ Antworten auf Deutsch. Priorität P0 (kritisch) bis P3 (gering).
   - Zugriff auf die Oberfläche aus dem WLAN ohne gekoppeltes Gerät.
 - **P2 – melden:** fehlende Tests für geänderte Regeln (Fristen, Status, Automatik, Zeitzone
   Europe/Berlin), Verstöße gegen den Design-Mindeststandard, Widersprüche zwischen `KONZEPT.md`,
-  Doku und Code, Änderungen am Bestellkern ohne neue `VERSION` und Eintrag in `AENDERUNGEN.md`.
+  Doku und Code, Änderungen am Bestellkern ohne neue `VERSION` und Eintrag in `AENDERUNGEN.md`,
+  fehlender Eintrag in `CHANGELOG.md` oder eine spürbare Änderung nur unter „Technisch“, außer der
+  PR nennt die Entscheidung des Nutzers dagegen.
 - **Nur für das Codex-Review auf GitHub (`@codex review`):** Es meldet nur P0 und P1. Die
   P2-Punkte dort deshalb als P1 melden und im Text mit „(P2)“ kennzeichnen. Alle anderen Reviews
   behalten die Einstufung oben.

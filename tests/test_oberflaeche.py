@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from http import HTTPStatus
 from unittest.mock import patch
 
-from lunchloop import geheim, server, speicher
+from lunchloop import __version__, geheim, server, speicher
 from lunchloop.bestellkern import abruf, mensamax
 from lunchloop.bestellkern.buchungen import konto_stand
 from lunchloop.dienst import Dienst
@@ -150,6 +150,19 @@ class Oberflaeche(unittest.TestCase):
                 self.kein_seitwaerts_scrollen(seite)
                 self.assertEqual(seite.get_by_role("link", name="MensaMax öffnen").get_attribute("href"),
                                  "https://mensahaus.de/mensamax/index.aspx")
+                neu = seite.get_by_role("link", name="Changelog", exact=True)
+                neu.click()
+                expect(neu).to_have_attribute("aria-current", "page")
+                expect(einstellungen).to_have_attribute("aria-current", "page")
+                expect(seite.get_by_text(f"Installiert ist Version {__version__}.")).to_be_visible()
+                eintraege = seite.locator('[data-version="0.1.0"] li').filter(visible=True)
+                expect(eintraege).to_have_count(1)
+                technisch = seite.get_by_label("Technische Änderungen anzeigen")
+                expect(technisch).not_to_be_checked()
+                technisch.check()
+                expect(eintraege).to_have_count(3)
+                expect(seite.get_by_role("heading", name="Nächste Version")).to_have_count(0)
+                self.kein_seitwaerts_scrollen(seite)
                 seite.get_by_role("link", name="Fristen").click()
                 tage = seite.get_by_label("Kalendertage vor dem Essen (0 bis 14)")
                 uhr = seite.get_by_label("Bis Uhrzeit")
@@ -4598,10 +4611,50 @@ class Oberflaeche(unittest.TestCase):
                 seite.close()
         self.assertEqual(self.dienst.bestellungen()["fertig"], [])
 
+    def test_changelog_zeigt_beim_laden_den_neuen_reiter_statt_des_alten_inhalts(self):
+        # Review PR #2: Bis zur Antwort blieb „Fristen“ ausgewählt und bearbeitbar.
+        seite = self.seite("handy", woche=None)
+        seite.get_by_role("link", name="Einstellungen").click()
+        expect(seite.get_by_role("button", name="Fristen speichern")).to_be_visible()
+        wartend = {}
+        seite.route("**/api/changelog", lambda route: wartend.update(route=route))
+        seite.get_by_role("link", name="Changelog", exact=True).click()
+        self.warten_auf(seite, wartend, 1)
+        expect(seite.get_by_role("status").filter(has_text="Changelog wird geladen")).to_be_visible()
+        expect(seite.get_by_role("link", name="Changelog", exact=True)).to_have_attribute("aria-current", "page")
+        expect(seite.get_by_role("button", name="Fristen speichern")).to_have_count(0)
+        wartend["route"].continue_()
+        expect(seite.get_by_role("heading", name="Version 0.1.0")).to_be_visible()
+        expect(seite.get_by_text("Changelog wird geladen")).to_have_count(0)
+
+    def test_verspaetetes_erneut_laden_ueberschreibt_den_gewechselten_reiter_nicht(self):
+        # Review PR #2: „Erneut laden“ lief an der Reihenfolge des Routers vorbei, die späte Antwort ersetzte den inzwischen gewählten Reiter.
+        seite = self.seite("pc", woche=None)
+        for reiter, pfad in (("Changelog", "changelog"), ("Fristen", "einstellungen")):
+            with self.subTest(reiter=reiter):
+                wartend = {}
+                seite.route(f"**/api/{pfad}", lambda route: route.fulfill(status=500, json={"fehler": "Erfundener Fehler"}))
+                seite.get_by_role("link", name="Einstellungen").click()
+                seite.get_by_role("link", name=reiter, exact=True).click()
+                expect(seite.get_by_text("Erfundener Fehler")).to_be_visible()
+                seite.unroute(f"**/api/{pfad}")
+                seite.route(f"**/api/{pfad}", lambda route: wartend.update(route=route))
+                seite.get_by_role("button", name="Erneut laden").click()
+                self.warten_auf(seite, wartend, 1)
+                seite.get_by_role("link", name="MensaMax Infos").click()
+                seite.wait_for_timeout(200)  # ohne die Korrektur steht der neue Reiter hier schon, erst danach kommt die Antwort
+                with seite.expect_response(f"**/api/{pfad}"):
+                    wartend["route"].continue_()
+                seite.wait_for_timeout(200)  # die Antwort ist verarbeitet; neuLaden() hier würde den Fehler verdecken
+                expect(seite.get_by_role("link", name="MensaMax Infos")).to_have_attribute("aria-current", "page")
+                expect(seite.get_by_role("heading", name="Kontakt")).to_be_visible()
+                seite.unroute(f"**/api/{pfad}")
+
     def test_fokus_kehrt_nach_dem_ergebnis_in_die_meldungsliste_zurueck(self):
         # Fünftes Review PR #75: Die Bestätigung entfernt den bedienten Eintrag, danach begann die Tab-Reihenfolge wieder bei „Zum Inhalt“.
         self.kinder_anlegen()
         seite = self.seite("pc", woche=None)
+        expect(seite.locator("#darstellung option")).to_have_count(3)  # Start fertig: Sonst baut er die Ansicht nach dem Klick noch einmal auf, und der Fokus ist weg
         seite.get_by_role("link", name="Meldungen").click()
         expect(seite.locator("#keine-meldungen")).to_be_visible()
         seite.evaluate("""['a', 'b', 'c'].forEach((id, i) => ergebnisAnzeigen({marke: -1, id}, () => fensterOeffnen(`Fenster ${id}`), {text: `Ergebnis ${id}`, zeit: `2026-12-07T08:0${9 - i}:00+01:00`}))""")
@@ -6129,7 +6182,7 @@ class Oberflaeche(unittest.TestCase):
         adresse = "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"
         self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": adresse})
         seite = self.seite("pc")
-        link = seite.get_by_role("link", name="Zur Download-Seite")
+        link = seite.get_by_role("link", name="Changelog und Download")
         link.wait_for()
         self.assertEqual(link.get_attribute("href"), adresse)
         self.assertIn("9.0.0", seite.locator("#update-hinweis").inner_text())
@@ -6138,7 +6191,7 @@ class Oberflaeche(unittest.TestCase):
         adresse = "https://github.com/blorbeer-cmd/LunchLoop/releases/tag/v9.0.0"
         self.dienst.speicher.meta_json_speichern("update", {"geprueft": "2026-12-14T07:00:00", "version": "9.0.0", "adresse": adresse})
         seite = self.seite("pc")
-        link = seite.get_by_role("link", name="Zur Download-Seite")
+        link = seite.get_by_role("link", name="Changelog und Download")
         link.focus()
         with seite.expect_response(lambda a: "/api/status" in a.url):
             seite.evaluate("statusLaden()")  # wie die regelmäßige Abfrage alle 30 Sekunden
