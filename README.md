@@ -3,7 +3,7 @@
 Kita-Essen bei Mensahaus (MensaMax) einfacher bestellen: für mehrere Kinder auf einmal, für viele
 Wochen im Voraus und auf Wunsch automatisch einmal pro Woche.
 
-> **Stand:** Testversion für wenige Familien. Was sie kann und was noch fehlt, steht in den [Hinweisen zu Version 0.1.0](docs/versionen/0.1.0.md).
+> **Stand:** Version 0.1.0. Was sie kann und was noch fehlt, steht in den [Hinweisen zu Version 0.1.0](docs/versionen/0.1.0.md).
 > Was geplant ist, steht in [`KONZEPT.md`](KONZEPT.md).
 
 [Gemeinsamer Bestellprozess von Homebase und LunchLoop](docs/gemeinsamer-bestellprozess.md) · Zielbild und geplante Umsetzung in sechs Schritten.
